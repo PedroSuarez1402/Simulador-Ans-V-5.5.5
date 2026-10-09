@@ -7,7 +7,7 @@ from sqlalchemy import Column, JSON, Text
 from sqlalchemy.dialects.mysql import LONGTEXT
 
 if TYPE_CHECKING:
-    from backend.app.models.obstacle import ProjectObstacle
+    from app.models.obstacle import ProjectObstacle
 
 
 class ProjectBase(SQLModel):

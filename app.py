@@ -1062,33 +1062,76 @@ with tab1:
 
     if st.button("🚀 GENERAR PERFIL AUTOMÁTICO", type="primary", width="stretch"):
         n_samples = sample_count(distance)
-        if elevation_provider == "Google Maps Elevation API (Requiere Key)":
-            if not google_api_key:
-                st.error("Ingresa la Google Maps API Key en la barra lateral.")
+        api_provider = "Google" if elevation_provider.startswith("Google") else "Open-Meteo"
+        
+        # 1. Construir mensaje JSON estructurado para el endpoint /api/v1/profile
+        api_payload = {
+            "name_a": cfg["name_a"],
+            "lat_a": float(cfg["lat_a"]),
+            "lon_a": float(cfg["lon_a"]),
+            "height_a": float(cfg["height_a"]),
+            "name_b": cfg["name_b"],
+            "lat_b": float(cfg["lat_b"]),
+            "lon_b": float(cfg["lon_b"]),
+            "height_b": float(cfg["height_b"]),
+            "frequency_ghz": float(freq),
+            "tx_power_dbm": float(tx_power),
+            "k_factor": float(k_factor),
+            "samples": int(n_samples),
+            "elevation_provider": api_provider,
+            "apply_smoothing": bool(st.session_state.get("om_smoothing", True)),
+            "google_api_key": google_api_key if api_provider == "Google" else None,
+            "include_canopy": False,
+        }
+
+        # 2. Enviar solicitud REST JSON a FastAPI (/api/v1/profile)
+        api_url = "http://127.0.0.1:8000/api/v1/profile"
+        used_rest_api = False
+        try:
+            with st.spinner(f"Enviando solicitud JSON a API REST ({api_url})..."):
+                resp = requests.post(api_url, json=api_payload, timeout=60)
+                if resp.status_code == 200:
+                    data = resp.json()
+                    pts = data.get("points", [])
+                    if pts:
+                        prof = pd.DataFrame(pts)
+                        st.session_state.profile_df = prof
+                        st.session_state.veg_df = None
+                        st.session_state.api_summary = data.get("summary", {})
+                        used_rest_api = True
+                        st.success(f"⚡ Perfil calculado vía API REST FastAPI (/api/v1/profile) — {len(prof)} puntos procesados.")
+        except Exception:
+            used_rest_api = False
+
+        # 3. Fallback transparente a la capa de servicios local si el servidor REST no está activo
+        if not used_rest_api:
+            if api_provider == "Google":
+                if not google_api_key:
+                    st.error("Ingresa la Google Maps API Key en la barra lateral.")
+                else:
+                    try:
+                        with st.spinner(f"Consultando Google Elevation ({n_samples} puntos)..."):
+                            prof = google_elevation_profile(
+                                google_api_key, cfg["lat_a"], cfg["lon_a"], cfg["lat_b"], cfg["lon_b"], n_samples
+                            )
+                        st.session_state.profile_df = prof
+                        st.session_state.veg_df = None
+                        st.success(f"Perfil generado (servicio local) con {len(prof)} puntos de terreno.")
+                    except Exception as exc:
+                        st.error(f"No se pudo generar el perfil con Google Elevation: {exc}")
             else:
                 try:
-                    with st.spinner(f"Consultando Google Elevation ({n_samples} puntos)..."):
-                        prof = google_elevation_profile(
-                            google_api_key, cfg["lat_a"], cfg["lon_a"], cfg["lat_b"], cfg["lon_b"], n_samples
+                    with st.spinner(f"Consultando Open-Meteo Elevation ({n_samples} puntos)..."):
+                        prof = open_meteo_elevation_profile(
+                            cfg["lat_a"], cfg["lon_a"], cfg["lat_b"], cfg["lon_b"], n_samples,
+                            smooth=st.session_state.get("om_smoothing", True)
                         )
                     st.session_state.profile_df = prof
                     st.session_state.veg_df = None
-                    st.success(f"Perfil generado exitosamente con {len(prof)} puntos de terreno (Google Elevation).")
+                    smooth_msg = " con reconstrucción sub-píxel" if st.session_state.get("om_smoothing", True) else ""
+                    st.success(f"Perfil generado (servicio local Open-Meteo{smooth_msg}) con {len(prof)} puntos.")
                 except Exception as exc:
-                    st.error(f"No se pudo generar el perfil con Google Elevation: {exc}")
-        else:
-            try:
-                with st.spinner(f"Consultando Open-Meteo Elevation / Copernicus DEM ({n_samples} puntos)..."):
-                    prof = open_meteo_elevation_profile(
-                        cfg["lat_a"], cfg["lon_a"], cfg["lat_b"], cfg["lon_b"], n_samples,
-                        smooth=st.session_state.get("om_smoothing", True)
-                    )
-                st.session_state.profile_df = prof
-                st.session_state.veg_df = None
-                smooth_msg = " con reconstrucción sub-píxel" if st.session_state.get("om_smoothing", True) else ""
-                st.success(f"Perfil generado exitosamente con {len(prof)} puntos de terreno (Open-Meteo Copernicus DEM{smooth_msg}).")
-            except Exception as exc:
-                st.error(f"No se pudo generar el perfil con Open-Meteo: {exc}")
+                    st.error(f"No se pudo generar el perfil con Open-Meteo: {exc}")
 
 with tab2:
     st.subheader("Perfil del enlace — estilo LINKPlanner")
@@ -1140,30 +1183,72 @@ with tab3:
         st.markdown("#### 1. Obtener arborización automática")
         st.caption("Fuente principal V5: ETH Global Canopy Height 2020, 10 m, generado a partir de Sentinel-2 y GEDI. Representa altura de copa estimada a nivel de píxel; no significa que el sistema conozca cada árbol individual hoy.")
         if st.button("🌳 ANALIZAR ARBORIZACIÓN 10 m", type="primary", width="stretch", disabled=not ar_enabled):
+            api_url = "http://127.0.0.1:8000/api/v1/profile"
+            used_rest_canopy = False
+            
+            # 1. Enviar solicitud REST con include_canopy=True
             try:
-                with st.spinner("Consultando Earth Engine y el modelo global de altura de copa 10 m..."):
-                    vraw = eth_canopy_profile(prof["lat"].tolist(), prof["lon"].tolist(), ee_project, include_uncertainty=True)
-                    calc = st.session_state.get("profile_calc", calculate_profile_geometry(prof, cfg, distance, freq, k_factor))
-                    out = build_vegetation_profile(prof, vraw, calc, st.session_state.exclusions)
-                    out = apply_canopy_height_overrides(out, st.session_state.canopy_overrides)
-                    out = apply_canopy_point_overrides(out, st.session_state.canopy_point_overrides)
-                    out = add_manual_obstacles(out, st.session_state.manual_obstacles)
-                    st.session_state.veg_df = out
-                st.success(f"Canopy 10 m analizado. Puntos con vegetación/copa > 1 m: {int(out['vegetation_detected'].sum())} de {len(out)}.")
-            except Exception as exc:
-                st.warning(f"No se pudo acceder al modelo ETH 10 m. Se intentará el respaldo GEDI. Detalle: {exc}")
+                canopy_payload = {
+                    "name_a": cfg["name_a"],
+                    "lat_a": float(cfg["lat_a"]),
+                    "lon_a": float(cfg["lon_a"]),
+                    "height_a": float(cfg["height_a"]),
+                    "name_b": cfg["name_b"],
+                    "lat_b": float(cfg["lat_b"]),
+                    "lon_b": float(cfg["lon_b"]),
+                    "height_b": float(cfg["height_b"]),
+                    "frequency_ghz": float(freq),
+                    "tx_power_dbm": float(tx_power),
+                    "k_factor": float(k_factor),
+                    "samples": len(prof),
+                    "elevation_provider": "Google" if elevation_provider.startswith("Google") else "Open-Meteo",
+                    "apply_smoothing": bool(st.session_state.get("om_smoothing", True)),
+                    "google_api_key": google_api_key if elevation_provider.startswith("Google") else None,
+                    "include_canopy": True,
+                    "ee_project": ee_project,
+                    "exclusions": st.session_state.exclusions.to_dict(orient="records") if isinstance(st.session_state.exclusions, pd.DataFrame) else None,
+                    "canopy_overrides": st.session_state.canopy_overrides.to_dict(orient="records") if isinstance(st.session_state.canopy_overrides, pd.DataFrame) else None,
+                    "manual_obstacles": st.session_state.manual_obstacles.to_dict(orient="records") if isinstance(st.session_state.manual_obstacles, pd.DataFrame) else None,
+                }
+                with st.spinner("Consultando análisis de arborización vía API REST (/api/v1/profile)..."):
+                    r_canopy = requests.post(api_url, json=canopy_payload, timeout=90)
+                    if r_canopy.status_code == 200:
+                        c_data = r_canopy.json()
+                        c_pts = c_data.get("points", [])
+                        if c_pts and c_data.get("summary", {}).get("canopy_loaded", False):
+                            out = pd.DataFrame(c_pts)
+                            st.session_state.veg_df = out
+                            used_rest_canopy = True
+                            st.success(f"⚡ Canopy 10 m analizado vía API REST. Puntos con vegetación detectada: {int(out['vegetation_detected'].sum())} de {len(out)}.")
+            except Exception:
+                used_rest_canopy = False
+
+            # 2. Fallback a servicio local si la API REST no respondió
+            if not used_rest_canopy:
                 try:
-                    with st.spinner("Consultando GEDI como respaldo..."):
-                        vraw = gedi_fallback_profile(prof["lat"].tolist(), prof["lon"].tolist(), ee_project)
+                    with st.spinner("Consultando Earth Engine y modelo global ETH 10 m (servicio local)..."):
+                        vraw = eth_canopy_profile(prof["lat"].tolist(), prof["lon"].tolist(), ee_project, include_uncertainty=True)
                         calc = st.session_state.get("profile_calc", calculate_profile_geometry(prof, cfg, distance, freq, k_factor))
                         out = build_vegetation_profile(prof, vraw, calc, st.session_state.exclusions)
                         out = apply_canopy_height_overrides(out, st.session_state.canopy_overrides)
                         out = apply_canopy_point_overrides(out, st.session_state.canopy_point_overrides)
                         out = add_manual_obstacles(out, st.session_state.manual_obstacles)
                         st.session_state.veg_df = out
-                    st.success("Se utilizó GEDI como respaldo. La resolución/continuidad será menor que la fuente ETH 10 m.")
-                except Exception as exc2:
-                    st.error(f"Tampoco fue posible consultar GEDI: {exc2}")
+                    st.success(f"Canopy 10 m analizado. Puntos con vegetación/copa > 1 m: {int(out['vegetation_detected'].sum())} de {len(out)}.")
+                except Exception as exc:
+                    st.warning(f"No se pudo acceder al modelo ETH 10 m. Se intentará el respaldo GEDI. Detalle: {exc}")
+                    try:
+                        with st.spinner("Consultando GEDI como respaldo..."):
+                            vraw = gedi_fallback_profile(prof["lat"].tolist(), prof["lon"].tolist(), ee_project)
+                            calc = st.session_state.get("profile_calc", calculate_profile_geometry(prof, cfg, distance, freq, k_factor))
+                            out = build_vegetation_profile(prof, vraw, calc, st.session_state.exclusions)
+                            out = apply_canopy_height_overrides(out, st.session_state.canopy_overrides)
+                            out = apply_canopy_point_overrides(out, st.session_state.canopy_point_overrides)
+                            out = add_manual_obstacles(out, st.session_state.manual_obstacles)
+                            st.session_state.veg_df = out
+                        st.success("Se utilizó GEDI como respaldo. La resolución/continuidad será menor que la fuente ETH 10 m.")
+                    except Exception as exc2:
+                        st.error(f"Tampoco fue posible consultar GEDI: {exc2}")
 
         st.markdown("#### 2. Quitar vegetación del cálculo")
         st.caption("Esto NO borra datos de Google/Earth Engine. Crea una exclusión local del proyecto, útil cuando verificas en campo que un tramo no tiene árboles o cuando quieres probar una condición alternativa.")

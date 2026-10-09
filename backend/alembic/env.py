@@ -6,14 +6,19 @@ from sqlalchemy import engine_from_config, pool
 from alembic import context
 from sqlmodel import SQLModel
 
-# Asegurar que la raíz del proyecto esté en sys.path
-root_dir = Path(__file__).resolve().parent.parent.parent
+# Asegurar que backend/ tenga prioridad absoluta sobre la raíz en sys.path
+backend_dir = Path(__file__).resolve().parent.parent
+root_dir = backend_dir.parent
+
 if str(root_dir) not in sys.path:
-    sys.path.insert(0, str(root_dir))
+    sys.path.append(str(root_dir))
+if str(backend_dir) in sys.path:
+    sys.path.remove(str(backend_dir))
+sys.path.insert(0, str(backend_dir))
 
 # Importar configuración y modelos para registrar sus metadatos
-from backend.app.core.config import settings
-import backend.app.models  # Registra todos los modelos en SQLModel.metadata
+from app.core.config import settings
+import app.models
 
 # Configuración de Logging de Alembic
 config = context.config

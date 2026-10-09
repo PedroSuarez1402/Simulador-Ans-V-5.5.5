@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 import requests
 
-from backend.app.services.geo_service import haversine
+from app.services.geo_service import haversine
 
 
 def smooth_dem_profile(elevations, dist_km=None, window_meters=350.0):
@@ -145,3 +145,20 @@ def get_google_profile(
         })
 
     return pd.DataFrame(rows)
+
+
+def get_elevation_profile(
+    lat_a: float,
+    lon_a: float,
+    lat_b: float,
+    lon_b: float,
+    samples: int = 512,
+    provider: str = "Open-Meteo",
+    smooth: bool = True,
+    google_api_key: str = None,
+) -> pd.DataFrame:
+    """Función unificada para consultar elevación según el proveedor seleccionado."""
+    if str(provider).lower().startswith("google"):
+        return get_google_profile(google_api_key, lat_a, lon_a, lat_b, lon_b, samples)
+    return get_open_meteo_profile(lat_a, lon_a, lat_b, lon_b, samples, apply_smoothing=smooth)
+

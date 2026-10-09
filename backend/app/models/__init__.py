@@ -1,7 +1,7 @@
-from backend.app.models.radio import Radio, RadioBase
-from backend.app.models.antenna import Antenna, AntennaBase
-from backend.app.models.obstacle import ProjectObstacle, ObstacleBase
-from backend.app.models.project import (
+from app.models.radio import Radio, RadioBase
+from app.models.antenna import Antenna, AntennaBase
+from app.models.obstacle import ProjectObstacle, ObstacleBase
+from app.models.project import (
     Project,
     ProjectBase,
     ProjectLink,

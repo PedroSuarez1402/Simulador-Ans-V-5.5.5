@@ -5,7 +5,7 @@ Lógica de negocio pura e independiente del framework web.
 import math
 import numpy as np
 import pandas as pd
-from backend.app.core.constants import EARTH_RADIUS_KM
+from app.core.constants import EARTH_RADIUS_KM
 
 
 def haversine(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
@@ -43,6 +43,20 @@ def curvature_bulge_m(d1_km: float, d2_km: float, k: float = 1.333) -> float:
     """Calcula la elevación aparente del terreno por curvatura terrestre y refracción K (m)."""
     r_eff = EARTH_RADIUS_KM * k
     return (d1_km * d2_km) / (2 * r_eff) * 1000.0
+
+
+def sample_count(distance_km: float) -> int:
+    """Calcula el número óptimo de muestras a lo largo del trayecto."""
+    return int(min(512, max(151, round(distance_km * 1000 / 25) + 1)))
+
+
+def antenna_gain_default(freq_ghz: float):
+    """Estima ganancia típica de antena por banda de frecuencia."""
+    if freq_ghz < 5.2:
+        return 30.0, "4.9–5.2 GHz"
+    if freq_ghz < 5.9:
+        return 32.5, "5.2–5.9 GHz"
+    return 33.2, "5.9–6.425 GHz"
 
 
 def calculate_link_geometry(

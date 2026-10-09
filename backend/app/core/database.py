@@ -2,7 +2,7 @@
 
 from typing import Generator
 from sqlmodel import SQLModel, create_engine, Session
-from backend.app.core.config import settings
+from app.core.config import settings
 
 # Engine configurado para MySQL / MariaDB o SQLite
 engine = create_engine(

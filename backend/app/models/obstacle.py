@@ -5,7 +5,7 @@ from datetime import datetime
 from sqlmodel import SQLModel, Field, Relationship
 
 if TYPE_CHECKING:
-    from backend.app.models.project import Project
+    from app.models.project import Project
 
 
 class ObstacleBase(SQLModel):

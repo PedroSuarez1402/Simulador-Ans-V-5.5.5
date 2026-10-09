@@ -1,10 +1,20 @@
 """Punto de Entrada Principal de la Aplicación FastAPI (Backend)."""
 
+import sys
+from pathlib import Path
+
+# Garantiza que el backend sea importable tanto desde la raíz como dentro de backend/
+_backend_dir = Path(__file__).resolve().parent.parent
+_root_dir = _backend_dir.parent
+for _p in [str(_backend_dir), str(_root_dir)]:
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from backend.app.core.config import settings
-from backend.app.api.v1.router import api_router
+from app.core.config import settings
+from app.api.v1.router import api_router
 
 app = FastAPI(
     title=settings.PROJECT_NAME,

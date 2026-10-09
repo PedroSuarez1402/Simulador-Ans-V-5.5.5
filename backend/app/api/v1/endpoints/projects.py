@@ -4,9 +4,9 @@ from typing import List, Dict, Any
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlmodel import Session, select
 
-from backend.app.core.database import get_session
-from backend.app.models.project import Project, ProjectBase, ProjectLink, ProjectRFSettings
-from backend.app.models.obstacle import ProjectObstacle
+from app.core.database import get_session
+from app.models.project import Project, ProjectBase, ProjectLink, ProjectRFSettings
+from app.models.obstacle import ProjectObstacle
 
 router = APIRouter()
 

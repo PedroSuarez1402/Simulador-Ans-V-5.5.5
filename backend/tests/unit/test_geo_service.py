@@ -1,7 +1,7 @@
 """Pruebas unitarias para fórmulas geodésicas y de radiofrecuencia."""
 
 import math
-from backend.app.services.geo_service import haversine, bearing, fspl_km_ghz, fresnel_radius_m
+from app.services.geo_service import haversine, bearing, fspl_km_ghz, fresnel_radius_m
 
 
 def test_haversine_known_distance():

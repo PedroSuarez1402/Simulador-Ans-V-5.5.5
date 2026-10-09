@@ -4,9 +4,9 @@ from typing import List
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlmodel import Session, select
 
-from backend.app.core.database import get_session
-from backend.app.models.radio import Radio, RadioBase
-from backend.app.models.antenna import Antenna, AntennaBase
+from app.core.database import get_session
+from app.models.radio import Radio, RadioBase
+from app.models.antenna import Antenna, AntennaBase
 
 router = APIRouter()
 
