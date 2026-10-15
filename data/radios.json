@@ -72,27 +72,6 @@
   },
   {
     "manufacturer": "SAF",
-    "model": "FreeMile5 - Preliminary Datasheet - WEB FILE - A4 - v100626",
-    "source_file": "FreeMile5 - Preliminary Datasheet - WEB FILE - A4 - v100626.pdf",
-    "frequency_min_ghz": 4.92,
-    "frequency_max_ghz": 5.925,
-    "max_output_power_dbm": 28.0,
-    "integrated_antenna_gain_dbi": 0.0,
-    "throughput_gbps": 1.7,
-    "bandwidths_mhz": [
-      5,
-      20,
-      40,
-      80,
-      160
-    ],
-    "mimo": "2X2",
-    "modulation": "QPSK, 16QAM, 32QAM, 64QAM, 128QAM, 256QAM, 512QAM, 1024QAM",
-    "rx_sensitivity_dbm": {},
-    "notes": "Datos extraídos automáticamente del datasheet; revisar antes de usar en diseño definitivo."
-  },
-  {
-    "manufacturer": "SAF",
     "model": "FreeMile5",
     "source_file": "FreeMile5 - Preliminary Datasheet - WEB FILE - A4 - v100626.pdf",
     "frequency_min_ghz": 4.92,
@@ -110,6 +89,7 @@
     "mimo": "2X2",
     "modulation": "QPSK, 16QAM, 32QAM, 64QAM, 128QAM, 256QAM, 512QAM, 1024QAM",
     "rx_sensitivity_dbm": {},
+    "modulation_profile": [],
     "notes": "Datos extraídos automáticamente del datasheet; revisar antes de usar en diseño definitivo."
   }
 ]

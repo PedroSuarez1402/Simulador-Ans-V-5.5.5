@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-VERSION = 'V5.5.5'
+VERSION = 'V5.9.8'
 DEFAULT_PROJECTS_DIR = Path(__file__).resolve().parent / 'data' / 'projects'
 SETTINGS_FILE = Path(__file__).resolve().parent / 'data' / 'app_settings.json'
 
@@ -18,12 +18,7 @@ def get_projects_dir():
             data = json.loads(SETTINGS_FILE.read_text(encoding='utf-8'))
             p = data.get('projects_dir')
             if p:
-                path = Path(p).expanduser()
-                try:
-                    path.mkdir(parents=True, exist_ok=True)
-                    return path
-                except Exception:
-                    pass
+                return Path(p).expanduser()
     except Exception:
         pass
     return DEFAULT_PROJECTS_DIR
@@ -86,7 +81,15 @@ def list_projects():
     for p in sorted(get_projects_dir().glob('*.slp.json'), key=lambda x:x.stat().st_mtime, reverse=True):
         try:
             d=json.loads(p.read_text(encoding='utf-8')); m=d.get('meta',{}); c=d.get('link_config',{})
-            rows.append({'name':m.get('name',p.stem), 'file':p.name, 'modified':m.get('modified',''), 'site_a':c.get('name_a',''), 'site_b':c.get('name_b','')})
+            links=d.get('links') or []
+            if links:
+                active_id=d.get('active_link_id')
+                active=next((x for x in links if x.get('id')==active_id), links[0])
+                c=active.get('link_config',{}) or {}
+                suffix=f" ({len(links)} PTP)"
+            else:
+                suffix=''
+            rows.append({'name':m.get('name',p.stem)+suffix, 'file':p.name, 'modified':m.get('modified',''), 'site_a':c.get('name_a',''), 'site_b':c.get('name_b','')})
         except Exception: pass
     return rows
 
@@ -100,16 +103,35 @@ def save_project(name, state):
 def load_project(path): return json.loads(Path(path).read_text(encoding='utf-8'))
 
 def df_from(records, columns=None):
-    if records is None: return None
-    df=pd.DataFrame(records)
-    if columns:
-        for c in columns:
-            if c not in df.columns: df[c]=np.nan
-        df=df[columns]
-        # Streamlit CheckboxColumn requires a real boolean dtype. Older/saved
-        # projects can contain nulls in `activo`, which pandas loads as FLOAT
-        # (e.g. 1.0/NaN). Normalize every activity flag after loading.
-        for c in [c for c in columns if c == 'activo']:
+    """Build DataFrames with stable dtypes for Streamlit data_editor.
+
+    Saved JSON/older projects can turn empty text columns into FLOAT/NaN.
+    Streamlit's TextColumn/SelectboxColumn then rejects the dataframe.  When
+    an editor schema is supplied, normalize every known column explicitly.
+    """
+    if records is None:
+        return None
+    df = records.copy() if isinstance(records, pd.DataFrame) else pd.DataFrame(records)
+
+    if not columns:
+        return df
+
+    for c in columns:
+        if c not in df.columns:
+            df[c] = pd.NA
+    df = df[columns].copy()
+
+    text_defaults = {
+        'nombre': '',
+        'tipo': 'Árbol',
+    }
+    numeric_cols = {
+        'inicio_km', 'fin_km', 'altura_m', 'distance_km',
+        'distancia_km', 'ancho_m'
+    }
+
+    for c in columns:
+        if c == 'activo':
             def _to_bool(v):
                 if pd.isna(v):
                     return False
@@ -117,6 +139,11 @@ def df_from(records, columns=None):
                     return v.strip().lower() in ('true','1','si','sí','yes','y','on')
                 return bool(v)
             df[c] = df[c].map(_to_bool).astype(bool)
+        elif c in text_defaults:
+            df[c] = df[c].fillna(text_defaults[c]).astype(str)
+        elif c in numeric_cols:
+            df[c] = pd.to_numeric(df[c], errors='coerce').fillna(0.0).astype(float)
+
     return df
 
 def create_kmz(kml_bytes):
@@ -125,7 +152,7 @@ def create_kmz(kml_bytes):
     return bio.getvalue()
 
 def rich_kml(df, cfg, radio_a, radio_b, ant_a, ant_b, critical, manual, rf):
-    '''Exporta un KMZ visualmente cercano al concepto de LINKPlanner.
+    '''Exporta un KMZ visualmente cercano al concepto de ANSLINKS.
 
     Diseño deliberadamente simple y robusto para Google Earth:
     - LOS magenta con cotas absolutas reales.
@@ -326,5 +353,29 @@ def rich_kml(df, cfg, radio_a, radio_b, ant_a, ant_b, critical, manual, rf):
 
     return ('<?xml version="1.0" encoding="UTF-8"?>'
             '<kml xmlns="http://www.opengis.net/kml/2.2"><Document>'
-            f'<name>SAF Link Planner — {esc(cfg.get("name_a","A"))} a {esc(cfg.get("name_b","B"))}</name>'
+            f'<name>ANSLINKS — {esc(cfg.get("name_a","A"))} a {esc(cfg.get("name_b","B"))}</name>'
             + styles + ''.join(folders) + '</Document></kml>').encode('utf-8')
+
+
+def combine_kml_documents(kml_documents, project_name="ANSLINKS"):
+    """Combine complete KML documents into one project KML, keeping the first document styles."""
+    docs=[str(x) for x in (kml_documents or []) if x and "<Document" in str(x)]
+    if not docs:
+        raise ValueError("No hay PTP con datos suficientes para exportar.")
+    import re as _re
+    bodies=[]
+    for idx,doc in enumerate(docs):
+        mm=_re.search(r"<Document>(.*)</Document>", doc, flags=_re.S)
+        if not mm:
+            continue
+        b=mm.group(1)
+        if idx>0:
+            b=_re.sub(r"<Style\b[^>]*>.*?</Style>", "", b, flags=_re.S)
+            b=_re.sub(r"<StyleMap\b[^>]*>.*?</StyleMap>", "", b, flags=_re.S)
+        bodies.append(b)
+    if not bodies:
+        raise ValueError("No se pudieron combinar los documentos KML.")
+    title=str(project_name).replace('&','&amp;').replace('<','&lt;').replace('>','&gt;')
+    return ('<?xml version="1.0" encoding="UTF-8"?>'
+            '<kml xmlns="http://www.opengis.net/kml/2.2"><Document>'
+            f'<name>{title}</name>' + '\n'.join(bodies) + '</Document></kml>')

@@ -17,24 +17,6 @@ def ensure_data_dir():
 
 def load_json(path, default):
     ensure_data_dir()
-    # Integración con capa de persistencia SQL (Fase 1)
-    if path == RADIOS_FILE:
-        try:
-            from database.repositories import RadioRepository
-            radios = RadioRepository.get_all()
-            if radios:
-                return radios
-        except Exception:
-            pass
-    elif path == ANTENNAS_FILE:
-        try:
-            from database.repositories import AntennaRepository
-            antennas = AntennaRepository.get_all()
-            if antennas:
-                return antennas
-        except Exception:
-            pass
-
     if not path.exists():
         path.write_text(json.dumps(default, ensure_ascii=False, indent=2), encoding='utf-8')
         return default
@@ -47,21 +29,6 @@ def load_json(path, default):
 def save_json(path, data):
     ensure_data_dir()
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding='utf-8')
-    # Sincronizar automáticamente con SQL
-    if path == RADIOS_FILE:
-        try:
-            from database.repositories import RadioRepository
-            for r in data:
-                RadioRepository.save(r)
-        except Exception:
-            pass
-    elif path == ANTENNAS_FILE:
-        try:
-            from database.repositories import AntennaRepository
-            for a in data:
-                AntennaRepository.save(a)
-        except Exception:
-            pass
 
 
 def extract_pdf_text(file_bytes):

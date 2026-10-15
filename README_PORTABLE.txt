@@ -1,4 +1,4 @@
-SAF LINK PLANNER - VERSION PORTABLE
+ANSLINKS - VERSION PORTABLE
 
 Esta carpeta contiene el entorno Python (.venv) necesario para ejecutar la aplicacion.
 

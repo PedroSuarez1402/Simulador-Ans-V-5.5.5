@@ -1,27 +1,72 @@
-# Entornos virtuales de Python
+# ==========================================
+# Entornos Virtuales y Runtime de Python
+# ==========================================
 .venv/
 venv/
 env/
 ENV/
+env.bak/
+venv.bak/
+python/
 
-# Byte-compiled / optimizados
+# ==========================================
+# Byte-compiled / optimizados de Python
+# ==========================================
 __pycache__/
 *.py[cod]
 *$py.class
+*.pyd
 
-# Distribución / empaquetado
+# ==========================================
+# Secretos, Credenciales y Claves API
+# ==========================================
+.env
+.env.*
+*.key
+*.pem
+data/google_maps_api_key.txt
+!data/google_maps_api_key.example.txt
+
+# ==========================================
+# Proyectos y Archivos de Usuario Generados
+# ==========================================
+data/projects/*.slp.json
+data/projects/*.json
+!data/projects/.gitkeep
+
+# ==========================================
+# Compilaciones y Empaquetado (PyInstaller / EXE)
+# ==========================================
 dist/
 build/
-*.egg-info/
+*.spec
+*.exe
 
-# Archivos de configuración local y credenciales
-database/db_config.json
-.env
+# ==========================================
+# IDEs y Editores de Código
+# ==========================================
+.vscode/
+.idea/
+*.sublime-project
+*.sublime-workspace
+.project
+.pydevproject
 
-# Archivos temporales de sistema
-.DS_Store
+# ==========================================
+# Archivos del Sistema Operativo
+# ==========================================
 Thumbs.db
-desktop.ini
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+.DS_Store
+.AppleDouble
+.LSOverride
 
-# Logs y volcados temporales
+# ==========================================
+# Logs y Archivos Temporales
+# ==========================================
 *.log
+*.tmp
+temp/
+tmp/

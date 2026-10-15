@@ -1,15 +1,21 @@
 import math
 import re
 from pathlib import Path
-from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 import pandas as pd
 import requests
 import streamlit as st
+import streamlit.components.v1 as components
 import plotly.graph_objects as go
+try:
+    import folium
+    from streamlit_folium import st_folium
+    MAP_AVAILABLE = True
+except Exception:
+    MAP_AVAILABLE = False
 from pdf_catalog import load_json, save_json, parse_radio_pdf, parse_antenna_pdf, RADIOS_FILE, ANTENNAS_FILE
-from project_manager import DEFAULT_PROJECTS_DIR, get_projects_dir, set_projects_dir, list_projects, save_project, load_project, df_from, create_kmz, rich_kml
+from project_manager import DEFAULT_PROJECTS_DIR, get_projects_dir, set_projects_dir, list_projects, save_project, load_project, df_from, create_kmz, rich_kml, combine_kml_documents
 
 try:
     import ee
@@ -17,13 +23,13 @@ try:
 except Exception:
     EE_AVAILABLE = False
 
-VERSION = "V5.5.5"
+VERSION = "V5.9.9"
 EARTH_RADIUS_KM = 6371.0088
 ETH_CANOPY_ASSET = "users/nlang/ETH_GlobalCanopyHeight_2020_10m_v1"
 ETH_SD_ASSET = "users/nlang/ETH_GlobalCanopyHeightSD_2020_10m_v1"
 GEDI_MONTHLY_ASSET = "LARSE/GEDI/GEDI02_A_002_MONTHLY"
 
-st.set_page_config(page_title="SAF Link Planner V5", page_icon="📡", layout="wide")
+st.set_page_config(page_title="PROGRAMA DE SIMULACIÓN PTP ANSCOMUNICACIONES S.A.S.", page_icon="📡", layout="wide")
 
 
 def choose_folder_dialog(initial=None):
@@ -32,7 +38,7 @@ def choose_folder_dialog(initial=None):
         import tkinter as tk
         from tkinter import filedialog
         root=tk.Tk(); root.withdraw(); root.attributes("-topmost", True)
-        selected=filedialog.askdirectory(initialdir=str(initial or Path.home()), title="Seleccionar carpeta para proyectos SAF Link Planner")
+        selected=filedialog.askdirectory(initialdir=str(initial or Path.home()), title="Seleccionar carpeta para proyectos ANSLINKS")
         root.destroy()
         return selected
     except Exception:
@@ -46,8 +52,8 @@ def choose_project_file_dialog(initial=None):
         root=tk.Tk(); root.withdraw(); root.attributes("-topmost", True)
         selected=filedialog.askopenfilename(
             initialdir=str(initial or Path.home()),
-            title="Abrir proyecto SAF Link Planner",
-            filetypes=[("Proyecto SAF Link Planner", "*.slp.json"), ("Todos los archivos", "*.*")],
+            title="Abrir proyecto ANSLINKS",
+            filetypes=[("Proyecto ANSLINKS", "*.slp.json"), ("Todos los archivos", "*.*")],
         )
         root.destroy()
         return selected
@@ -142,95 +148,68 @@ def google_elevation_profile(api_key, lat_a, lon_a, lat_b, lon_b, samples):
     return df
 
 
-def smooth_dem_profile(elevations, dist_km=None, window_meters=350.0):
-    """Reconstrucción continua sub-píxel para perfiles DEM discretos/escalonados (Copernicus 90m).
-    Aplica un filtro polinomial cuadrático adaptativo (Savitzky-Golay) que elimina los escalones
-    y terrazas horizontales artificiales generados por el muestreo nearest-neighbor de Open-Meteo,
-    reconstruyendo pendientes continuas y picos suaves con alta fidelidad topográfica,
-    preservando con exactitud los obstáculos y cotas extremas sin recortar crestas.
-    """
-    y = np.array(elevations, dtype=float)
-    n = len(y)
-    if n < 5:
-        return y
+GOOGLE_KEY_FILE = Path(__file__).resolve().parent / "data" / "google_maps_api_key.txt"
 
-    total_span_m = (dist_km[-1] - dist_km[0]) * 1000.0 if dist_km is not None else float(n)
-    d_step_m = total_span_m / max(n - 1, 1)
-    # Selecciona una ventana adaptativa que abarca ~3 a 4 celdas DEM de 90m (~350 m)
-    w = int(round(window_meters / max(d_step_m, 1.0)))
-    w = max(5, min(w, 25))
-    if w % 2 == 0:
-        w += 1
-
-    half = w // 2
-    kx = np.arange(-half, half + 1)
-    A = np.vander(kx, 3)[:, ::-1]  # Polinomio cuadrático Savitzky-Golay
-    coeffs = np.linalg.pinv(A)[0]
-    padded = np.pad(y, half, mode='edge')
-    res = np.convolve(padded, coeffs[::-1], mode='valid')
-    # Preservar exactamente las cotas de los puntos extremos (torre A y torre B)
-    res[0] = y[0]
-    res[-1] = y[-1]
-    return res
+def _local_google_api_key():
+    """Read the local Google Maps key without hard-coding it into Python source."""
+    try:
+        if GOOGLE_KEY_FILE.exists():
+            return GOOGLE_KEY_FILE.read_text(encoding="utf-8").strip()
+    except Exception:
+        pass
+    return ""
 
 
-def open_meteo_elevation_profile(lat_a, lon_a, lat_b, lon_b, samples, smooth=True):
-    """Fetch elevation profile from Open-Meteo Elevation API (Copernicus DEM 30m/90m).
-    Free, requires no API key and no billing/credit card.
-    Optionally applies adaptive sub-pixel continuous reconstruction to eliminate staircase artifacts.
-    """
-    samples = int(samples)
-    if samples < 2:
-        samples = 2
-    lats = np.linspace(lat_a, lat_b, samples)
-    lons = np.linspace(lon_a, lon_b, samples)
+def _google_api_key():
+    return str(st.session_state.get("google_api_key_input") or _local_google_api_key() or "").strip()
 
-    chunk_size = 100
-    chunks = []
-    for i in range(0, samples, chunk_size):
-        chunk_lats = lats[i:i + chunk_size]
-        chunk_lons = lons[i:i + chunk_size]
-        chunks.append((i, chunk_lats, chunk_lons))
 
-    def fetch_chunk(item):
-        idx, clats, clons = item
-        lat_str = ",".join(f"{x:.6f}" for x in clats)
-        lon_str = ",".join(f"{x:.6f}" for x in clons)
-        url = "https://api.open-meteo.com/v1/elevation"
-        r = requests.get(url, params={"latitude": lat_str, "longitude": lon_str}, timeout=30)
-        r.raise_for_status()
-        data = r.json()
-        if "elevation" not in data:
-            raise RuntimeError(f"Open-Meteo no devolvió elevaciones: {data.get('reason', 'Respuesta desconocida')}")
-        return idx, data.get("elevation", [])
+def _profile_signature_for_cfg(cfg):
+    return [round(float(cfg["lat_a"]), 8), round(float(cfg["lon_a"]), 8), round(float(cfg["lat_b"]), 8), round(float(cfg["lon_b"]), 8)]
 
-    with ThreadPoolExecutor(max_workers=6) as executor:
-        results = list(executor.map(fetch_chunk, chunks))
 
-    results.sort(key=lambda x: x[0])
-    elevations = []
-    for _, elev in results:
-        elevations.extend(elev)
+def _profile_matches_cfg(profile, cfg):
+    if profile is None or getattr(profile, "empty", True) or len(profile) < 2:
+        return False
+    try:
+        sig = _profile_signature_for_cfg(cfg)
+        a = [round(float(profile.iloc[0]["lat"]), 8), round(float(profile.iloc[0]["lon"]), 8)]
+        b = [round(float(profile.iloc[-1]["lat"]), 8), round(float(profile.iloc[-1]["lon"]), 8)]
+        return a == sig[:2] and b == sig[2:]
+    except Exception:
+        return False
 
-    if len(elevations) < 2:
-        raise RuntimeError("Open-Meteo no devolvió suficientes muestras de elevación.")
 
-    distances = np.linspace(0, haversine(lat_a, lon_a, lat_b, lon_b), len(elevations))
-    if smooth and len(elevations) >= 5:
-        elevations = smooth_dem_profile(elevations, distances)
-
-    rows = []
-    for i in range(len(elevations)):
-        rows.append({
-            "sample": i,
-            "lat": float(lats[i]),
-            "lon": float(lons[i]),
-            "elevation_m": float(elevations[i]),
-            "resolution_m": 30.0,
-            "distance_km": float(distances[i]),
-        })
-    df = pd.DataFrame(rows)
-    return df
+def _auto_generate_profile_for_current_link(force=False, quiet=False):
+    """Generate terrain automatically when a PTP has no matching profile."""
+    cfg = st.session_state.link_config
+    profile = st.session_state.get("profile_df")
+    if not force and _profile_matches_cfg(profile, cfg):
+        st.session_state.profile_signature = _profile_signature_for_cfg(cfg)
+        return True
+    key = _google_api_key()
+    if not key:
+        if not quiet:
+            st.warning("No hay Google Maps API Key configurada; el perfil automático no puede generarse.")
+        return False
+    try:
+        dist = haversine(cfg["lat_a"], cfg["lon_a"], cfg["lat_b"], cfg["lon_b"])
+        if dist < 0.001:
+            return False
+        with st.spinner("Generando automáticamente el perfil de terreno del PTP..."):
+            prof = google_elevation_profile(key, cfg["lat_a"], cfg["lon_a"], cfg["lat_b"], cfg["lon_b"], sample_count(dist))
+        st.session_state.profile_df = prof
+        st.session_state.profile_signature = _profile_signature_for_cfg(cfg)
+        st.session_state.veg_df = None
+        st.session_state.profile_calc = None
+        active = next((x for x in st.session_state.links if x["id"] == st.session_state.active_link_id), None)
+        if active is not None:
+            active.update(_link_state_from_session())
+        return True
+    except Exception as exc:
+        if not quiet:
+            st.warning(f"No se pudo generar automáticamente el perfil: {exc}")
+        return False
 
 
 def ee_initialize(project_id=None):
@@ -516,6 +495,28 @@ def add_manual_obstacles(vdf, obstacles):
     out = vdf.copy()
     out["manual_obstacle_top_m"] = np.nan
     out["manual_obstacle_name"] = ""
+
+    # IMPORTANT: output-only profiles can legitimately arrive here without
+    # canopy_top_m (for example a brand-new PTP before arborization is run).
+    # Build the canopy/terrain baseline BEFORE the empty-obstacle early return.
+    if "canopy_top_m" not in out.columns:
+        if "canopy_height_m" in out.columns and "elevation_m" in out.columns:
+            canopy_h = pd.to_numeric(out["canopy_height_m"], errors="coerce").fillna(0.0).clip(lower=0.0)
+            canopy_top = pd.to_numeric(out["elevation_m"], errors="coerce").fillna(0.0) + canopy_h
+            if "vegetation_detected" in out.columns:
+                detected = out["vegetation_detected"].fillna(False).astype(bool)
+                canopy_top = canopy_top.where(detected, pd.to_numeric(out["elevation_m"], errors="coerce").fillna(0.0))
+            out["canopy_top_m"] = canopy_top.astype(float)
+        elif "elevation_m" in out.columns:
+            out["canopy_top_m"] = pd.to_numeric(out["elevation_m"], errors="coerce").fillna(0.0).astype(float)
+        else:
+            out["canopy_top_m"] = np.zeros(len(out), dtype=float)
+    else:
+        out["canopy_top_m"] = pd.to_numeric(out["canopy_top_m"], errors="coerce")
+        if "elevation_m" in out.columns:
+            out["canopy_top_m"] = out["canopy_top_m"].fillna(pd.to_numeric(out["elevation_m"], errors="coerce"))
+        out["canopy_top_m"] = out["canopy_top_m"].fillna(0.0).astype(float)
+
     if obstacles is None or obstacles.empty:
         out["final_obstruction_top_m"] = out["canopy_top_m"]
         return out
@@ -550,6 +551,7 @@ def add_manual_obstacles(vdf, obstacles):
 
     out["manual_obstacle_top_m"] = manual_top
     out["manual_obstacle_name"] = names
+
     out["final_obstruction_top_m"] = np.nanmax(
         np.vstack([
             out["canopy_top_m"].to_numpy(dtype=float),
@@ -658,6 +660,97 @@ def style_profile(fig, title):
 
 
 
+
+# ---------------- RF availability / modulation model ----------------
+DEFAULT_MCS_PROFILE = [
+    {"mode":"BPSK 1/2","modulation":"BPSK","code_rate":0.50,"snr_required_db":4.0,"efficiency":0.50},
+    {"mode":"QPSK 1/2","modulation":"QPSK","code_rate":0.50,"snr_required_db":6.0,"efficiency":1.00},
+    {"mode":"QPSK 3/4","modulation":"QPSK","code_rate":0.75,"snr_required_db":8.0,"efficiency":1.50},
+    {"mode":"16-QAM 1/2","modulation":"16-QAM","code_rate":0.50,"snr_required_db":10.0,"efficiency":2.00},
+    {"mode":"16-QAM 3/4","modulation":"16-QAM","code_rate":0.75,"snr_required_db":12.0,"efficiency":3.00},
+    {"mode":"64-QAM 2/3","modulation":"64-QAM","code_rate":0.667,"snr_required_db":15.0,"efficiency":4.00},
+    {"mode":"64-QAM 3/4","modulation":"64-QAM","code_rate":0.75,"snr_required_db":17.0,"efficiency":4.50},
+    {"mode":"64-QAM 5/6","modulation":"64-QAM","code_rate":0.833,"snr_required_db":19.0,"efficiency":5.00},
+    {"mode":"256-QAM 3/4","modulation":"256-QAM","code_rate":0.75,"snr_required_db":22.0,"efficiency":6.00},
+    {"mode":"256-QAM 5/6","modulation":"256-QAM","code_rate":0.833,"snr_required_db":24.0,"efficiency":6.67},
+    {"mode":"1024-QAM 3/4","modulation":"1024-QAM","code_rate":0.75,"snr_required_db":27.0,"efficiency":7.50},
+    {"mode":"1024-QAM 5/6","modulation":"1024-QAM","code_rate":0.833,"snr_required_db":30.0,"efficiency":8.33},
+]
+
+def get_mcs_profile(radio):
+    custom = radio.get("modulation_profile")
+    if isinstance(custom, list) and custom:
+        rows=[]
+        for x in custom:
+            try:
+                y=dict(x)
+                y["mode"]=str(y.get("mode") or y.get("name") or "MCS")
+                y["modulation"]=str(y.get("modulation") or y["mode"])
+                y["code_rate"]=float(y.get("code_rate", 1.0))
+                y["snr_required_db"]=float(y.get("snr_required_db", 0.0))
+                y["efficiency"]=float(y.get("efficiency", 1.0))
+                rows.append(y)
+            except Exception:
+                pass
+        if rows:
+            return rows
+    return [dict(x) for x in DEFAULT_MCS_PROFILE]
+
+def _availability_percent(fade_margin_db, distance_km, freq_ghz, k_factor=1.333, climate_factor=1.0):
+    """Engineering approximation, not a replacement for ITU-R P.530/vendor prediction.
+    It converts fade margin into an estimated mode availability using a smooth empirical
+    curve and adds a distance/frequency stress term. Users can replace it with measured/vendor data.
+    """
+    fm=max(-30.0,float(fade_margin_db))
+    d=max(0.05,float(distance_km)); f=max(1.0,float(freq_ghz))
+    stress=(d**1.25)*(f**0.7)*max(0.25,float(climate_factor))*(1.333/max(0.5,float(k_factor)))
+    # Equivalent fade severity in dB; intentionally conservative for long/high-frequency paths.
+    sigma=max(1.2, 2.2 + 0.22*math.log10(max(stress,0.1))*10)
+    z=(fm-2.0)/(sigma*math.sqrt(2.0))
+    p=0.5*(1.0+math.erf(z))
+    return float(np.clip(p*100.0, 0.0, 99.9999))
+
+def build_availability_table(radio_a, radio_b, ant_a, ant_b, distance_km, freq_ghz, channel_mhz,
+                             tx_power_dbm, other_losses_db, rx_a_dbm, rx_b_dbm):
+    pa=get_mcs_profile(radio_a); pb=get_mcs_profile(radio_b)
+    n=min(len(pa),len(pb))
+    if n==0: return pd.DataFrame()
+    pa,pb=pa[-n:],pb[-n:]
+    sens_a=float((radio_a.get('rx_sensitivity_dbm') or {}).get(str(int(channel_mhz)), -96.0))
+    sens_b=float((radio_b.get('rx_sensitivity_dbm') or {}).get(str(int(channel_mhz)), sens_a))
+    # MCS0 sensitivity is the anchor supplied by the datasheet; higher MCS thresholds are
+    # represented by the SNR requirement in the profile. This is explicitly shown as modeled.
+    base_snr_a=pa[0].get('snr_required_db',4.0); base_snr_b=pb[0].get('snr_required_db',4.0)
+    max_eff=max(float(x.get('efficiency',1.0)) for x in pa[:n])
+    max_bw=max([int(x) for x in (radio_a.get('bandwidths_mhz') or [channel_mhz]) if int(x)>0])
+    max_tp=min(float(radio_a.get('throughput_gbps') or 0)*1000.0 if radio_a.get('throughput_gbps') else 0,
+               float(radio_b.get('throughput_gbps') or 0)*1000.0 if radio_b.get('throughput_gbps') else 0)
+    if max_tp<=0: max_tp=channel_mhz*max_eff*2*0.85
+    rows=[]
+    for i in range(n):
+        ma,mb=pa[i],pb[i]
+        snr_a=float(ma.get('snr_required_db',0)); snr_b=float(mb.get('snr_required_db',0))
+        threshold_a=sens_a+(snr_a-base_snr_a)
+        threshold_b=sens_b+(snr_b-base_snr_b)
+        fm_a=rx_a_dbm-threshold_a; fm_b=rx_b_dbm-threshold_b
+        av_a=_availability_percent(fm_a,distance_km,freq_ghz,st.session_state.get('project_rf',{}).get('k_factor',1.333),1.0)
+        av_b=_availability_percent(fm_b,distance_km,freq_ghz,st.session_state.get('project_rf',{}).get('k_factor',1.333),1.0)
+        mode_av=min(av_a,av_b)
+        rx_time=mode_av
+        eff=float(ma.get('efficiency',1.0));
+        capacity=max_tp*(channel_mhz/max_bw)*(eff/max_eff)
+        capacity=min(capacity, max_tp*(channel_mhz/max_bw)) if eff>=max_eff else capacity
+        rows.append({
+            'MCS / Modo': ma['mode'], 'Modulación': ma['modulation'], 'Code rate': ma['code_rate'],
+            'Sensibilidad A (dBm)': round(threshold_a,1), 'Sensibilidad B (dBm)': round(threshold_b,1),
+            'RX A (dBm)': round(rx_a_dbm,1), 'RX B (dBm)': round(rx_b_dbm,1),
+            'Fade margin A (dB)': round(fm_a,1), 'Fade margin B (dB)': round(fm_b,1),
+            'Disponibilidad modo (%)': round(mode_av,5), 'Receive time (%)': round(rx_time,5),
+            'Capacidad IP estimada (Mbps)': round(capacity,1),
+            'Estado': 'OK' if min(fm_a,fm_b)>=0 else 'NO DISPONIBLE'
+        })
+    return pd.DataFrame(rows)
+
 def _radio_label(r):
     return f"{r.get('manufacturer','')} {r.get('model','')}"
 
@@ -690,7 +783,7 @@ def radio_to_dict(r):
         'frequency_min_ghz': r.get('frequency_min_ghz'), 'frequency_max_ghz': r.get('frequency_max_ghz'),
         'max_output_power_dbm': r.get('max_output_power_dbm'), 'integrated_antenna_gain_dbi': r.get('integrated_antenna_gain_dbi'),
         'throughput_gbps': r.get('throughput_gbps'), 'bandwidths_mhz': r.get('bandwidths_mhz',[]), 'mimo': str(r.get('mimo','')),
-        'modulation': str(r.get('modulation','')), 'rx_sensitivity_dbm': r.get('rx_sensitivity_dbm',{}), 'notes': str(r.get('notes',''))
+        'modulation': str(r.get('modulation','')), 'rx_sensitivity_dbm': r.get('rx_sensitivity_dbm',{}), 'modulation_profile': r.get('modulation_profile', []), 'notes': str(r.get('notes',''))
     }
     if r.get('extra_parameters_json'):
         out['extra_parameters_json'] = str(r.get('extra_parameters_json'))
@@ -770,8 +863,566 @@ def df_to_kml(df, name_a, name_b, lat_a, lon_a, lat_b, lon_b, critical, manual):
 """)
 
     return f"""<?xml version="1.0" encoding="UTF-8"?>
-<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>SAF Link Planner V5 — Radioenlace</name>{''.join(placemarks)}</Document></kml>""".encode("utf-8")
+<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>ANSLINKS V5 — Radioenlace</name>{''.join(placemarks)}</Document></kml>""".encode("utf-8")
 
+
+
+def _parse_single_coordinate(value):
+    """Parse decimal or Google Earth DMS coordinate with optional hemisphere."""
+    text = str(value or '').strip().upper()
+    text = text.replace('°', ' ').replace("'", ' ').replace('"', ' ')
+    text = re.sub(r'\s+', ' ', text).strip()
+    hemi = ''
+    m = re.search(r'([NSEW])\s*$', text)
+    if m:
+        hemi = m.group(1)
+        text = text[:m.start()].strip()
+    nums = re.findall(r'[-+]?\d+(?:\.\d+)?', text)
+    if not nums:
+        raise ValueError(f"Coordenada no válida: {value}")
+    if len(nums) == 1:
+        out = float(nums[0])
+    else:
+        deg = abs(float(nums[0])); minutes = float(nums[1]) if len(nums) > 1 else 0.0; seconds = float(nums[2]) if len(nums) > 2 else 0.0
+        out = deg + minutes/60.0 + seconds/3600.0
+        if float(nums[0]) < 0:
+            out *= -1
+    if hemi in ('S','W'):
+        out = -abs(out)
+    elif hemi in ('N','E'):
+        out = abs(out)
+    return out
+
+
+def parse_coordinate_pair(value):
+    """Accept decimal coordinates and coordinates copied directly from Google Earth."""
+    text = str(value or '').strip()
+    text = text.replace(';', ',')
+    # First try the normal decimal/decimal case, including a degree symbol.
+    cleaned = text.replace('°', '').replace('º', '')
+    parts = [x.strip() for x in cleaned.split(',') if x.strip()]
+    if len(parts) == 2:
+        try:
+            lat = _parse_single_coordinate(parts[0]); lon = _parse_single_coordinate(parts[1])
+            if not -90 <= lat <= 90 or not -180 <= lon <= 180:
+                raise ValueError("Coordenadas fuera de rango. Latitud: -90..90; longitud: -180..180.")
+            return lat, lon
+        except Exception:
+            pass
+    # Google Earth often copies: 5°46'22.476"N, 72°52'56.856"W
+    matches = re.findall(r'([^,]+?[NSEW])\s*(?:,|$)', text.upper())
+    if len(matches) == 2:
+        lat = _parse_single_coordinate(matches[0]); lon = _parse_single_coordinate(matches[1])
+    else:
+        # Also accept whitespace-separated DMS pairs with hemispheres.
+        matches = re.findall(r'(.+?[NS])\s+(.+?[EW])$', text.upper())
+        if len(matches) != 1:
+            raise ValueError("Pega coordenadas en decimal (lat, lon) o directamente desde Google Earth, por ejemplo 5°46'22.476\"N, 72°52'56.856\"W.")
+        lat = _parse_single_coordinate(matches[0][0]); lon = _parse_single_coordinate(matches[0][1])
+    if not -90 <= lat <= 90 or not -180 <= lon <= 180:
+        raise ValueError("Coordenadas fuera de rango. Latitud: -90..90; longitud: -180..180.")
+    return lat, lon
+
+
+def coordinate_text(lat, lon):
+    return f"{float(lat):.6f}, {float(lon):.6f}"
+
+
+def _link_state_from_session():
+    """Capture the complete active PTP, including stable radio/antenna identities."""
+    radios = st.session_state.get("radios", []) or []
+    antennas = st.session_state.get("antennas", []) or []
+
+    def safe_item(items, idx):
+        try:
+            return dict(items[int(idx)])
+        except Exception:
+            return {}
+
+    ra = safe_item(radios, st.session_state.get("selected_radio_a", 0))
+    rb = safe_item(radios, st.session_state.get("selected_radio_b", 0))
+    aa = safe_item(antennas, st.session_state.get("selected_ant_a", 0))
+    ab = safe_item(antennas, st.session_state.get("selected_ant_b", 0))
+
+    # Always save the actual selected catalog entries, not only their numeric
+    # indices. Indices can change when a library is updated or a project is
+    # opened on another computer.
+    ra_snapshot = radio_to_dict(ra) if ra else dict(st.session_state.get("radio_a_snapshot", {}))
+    rb_snapshot = radio_to_dict(rb) if rb else dict(st.session_state.get("radio_b_snapshot", {}))
+    aa_snapshot = antenna_to_dict(aa) if aa else dict(st.session_state.get("antenna_a_snapshot", {}))
+    ab_snapshot = antenna_to_dict(ab) if ab else dict(st.session_state.get("antenna_b_snapshot", {}))
+
+    return {
+        "link_config": dict(st.session_state.link_config),
+        "rf_settings": dict(st.session_state.project_rf),
+        "selected_radio_a": int(st.session_state.get("selected_radio_a", 0) or 0),
+        "selected_radio_b": int(st.session_state.get("selected_radio_b", 0) or 0),
+        "selected_ant_a": int(st.session_state.get("selected_ant_a", 0) or 0),
+        "selected_ant_b": int(st.session_state.get("selected_ant_b", 0) or 0),
+        "radio_a_snapshot": ra_snapshot,
+        "radio_b_snapshot": rb_snapshot,
+        "antenna_a_snapshot": aa_snapshot,
+        "antenna_b_snapshot": ab_snapshot,
+        "radio_a_key": _radio_label(ra_snapshot) if ra_snapshot else "",
+        "radio_b_key": _radio_label(rb_snapshot) if rb_snapshot else "",
+        "antenna_a_key": _antenna_label(aa_snapshot) if aa_snapshot else "",
+        "antenna_b_key": _antenna_label(ab_snapshot) if ab_snapshot else "",
+        "exclusions": st.session_state.exclusions,
+        "canopy_overrides": st.session_state.canopy_overrides,
+        "canopy_point_overrides": st.session_state.canopy_point_overrides,
+        "manual_obstacles": st.session_state.manual_obstacles,
+        "profile_df": st.session_state.profile_df,
+        "profile_signature": st.session_state.get("profile_signature"),
+        "veg_df": st.session_state.veg_df,
+        "ee_project": st.session_state.ee_project,
+        "ar_enabled": st.session_state.get("ar_enabled", True),
+        "radio_library_snapshot": list(radios),
+        "antenna_library_snapshot": list(antennas),
+    }
+
+
+def _apply_link_state(link):
+    """Restore one PTP deterministically, including radio/antenna selections."""
+    default_cfg = {
+        "name_a": "ALPINA", "lat_a": 4.917140, "lon_a": -73.942130, "height_a": 24.0,
+        "name_b": "NODO ZIPAQUIRÁ", "lat_b": 5.036680, "lon_b": -73.988580, "height_b": 30.0,
+        "required_capacity": 500.0,
+    }
+    st.session_state.link_config = {**default_cfg, **(link.get("link_config") or {})}
+    st.session_state.project_rf = dict(link.get("rf_settings") or {})
+
+    # Restore by stable manufacturer/model identity first. Numeric indices are
+    # only a legacy fallback because library ordering can change.
+    radios = st.session_state.get("radios", []) or []
+    antennas = st.session_state.get("antennas", []) or []
+
+    def find_index(items, label_fn, stable_key, snapshot, fallback):
+        target = str(stable_key or "").strip().lower()
+        if not target and snapshot:
+            target = label_fn(snapshot).strip().lower()
+        if target:
+            for i, item in enumerate(items):
+                if label_fn(item).strip().lower() == target:
+                    return i
+        try:
+            return max(0, min(int(fallback or 0), len(items) - 1))
+        except Exception:
+            return 0
+
+    radio_a_snapshot = dict(link.get("radio_a_snapshot") or {})
+    radio_b_snapshot = dict(link.get("radio_b_snapshot") or {})
+    antenna_a_snapshot = dict(link.get("antenna_a_snapshot") or {})
+    antenna_b_snapshot = dict(link.get("antenna_b_snapshot") or {})
+
+    st.session_state.selected_radio_a = find_index(
+        radios, _radio_label, link.get("radio_a_key"), radio_a_snapshot, link.get("selected_radio_a", 0)
+    )
+    st.session_state.selected_radio_b = find_index(
+        radios, _radio_label, link.get("radio_b_key"), radio_b_snapshot, link.get("selected_radio_b", 0)
+    )
+    st.session_state.selected_ant_a = find_index(
+        antennas, _antenna_label, link.get("antenna_a_key"), antenna_a_snapshot, link.get("selected_ant_a", 0)
+    )
+    st.session_state.selected_ant_b = find_index(
+        antennas, _antenna_label, link.get("antenna_b_key"), antenna_b_snapshot, link.get("selected_ant_b", 0)
+    )
+
+    # If the saved catalog entry is not present, keep the exact snapshot. The
+    # project loader merges snapshots into the library before this function.
+    st.session_state.radio_a_snapshot = radio_a_snapshot
+    st.session_state.radio_b_snapshot = radio_b_snapshot
+    st.session_state.antenna_a_snapshot = antenna_a_snapshot
+    st.session_state.antenna_b_snapshot = antenna_b_snapshot
+
+    st.session_state.exclusions = df_from(link.get("exclusions", []), ["inicio_km", "fin_km"])
+    st.session_state.canopy_overrides = df_from(link.get("canopy_overrides", []), ["inicio_km", "fin_km", "altura_m", "activo"])
+    st.session_state.canopy_point_overrides = df_from(link.get("canopy_point_overrides", []), ["distance_km", "altura_m", "activo"])
+    st.session_state.manual_obstacles = df_from(
+        link.get("manual_obstacles", []),
+        ["nombre", "tipo", "distancia_km", "altura_m", "ancho_m", "activo"]
+    )
+    st.session_state.profile_df = df_from(link.get("profile_df"))
+    st.session_state.profile_signature = link.get("profile_signature")
+    st.session_state.veg_df = df_from(link.get("veg_df"))
+    st.session_state.ee_project = link.get("ee_project", "saf-link-planner")
+    st.session_state.ar_enabled = bool(link.get("ar_enabled", True))
+
+    for k in [
+        "freq_input", "tx_input", "channel_input", "capacity_input", "losses_input", "kfactor_input",
+        "project_name_input", "coord_a_input", "coord_b_input", "site_parameters_form",
+        "radio_a_select", "radio_b_select", "ant_a_select", "ant_b_select"
+    ]:
+        st.session_state.pop(k, None)
+
+
+def _migrate_project_links(data):
+    """Return a V5.6 multi-PTP project structure; migrate V5.x single-link projects."""
+    if isinstance(data.get("links"), list) and data.get("links"):
+        return data["links"]
+    return [{
+        "id": "PTP-1",
+        "name": data.get("meta", {}).get("name", "PTP 1"),
+        "link_config": data.get("link_config", {}),
+        "rf_settings": data.get("rf_settings", {}),
+        "selected_radio_a": data.get("selected_radio_a", 0),
+        "selected_radio_b": data.get("selected_radio_b", 0),
+        "selected_ant_a": data.get("selected_ant_a", 0),
+        "selected_ant_b": data.get("selected_ant_b", 0),
+        "radio_a_snapshot": data.get("radio_a_snapshot", {}),
+        "radio_b_snapshot": data.get("radio_b_snapshot", {}),
+        "antenna_a_snapshot": data.get("antenna_a_snapshot", {}),
+        "antenna_b_snapshot": data.get("antenna_b_snapshot", {}),
+        "radio_a_key": data.get("radio_a_key", ""),
+        "radio_b_key": data.get("radio_b_key", ""),
+        "antenna_a_key": data.get("antenna_a_key", ""),
+        "antenna_b_key": data.get("antenna_b_key", ""),
+        "exclusions": data.get("exclusions", []),
+        "canopy_overrides": data.get("canopy_overrides", []),
+        "canopy_point_overrides": data.get("canopy_point_overrides", []),
+        "manual_obstacles": data.get("manual_obstacles", []),
+        "profile_df": data.get("profile_df", []),
+        "profile_signature": data.get("profile_signature"),
+        "veg_df": data.get("veg_df", []),
+        "ee_project": data.get("ee_project", "saf-link-planner"),
+        "ar_enabled": data.get("ar_enabled", True),
+    }]
+
+
+
+def _new_link_from_endpoint(base_link, endpoint="B", index=1):
+    """Create a chained PTP reusing an existing endpoint as the new A."""
+    base_cfg = dict(base_link.get("link_config") or {})
+    if endpoint == "A":
+        name = base_cfg.get("name_a", "SITIO A"); lat = base_cfg.get("lat_a", 4.917140); lon = base_cfg.get("lon_a", -73.942130); h = base_cfg.get("height_a", 24.0)
+        radio = dict(base_link.get("radio_a_snapshot") or {}); ant = dict(base_link.get("antenna_a_snapshot") or {})
+    else:
+        name = base_cfg.get("name_b", "SITIO B"); lat = base_cfg.get("lat_b", 5.036680); lon = base_cfg.get("lon_b", -73.988580); h = base_cfg.get("height_b", 30.0)
+        radio = dict(base_link.get("radio_b_snapshot") or {}); ant = dict(base_link.get("antenna_b_snapshot") or {})
+    # Put the new B a short distance away as a safe placeholder; the user can replace it from Google Earth.
+    new_lat, new_lon = _offset_latlon(lat, lon, 0.0, 1000.0)
+    link = _new_link(index)
+    link["name"] = f"{name} → NUEVO PTP"
+    link["link_config"].update({"name_a": name, "lat_a": lat, "lon_a": lon, "height_a": h, "name_b": "NUEVO SITIO", "lat_b": new_lat, "lon_b": new_lon, "height_b": h})
+    link["radio_a_snapshot"] = radio; link["radio_b_snapshot"] = radio
+    link["antenna_a_snapshot"] = ant; link["antenna_b_snapshot"] = ant
+    link["radio_a_key"] = _radio_label(radio) if radio else ""
+    link["radio_b_key"] = _radio_label(radio) if radio else ""
+    link["antenna_a_key"] = _antenna_label(ant) if ant else ""
+    link["antenna_b_key"] = _antenna_label(ant) if ant else ""
+    link["rf_settings"] = dict(base_link.get("rf_settings") or {})
+    return link
+
+def _new_link(index):
+    return {
+        "id": f"PTP-{index}",
+        "name": f"PTP {index}",
+        "link_config": {
+            "name_a": "SITIO A", "lat_a": 4.917140, "lon_a": -73.942130, "height_a": 24.0,
+            "name_b": "SITIO B", "lat_b": 5.036680, "lon_b": -73.988580, "height_b": 30.0,
+            "required_capacity": 500.0,
+        },
+        "rf_settings": {}, "selected_radio_a": 0, "selected_radio_b": 0,
+        "selected_ant_a": 0, "selected_ant_b": 0,
+        "radio_a_snapshot": {}, "radio_b_snapshot": {},
+        "antenna_a_snapshot": {}, "antenna_b_snapshot": {},
+        "exclusions": [], "canopy_overrides": [], "canopy_point_overrides": [],
+        "manual_obstacles": [], "profile_df": [], "profile_signature": None, "veg_df": [],
+        "ee_project": "saf-link-planner", "ar_enabled": True,
+    }
+
+
+def _offset_latlon(lat, lon, bearing_deg, offset_m):
+    R = 6371008.8
+    br = math.radians(float(bearing_deg)); lat1 = math.radians(float(lat)); lon1 = math.radians(float(lon))
+    d = float(offset_m) / R
+    lat2 = math.asin(math.sin(lat1)*math.cos(d) + math.cos(lat1)*math.sin(d)*math.cos(br))
+    lon2 = lon1 + math.atan2(math.sin(br)*math.sin(d)*math.cos(lat1), math.cos(d)-math.sin(lat1)*math.sin(lat2))
+    return math.degrees(lat2), ((math.degrees(lon2)+540)%360)-180
+
+
+def _google_3d_overlay_data(chart_df, calc, cfg, radio_a=None, radio_b=None, ant_a=None, ant_b=None):
+    rows=[]
+    terrain=np.asarray(chart_df["elevation_m"],dtype=float)
+    los=np.asarray(calc["los_m"],dtype=float)
+    f60=np.asarray(calc["f1_radius_m"],dtype=float)*0.60
+    lat=np.asarray(chart_df["lat"],dtype=float); lon=np.asarray(chart_df["lon"],dtype=float)
+    az=bearing(float(cfg["lat_a"]),float(cfg["lon_a"]),float(cfg["lat_b"]),float(cfg["lon_b"]))
+    veg_col="final_obstruction_top_m" if "final_obstruction_top_m" in chart_df.columns else None
+    canopy_col="canopy_height_m" if "canopy_height_m" in chart_df.columns else None
+    for i in range(len(chart_df)):
+        tree_h=0.0
+        if canopy_col:
+            try: tree_h=max(tree_h,float(chart_df.iloc[i][canopy_col] or 0))
+            except Exception: pass
+        if veg_col:
+            try: tree_h=max(tree_h,float(chart_df.iloc[i][veg_col])-terrain[i])
+            except Exception: pass
+        if tree_h>=2.0:
+            rows.append({"lat":float(lat[i]),"lon":float(lon[i]),"ground":float(terrain[i]),"height":min(tree_h,80.0),"radius":max(1.2,min(tree_h*0.22,6.0))})
+    left=[]; right=[]
+    for i in range(len(chart_df)):
+        off=float(f60[i])
+        la,loa=_offset_latlon(lat[i],lon[i],az+90,off)
+        lb,lob=_offset_latlon(lat[i],lon[i],az-90,off)
+        left.append([loa,la,float(los[i])]); right.append([lob,lb,float(los[i])])
+    upper=(los+f60).tolist(); lower=(los-f60).tolist()
+
+    def site_info(name_key, lat_key, lon_key, h_key, terrain_h, radio, ant):
+        radio_name=str((radio or {}).get("model") or (radio or {}).get("name") or "No especificado")
+        ant_name=str((ant or {}).get("model") or (ant or {}).get("name") or "No especificada")
+        gain=(ant or {}).get("gain_dbi", "")
+        return {"name":str(cfg[name_key]),"lat":float(cfg[lat_key]),"lon":float(cfg[lon_key]),
+                "height":float(terrain_h+cfg[h_key]),"mount_height":float(cfg[h_key]),
+                "radio":radio_name,"antena":ant_name,
+                "antena_gain":float(gain) if gain not in (None,"") else None}
+
+    return {"trees":rows,"left":left,"right":right,
+            "los":[[float(lon[i]),float(lat[i]),float(los[i])] for i in range(len(chart_df))],
+            "fresnel_upper":[[float(lon[i]),float(lat[i]),float(upper[i])] for i in range(len(chart_df))],
+            "fresnel_lower":[[float(lon[i]),float(lat[i]),float(lower[i])] for i in range(len(chart_df))],
+            "ground":[[float(lon[i]),float(lat[i]),float(terrain[i])] for i in range(len(chart_df))],
+            "sites":[site_info("name_a","lat_a","lon_a","height_a",terrain[0],radio_a,ant_a),
+                     site_info("name_b","lat_b","lon_b","height_b",terrain[-1],radio_b,ant_b)]}
+
+
+
+def _resolve_catalog_item(items, label_fn, key, snapshot, fallback=0):
+    target = str(key or '').strip().lower()
+    if not target and snapshot:
+        target = label_fn(snapshot).strip().lower()
+    for item in items or []:
+        if target and label_fn(item).strip().lower() == target:
+            return dict(item)
+    if snapshot:
+        return dict(snapshot)
+    try:
+        return dict(items[int(fallback)])
+    except Exception:
+        return {}
+
+
+def _resolve_link_equipment(link):
+    rf = dict(link.get('rf_settings') or {})
+    radios = st.session_state.get('radios', []) or []
+    ants = st.session_state.get('antennas', []) or []
+    ra = _resolve_catalog_item(radios, _radio_label, link.get('radio_a_key'), link.get('radio_a_snapshot'), link.get('selected_radio_a', 0))
+    rb = _resolve_catalog_item(radios, _radio_label, link.get('radio_b_key'), link.get('radio_b_snapshot'), link.get('selected_radio_b', 0))
+    aa = _resolve_catalog_item(ants, _antenna_label, link.get('antenna_a_key'), link.get('antenna_a_snapshot'), link.get('selected_ant_a', 0))
+    ab = _resolve_catalog_item(ants, _antenna_label, link.get('antenna_b_key'), link.get('antenna_b_snapshot'), link.get('selected_ant_b', 0))
+    freq_default = _radio_freq_default(ra) if ra else 5.8
+    freq = float(rf.get('frequency_ghz', freq_default) or freq_default)
+    k = float(rf.get('k_factor', 1.333) or 1.333)
+    return ra, rb, aa, ab, freq, k
+
+
+def _prepare_link_output(link, google_api_key, allow_auto=True):
+    # Return output-ready data for a PTP without changing the active editor.
+    cfg = dict(link.get('link_config') or {})
+    try:
+        dist = haversine(float(cfg['lat_a']), float(cfg['lon_a']), float(cfg['lat_b']), float(cfg['lon_b']))
+    except Exception:
+        return None
+    profile = df_from(link.get('profile_df'))
+    if (profile is None or profile.empty) and allow_auto and google_api_key and dist >= 0.001:
+        try:
+            profile = google_elevation_profile(google_api_key, cfg['lat_a'], cfg['lon_a'], cfg['lat_b'], cfg['lon_b'], sample_count(dist))
+            link['profile_df'] = profile
+            link['profile_signature'] = _profile_signature_for_cfg(cfg)
+        except Exception:
+            profile = None
+    if profile is None or profile.empty or len(profile) < 2:
+        return None
+    ra, rb, aa, ab, freq, k = _resolve_link_equipment(link)
+    calc = calculate_profile_geometry(profile, cfg, dist, freq, k)
+    veg = df_from(link.get('veg_df'))
+    manual = df_from(link.get('manual_obstacles', []), ['nombre','tipo','distancia_km','altura_m','ancho_m','activo'])
+    chart = veg if veg is not None and not veg.empty else calc.copy()
+    if manual is not None:
+        chart = add_manual_obstacles(chart, manual)
+    return {'cfg': cfg, 'profile': profile, 'calc': calc, 'chart': chart, 'manual': manual, 'radio_a': ra, 'radio_b': rb, 'ant_a': aa, 'ant_b': ab, 'freq': freq, 'k': k, 'distance': dist}
+
+
+def render_google_3d_project_view(overlays, google_api_key, height=820):
+    # Render all PTPs of the current project in one Google Photorealistic 3D scene.
+    import json
+    data = []
+    for item in overlays:
+        if not item:
+            continue
+        d = _google_3d_overlay_data(item['chart'], item['calc'], item['cfg'], item['radio_a'], item['radio_b'], item['ant_a'], item['ant_b'])
+        d['ptp_name'] = str(item.get('name') or f"PTP {len(data)+1}")
+        for site in d['sites']:
+            site['name'] = d['ptp_name'] + ' — ' + site['name']
+        data.append(d)
+    if not data:
+        st.warning("No hay PTP con perfil de terreno disponible para mostrar en el 3D del proyecto.")
+        return
+    payload=json.dumps(data, ensure_ascii=False, separators=(',', ':'))
+    key=json.dumps(str(google_api_key or ''))
+    html=f"""<!doctype html><html><head><meta charset="utf-8">
+<link href="https://cesium.com/downloads/cesiumjs/releases/1.136/Build/Cesium/Widgets/widgets.css" rel="stylesheet">
+<script src="https://cesium.com/downloads/cesiumjs/releases/1.136/Build/Cesium/Cesium.js"></script>
+<style>
+html,body,#cesiumContainer{{width:100%;height:100%;margin:0;padding:0;overflow:hidden;background:#111}}
+.hint{{position:absolute;top:10px;left:10px;z-index:20;background:rgba(0,0,0,.76);color:#fff;padding:8px 10px;border-radius:6px;font:13px Arial;max-width:520px}}
+.err{{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#fff;font:15px Arial;text-align:left;padding:30px;background:#202020;white-space:pre-wrap;overflow:auto}}
+.ok{{position:absolute;right:10px;top:10px;z-index:20;background:rgba(0,100,0,.78);color:#fff;padding:7px 10px;border-radius:6px;font:12px Arial}}
+</style></head><body><div id="cesiumContainer"></div>
+<div class="hint">🌍 <b>Proyecto completo</b> — Google Photorealistic 3D + todos los PTP + Fresnel 60%<br>Arrastra para rotar · rueda para zoom · CTRL + arrastre para inclinar</div>
+<div id="ok" class="ok">✓ Todos los PTP cargados</div>
+<script>
+const API_KEY={key}, DATA={payload};
+function fail(msg){{document.getElementById('cesiumContainer').innerHTML='<div class="err">'+msg+'</div>';}}
+if(!API_KEY){{fail('Falta la Google Maps API Key.');}} else {{(async function(){{try{{
+Cesium.GoogleMaps.defaultApiKey=API_KEY;
+const viewer=new Cesium.Viewer('cesiumContainer',{{animation:false,timeline:false,baseLayerPicker:false,geocoder:false,homeButton:true,sceneModePicker:false,navigationHelpButton:true,infoBox:false,selectionIndicator:false,terrainProvider:new Cesium.EllipsoidTerrainProvider(),requestRenderMode:false,showCreditsOnScreen:true}});
+viewer.scene.backgroundColor=Cesium.Color.fromCssColorString('#101820');
+try{{Cesium.RequestScheduler.requestsByServer['tile.googleapis.com:443']=18;}}catch(e){{}}
+const tileset=await Cesium.createGooglePhotorealistic3DTileset(); viewer.scene.primitives.add(tileset);
+const colors=[Cesium.Color.MAGENTA,Cesium.Color.CYAN,Cesium.Color.LIME,Cesium.Color.ORANGE,Cesium.Color.YELLOW,Cesium.Color.DEEPSKYBLUE,Cesium.Color.PINK,Cesium.Color.LAWNGREEN];
+const lines=viewer.scene.primitives.add(new Cesium.PolylineCollection());
+const toCart=p=>Cesium.Cartesian3.fromDegrees(Number(p[0]),Number(p[1]),Number(p[2]));
+const addLine=(positions,color,width)=>{{if(!positions||positions.length<2)return;lines.add({{positions:positions,width:width,material:Cesium.Material.fromType('Color',{{color:color}}),disableDepthTestDistance:Number.POSITIVE_INFINITY,show:true}});}};
+DATA.forEach((D,idx)=>{{const color=colors[idx%colors.length];
+D.sites.forEach((site,i)=>{{const p=Cesium.Cartesian3.fromDegrees(site.lon,site.lat,site.height);viewer.entities.add({{position:p,point:{{pixelSize:14,color:i===0?Cesium.Color.DODGERBLUE:Cesium.Color.RED,outlineColor:Cesium.Color.WHITE,outlineWidth:2}},label:{{text:site.name,font:'13px sans-serif',fillColor:Cesium.Color.WHITE,showBackground:true,backgroundColor:Cesium.Color.fromAlpha(Cesium.Color.BLACK,.80),verticalOrigin:Cesium.VerticalOrigin.BOTTOM,pixelOffset:new Cesium.Cartesian2(0,-16),style:Cesium.LabelStyle.FILL_AND_OUTLINE,outlineColor:Cesium.Color.BLACK,outlineWidth:2}}}});viewer.entities.add({{polyline:{{positions:[Cesium.Cartesian3.fromDegrees(site.lon,site.lat,site.height-site.mount_height),p],width:4,material:Cesium.Color.YELLOW}}}});}});
+const LOS=D.los.map(toCart),FU=D.fresnel_upper.map(toCart),FL=D.fresnel_lower.map(toCart);addLine(LOS,color,8);addLine(FU,color,6);addLine(FL,color,6);
+const step=Math.max(1,Math.floor(FU.length/24));for(let i=0;i<FU.length;i+=step)addLine([FU[i],FL[i]],color,3);
+addLine(D.left.map(toCart),Cesium.Color.fromAlpha(color,.75),3);addLine(D.right.map(toCart),Cesium.Color.fromAlpha(color,.75),3);
+D.trees.forEach(t=>{{const pos=Cesium.Cartesian3.fromDegrees(t.lon,t.lat,t.ground+t.height/2);viewer.entities.add({{position:pos,cylinder:{{length:t.height,topRadius:t.radius*.55,bottomRadius:t.radius,material:Cesium.Color.LIME.withAlpha(.28),outline:true,outlineColor:Cesium.Color.DARKGREEN,outlineWidth:1}}}});}});
+}});
+let minLon=180,maxLon=-180,minLat=90,maxLat=-90;DATA.forEach(D=>D.sites.forEach(s=>{{minLon=Math.min(minLon,s.lon);maxLon=Math.max(maxLon,s.lon);minLat=Math.min(minLat,s.lat);maxLat=Math.max(maxLat,s.lat);}}));
+const pad=Math.max(0.01,Math.max(maxLon-minLon,maxLat-minLat)*0.25);if(maxLon-minLon<1e-5){{maxLon+=pad;minLon-=pad;}}if(maxLat-minLat<1e-5){{maxLat+=pad;minLat-=pad;}}
+await viewer.camera.flyTo({{destination:Cesium.Rectangle.fromDegrees(minLon-pad,minLat-pad,maxLon+pad,maxLat+pad),duration:2.5}});
+}}catch(err){{console.error(err);fail('No se pudo cargar el 3D del proyecto completo.\n\n'+String(err));}}}})();}}
+</script></body></html>"""
+    components.html(html, height=height, scrolling=False)
+
+def render_google_3d_link_view(chart_df, calc, cfg, google_api_key, radio_a=None, radio_b=None, ant_a=None, ant_b=None, height=760):
+    """Render a georeferenced CesiumJS view with Google Photorealistic 3D Tiles.
+
+    V5.9.0 uses the same proven Cesium integration validated in the independent 3D test by using Cesium's supported
+    createGooglePhotorealistic3DTileset() API instead of constructing a raw
+    Cesium3DTileset and waiting on the removed/deprecated readyPromise.
+    """
+    import json
+    data = _google_3d_overlay_data(chart_df, calc, cfg, radio_a, radio_b, ant_a, ant_b)
+    payload = json.dumps(data, ensure_ascii=False, separators=(',', ':'))
+    key = json.dumps(str(google_api_key or ""))
+    html = f'''<!doctype html><html><head><meta charset="utf-8">
+<link href="https://cesium.com/downloads/cesiumjs/releases/1.136/Build/Cesium/Widgets/widgets.css" rel="stylesheet">
+<script src="https://cesium.com/downloads/cesiumjs/releases/1.136/Build/Cesium/Cesium.js"></script>
+<style>
+html,body,#cesiumContainer{{width:100%;height:100%;margin:0;padding:0;overflow:hidden;background:#111}}
+.hint{{position:absolute;top:10px;left:10px;z-index:20;background:rgba(0,0,0,.76);color:#fff;padding:8px 10px;border-radius:6px;font:13px Arial;max-width:430px}}
+.err{{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#fff;font:15px Arial;text-align:left;padding:30px;background:#202020;white-space:pre-wrap;overflow:auto}}
+.ok{{position:absolute;right:10px;top:10px;z-index:20;background:rgba(0,100,0,.78);color:#fff;padding:7px 10px;border-radius:6px;font:12px Arial;display:none}}
+</style></head>
+<body><div id="cesiumContainer"></div>
+<div class="hint">🌍 Google Earth 3D + PTP + Fresnel 60% + arborización<br>Arrastra para rotar · rueda para zoom · CTRL + arrastre para inclinar</div>
+<div id="ok" class="ok">✓ Terreno 3D de Google cargado</div><div id="loading" style="position:absolute;right:10px;bottom:10px;z-index:20;background:rgba(0,0,0,.78);color:#fff;padding:8px 10px;border-radius:6px;font:12px Arial">Cargando Google Photorealistic 3D...</div>
+<script>
+const API_KEY={key}, DATA={payload};
+const container=document.getElementById('cesiumContainer');
+const ok=document.getElementById('ok');
+const loading=document.getElementById('loading');
+function fail(msg){{if(loading) loading.style.display='none'; container.innerHTML='<div class="err">'+msg+'</div>';}}
+
+if(!API_KEY){{
+  fail('Falta la Google Maps API Key.\\n\\nLa misma clave usada para Elevation debe tener habilitado Map Tiles API / Photorealistic 3D Tiles y facturación.');
+}} else {{
+  (async function(){{
+    try {{
+      Cesium.GoogleMaps.defaultApiKey = API_KEY;
+      const viewer = new Cesium.Viewer('cesiumContainer', {{
+        animation:false, timeline:false, baseLayerPicker:false,
+        geocoder:false,
+        homeButton:true, sceneModePicker:false, navigationHelpButton:true,
+        infoBox:false, selectionIndicator:false,
+         terrainProvider:new Cesium.EllipsoidTerrainProvider(),
+        requestRenderMode:false, showCreditsOnScreen:true
+      }});
+      viewer.scene.backgroundColor = Cesium.Color.fromCssColorString('#101820');
+      try {{ Cesium.RequestScheduler.requestsByServer['tile.googleapis.com:443']=18; }} catch(e) {{}}
+
+      // Official Cesium helper for Google's Photorealistic 3D Tiles.
+      const tileset = await Cesium.createGooglePhotorealistic3DTileset();
+      viewer.scene.primitives.add(tileset);
+
+      DATA.sites.forEach((site,i)=>{{
+        const p=Cesium.Cartesian3.fromDegrees(site.lon,site.lat,site.height);
+        const gain=site.antena_gain==null?'':'\\nGanancia: '+site.antena_gain.toFixed(1)+' dBi';
+        const text=site.name+'\\nAltura: '+site.mount_height.toFixed(1)+' m\\nRadio: '+site.radio+'\\nAntena: '+site.antena+gain;
+        viewer.entities.add({{position:p,
+          point:{{pixelSize:14,color:i===0?Cesium.Color.DODGERBLUE:Cesium.Color.RED,outlineColor:Cesium.Color.WHITE,outlineWidth:2}},
+          label:{{text:text,font:'13px sans-serif',fillColor:Cesium.Color.WHITE,showBackground:true,backgroundColor:Cesium.Color.fromAlpha(Cesium.Color.BLACK,.80),verticalOrigin:Cesium.VerticalOrigin.BOTTOM,pixelOffset:new Cesium.Cartesian2(0,-16),style:Cesium.LabelStyle.FILL_AND_OUTLINE,outlineColor:Cesium.Color.BLACK,outlineWidth:2}}
+        }});
+        viewer.entities.add({{polyline:{{positions:[Cesium.Cartesian3.fromDegrees(site.lon,site.lat,site.height-site.mount_height),p],width:4,material:Cesium.Color.YELLOW}}}});
+      }});
+
+      // ------------------------------------------------------------------
+      // OVERLAYS DE ENLACE
+      // V5.9.6: usamos PolylineCollection directamente. Esto evita que
+      // las PolylineGraphics de Entity queden sometidas al depth-test del
+      // modelo Photorealistic 3D. Cesium expone disableDepthTestDistance
+      // directamente en PolylineCollection/Polyline.
+      // ------------------------------------------------------------------
+      const toCart = p => Cesium.Cartesian3.fromDegrees(Number(p[0]), Number(p[1]), Number(p[2]));
+      const overlayLines = viewer.scene.primitives.add(new Cesium.PolylineCollection());
+      const overlayMaterial = (color) => Cesium.Material.fromType('Color', {{ color: color }});
+      const overlayLine = (positions, color, width=6) => {{
+        if (!positions || positions.length < 2) return null;
+        return overlayLines.add({{
+          positions: positions,
+          width: width,
+          material: overlayMaterial(color),
+          disableDepthTestDistance: Number.POSITIVE_INFINITY,
+          show: true
+        }});
+      }};
+
+      const LOS = DATA.los.map(toCart);
+      const FU = DATA.fresnel_upper.map(toCart);
+      const FL = DATA.fresnel_lower.map(toCart);
+
+      overlayLine(LOS, Cesium.Color.MAGENTA, 8);
+      overlayLine(FU, Cesium.Color.ORANGE, 8);
+      overlayLine(FL, Cesium.Color.ORANGE, 8);
+
+      const step = Math.max(1, Math.floor(FU.length / 24));
+      for (let i=0; i<FU.length; i+=step) {{
+        overlayLine([FU[i], FL[i]], Cesium.Color.ORANGE, 4);
+      }}
+      if (FU.length > 1) overlayLine([FU[FU.length-1], FL[FL.length-1]], Cesium.Color.ORANGE, 4);
+
+      overlayLine(DATA.ground.map(p => Cesium.Cartesian3.fromDegrees(Number(p[0]), Number(p[1]), Number(p[2]) + 2)), Cesium.Color.YELLOW, 4);
+      overlayLine(DATA.left.map(toCart), Cesium.Color.CYAN, 3);
+      overlayLine(DATA.right.map(toCart), Cesium.Color.CYAN, 3);
+
+      const diag = document.createElement('div');
+      diag.style.cssText='position:absolute;left:10px;bottom:10px;z-index:20;background:rgba(0,0,0,.78);color:#fff;padding:7px 10px;border-radius:6px;font:12px Arial';
+      diag.textContent='Overlay 3D: LOS '+LOS.length+' pts · Fresnel '+FU.length+' pts';
+      document.body.appendChild(diag);
+
+      DATA.trees.forEach(t=>{{
+        const pos=Cesium.Cartesian3.fromDegrees(t.lon,t.lat,t.ground+t.height/2);
+        viewer.entities.add({{position:pos,cylinder:{{length:t.height,topRadius:t.radius*.55,bottomRadius:t.radius,material:Cesium.Color.LIME.withAlpha(.34),outline:true,outlineColor:Cesium.Color.DARKGREEN,outlineWidth:1}}}});
+      }});
+
+      // Cámara inicial estable, igual que la prueba independiente validada.
+      const midLon=(DATA.sites[0].lon+DATA.sites[1].lon)/2;
+      const midLat=(DATA.sites[0].lat+DATA.sites[1].lat)/2;
+      const span=Math.max(Math.abs(DATA.sites[0].lon-DATA.sites[1].lon),Math.abs(DATA.sites[0].lat-DATA.sites[1].lat));
+      const altitude=Math.max(12000,Math.min(80000,span*900000));
+      await viewer.camera.flyTo({{destination:Cesium.Cartesian3.fromDegrees(midLon,midLat,altitude),orientation:{{heading:0,pitch:Cesium.Math.toRadians(-45),roll:0}},duration:2.5}});
+      loading.style.display='none'; ok.style.display='block';
+    }} catch(err) {{
+      console.error('Google Photorealistic 3D error:',err);
+      fail('No se pudo cargar Google Photorealistic 3D Tiles.\\n\\n'+String(err)+'\\n\\nVerifica en Google Cloud: Map Tiles API habilitada, facturación activa y la API Key autorizada para Map Tiles API / Photorealistic 3D Tiles.');
+    }}
+  }})();
+}}
+</script></body></html>'''
+    components.html(html, height=height, scrolling=False)
 
 # ---------------- Session state ----------------
 if "link_config" not in st.session_state:
@@ -782,6 +1433,8 @@ if "link_config" not in st.session_state:
     }
 if "profile_df" not in st.session_state:
     st.session_state.profile_df = None
+if "profile_signature" not in st.session_state:
+    st.session_state.profile_signature = None
 if "veg_df" not in st.session_state:
     st.session_state.veg_df = None
 if "manual_obstacles" not in st.session_state:
@@ -814,35 +1467,112 @@ if "ar_enabled" not in st.session_state:
     st.session_state.ar_enabled = True
 if "ee_project" not in st.session_state:
     st.session_state.ee_project = "saf-link-planner"
-if "elevation_provider" not in st.session_state:
-    st.session_state.elevation_provider = "Open-Meteo (Gratuito / Copernicus DEM)"
+if "links" not in st.session_state:
+    st.session_state.links = [_new_link(1)]
+    st.session_state.active_link_id = st.session_state.links[0]["id"]
+if "active_link_id" not in st.session_state:
+    st.session_state.active_link_id = st.session_state.links[0]["id"]
+
+def _reset_editor_widget_keys():
+    """Clear Streamlit widget keys whose values otherwise survive a project load."""
+    for k in [
+        "freq_input", "tx_input", "channel_input", "capacity_input", "losses_input", "kfactor_input",
+        "project_name_input", "coord_a_input", "coord_b_input", "site_parameters_form",
+        "radio_a_select", "radio_b_select", "ant_a_select", "ant_b_select",
+        "ee_project_input", "ar_enabled_input", "active_ptp_name", "active_link_selector",
+        "map_click_target", "terrain_3d_scale", "terrain_3d_fresnel", "terrain_3d_obstacles",
+    ]:
+        st.session_state.pop(k, None)
+
+
+def _merge_library_entries(base, incoming, label_fn):
+    """Merge libraries by stable manufacturer/model label instead of list index."""
+    merged = {}
+    for item in list(base or []) + list(incoming or []):
+        if not isinstance(item, dict):
+            continue
+        key = label_fn(item).strip().lower()
+        if key:
+            merged[key] = dict(item)
+    return list(merged.values())
+
 
 def load_project_into_session(data, fallback_name="Proyecto"):
-    """Restore a saved project from either the project folder or an arbitrary .slp.json file."""
-    st.session_state.link_config = data.get("link_config", st.session_state.link_config)
-    st.session_state.project_rf = data.get("rf_settings", {})
-    st.session_state.selected_radio_a = int(data.get("selected_radio_a", 0) or 0)
-    st.session_state.selected_radio_b = int(data.get("selected_radio_b", 0) or 0)
-    st.session_state.selected_ant_a = int(data.get("selected_ant_a", 0) or 0)
-    st.session_state.selected_ant_b = int(data.get("selected_ant_b", 0) or 0)
-    st.session_state.exclusions = df_from(data.get("exclusions", []), ["inicio_km","fin_km"])
-    st.session_state.canopy_overrides = df_from(data.get("canopy_overrides", []), ["inicio_km","fin_km","altura_m","activo"])
-    st.session_state.canopy_point_overrides = df_from(data.get("canopy_point_overrides", []), ["distance_km","altura_m","activo"])
-    st.session_state.manual_obstacles = df_from(data.get("manual_obstacles", []), ["nombre","tipo","distancia_km","altura_m","ancho_m","activo"])
-    st.session_state.profile_df = df_from(data.get("profile_df"))
-    st.session_state.veg_df = df_from(data.get("veg_df"))
-    st.session_state.current_project_name = data.get("meta",{}).get("name", fallback_name)
-    st.session_state.ee_project = data.get("ee_project", "saf-link-planner")
-    st.session_state.elevation_provider = data.get("elevation_provider", "Open-Meteo (Gratuito / Copernicus DEM)")
-    for k in ["freq_input","tx_input","channel_input","capacity_input","losses_input","kfactor_input","project_name_input"]:
-        st.session_state.pop(k, None)
+    """Restore a project deterministically, including libraries and every PTP."""
+    # Normalize/migrate links FIRST. This is important for legacy single-PTP
+    # projects: their radio/antenna snapshots live at the top level.
+    links = _migrate_project_links(data)
+    normalized = []
+    for i, raw in enumerate(links, 1):
+        link = dict(raw or {})
+        link.setdefault("id", f"PTP-{i}")
+        link.setdefault("name", f"PTP {i}")
+
+        # Recover stable selection keys for projects created before V5.9.8.
+        if not link.get("radio_a_key") and link.get("radio_a_snapshot"):
+            link["radio_a_key"] = _radio_label(link["radio_a_snapshot"])
+        if not link.get("radio_b_key") and link.get("radio_b_snapshot"):
+            link["radio_b_key"] = _radio_label(link["radio_b_snapshot"])
+        if not link.get("antenna_a_key") and link.get("antenna_a_snapshot"):
+            link["antenna_a_key"] = _antenna_label(link["antenna_a_snapshot"])
+        if not link.get("antenna_b_key") and link.get("antenna_b_snapshot"):
+            link["antenna_b_key"] = _antenna_label(link["antenna_b_snapshot"])
+
+        normalized.append(link)
+
+    st.session_state.links = normalized or [_new_link(1)]
+
+    # Merge the project's complete catalog plus every PTP snapshot into the
+    # current installation. This guarantees that a saved custom radio/antenna
+    # can be selected even when it is not present in the local JSON catalog.
+    saved_radios = list(data.get("radio_library") or [])
+    saved_ants = list(data.get("antenna_library") or [])
+    for lk in st.session_state.links:
+        saved_radios.extend([
+            lk.get("radio_a_snapshot") or {},
+            *([] if not isinstance(lk.get("radio_library_snapshot"), list) else lk.get("radio_library_snapshot"))
+        ])
+        saved_ants.extend([
+            lk.get("antenna_a_snapshot") or {},
+            *([] if not isinstance(lk.get("antenna_library_snapshot"), list) else lk.get("antenna_library_snapshot"))
+        ])
+        saved_radios.append(lk.get("radio_b_snapshot") or {})
+        saved_ants.append(lk.get("antenna_b_snapshot") or {})
+
+    st.session_state.radios = _merge_library_entries(
+        st.session_state.get("radios", []), saved_radios, _radio_label
+    )
+    st.session_state.antennas = _merge_library_entries(
+        st.session_state.get("antennas", []), saved_ants, _antenna_label
+    )
+
+    try:
+        save_json(RADIOS_FILE, st.session_state.radios)
+        save_json(ANTENNAS_FILE, st.session_state.antennas)
+    except Exception:
+        pass
+
+    # Select the previously active PTP, falling back safely to the first one.
+    wanted = data.get("active_link_id")
+    ids = {x["id"] for x in st.session_state.links}
+    st.session_state.active_link_id = wanted if wanted in ids else st.session_state.links[0]["id"]
+
+    # Restore the active PTP after its libraries are available.
+    active = next(x for x in st.session_state.links if x["id"] == st.session_state.active_link_id)
+    _apply_link_state(active)
+
+    st.session_state.current_project_name = data.get("meta", {}).get("name", fallback_name)
+    st.session_state.project_loaded_version = data.get("version", "legacy")
+    st.session_state.project_loaded_path = str(data.get("meta", {}).get("path", ""))
+    _reset_editor_widget_keys()
+
 
 cfg = st.session_state.link_config
 
 distance = haversine(cfg["lat_a"], cfg["lon_a"], cfg["lat_b"], cfg["lon_b"])
 
 # ---------------- Sidebar ----------------
-st.sidebar.title("📡 SAF Link Planner V5.5.5")
+st.sidebar.title("📡 ANSLINKS V5.9.8")
 st.sidebar.caption("Radios + antenas + terreno + canopy + obstáculos + proyectos")
 
 st.sidebar.subheader("📁 Proyectos")
@@ -860,6 +1590,60 @@ if pd2.button("↩️ Carpeta predeterminada", key="default_projects_dir", width
     st.rerun()
 project_name = st.sidebar.text_input("Nombre del proyecto", value=st.session_state.current_project_name, key="project_name_input")
 st.session_state.current_project_name = project_name
+
+# ---------------- PTP link manager ----------------
+st.sidebar.subheader("🔑 Google Maps")
+local_key = _local_google_api_key()
+if local_key:
+    st.sidebar.caption("API Key local configurada: el perfil y el 3D se generan automáticamente al cambiar de PTP.")
+google_api_key = st.sidebar.text_input("Google Maps API Key", value=local_key, type="password", key="google_api_key_input")
+
+st.sidebar.subheader("🔗 Enlaces PTP del proyecto")
+link_options = {x["id"]: f'{x.get("name", x["id"])} — {x.get("link_config", {}).get("name_a", "A")} ↔ {x.get("link_config", {}).get("name_b", "B")}' for x in st.session_state.links}
+ids = list(link_options)
+current_idx = ids.index(st.session_state.active_link_id) if st.session_state.active_link_id in ids else 0
+selected_link_id = st.sidebar.selectbox("Enlace activo", ids, index=current_idx, format_func=lambda x: link_options[x], key="active_link_selector")
+if selected_link_id != st.session_state.active_link_id:
+    # Save the link currently on screen before switching.
+    old = next(x for x in st.session_state.links if x["id"] == st.session_state.active_link_id)
+    old.update(_link_state_from_session())
+    st.session_state.active_link_id = selected_link_id
+    new_link = next(x for x in st.session_state.links if x["id"] == selected_link_id)
+    _apply_link_state(new_link)
+    _auto_generate_profile_for_current_link(quiet=False)
+    st.rerun()
+lc1, lc2, lc3 = st.sidebar.columns(3)
+if lc1.button("➕ Nuevo PTP", key="add_ptp", width="stretch"):
+    old = next(x for x in st.session_state.links if x["id"] == st.session_state.active_link_id)
+    old.update(_link_state_from_session())
+    new = _new_link(len(st.session_state.links) + 1)
+    st.session_state.links.append(new)
+    st.session_state.active_link_id = new["id"]
+    _apply_link_state(new)
+    _auto_generate_profile_for_current_link(quiet=True)
+    st.rerun()
+if lc2.button("🔗 Extender desde B", key="extend_from_b", width="stretch"):
+    old = next(x for x in st.session_state.links if x["id"] == st.session_state.active_link_id)
+    old.update(_link_state_from_session())
+    new = _new_link_from_endpoint(old, "B", len(st.session_state.links) + 1)
+    st.session_state.links.append(new)
+    st.session_state.active_link_id = new["id"]
+    _apply_link_state(new)
+    _auto_generate_profile_for_current_link(quiet=True)
+    st.rerun()
+if lc3.button("🗑️ Eliminar PTP", key="delete_ptp", width="stretch", disabled=len(st.session_state.links) <= 1):
+    st.session_state.links = [x for x in st.session_state.links if x["id"] != st.session_state.active_link_id]
+    st.session_state.active_link_id = st.session_state.links[0]["id"]
+    _apply_link_state(st.session_state.links[0])
+    st.rerun()
+active_link = next(x for x in st.session_state.links if x["id"] == st.session_state.active_link_id)
+new_link_name = st.sidebar.text_input("Nombre del PTP", value=active_link.get("name", "PTP"), key="active_ptp_name")
+if new_link_name != active_link.get("name"):
+    active_link["name"] = new_link_name
+
+# If a loaded/new PTP has no terrain profile yet, generate it automatically.
+_auto_generate_profile_for_current_link(quiet=True)
+
 project_rows = list_projects()
 project_names = [r["name"] for r in project_rows]
 if project_names:
@@ -868,8 +1652,12 @@ if project_names:
     if p1.button("📂 Abrir", key="open_project_btn", width="stretch"):
         selected = next((r for r in project_rows if r["name"] == load_name), None)
         if selected:
-            data = load_project(get_projects_dir() / selected["file"])
+            project_path = get_projects_dir() / selected["file"]
+            data = load_project(project_path)
+            data.setdefault("meta", {})["path"] = str(project_path)
             load_project_into_session(data, load_name)
+            st.session_state.current_project_name = data.get("meta", {}).get("name", load_name)
+            st.success(f"Proyecto cargado: {project_path.name}")
             st.rerun()
     if p2.button("🗑️ Borrar", key="delete_project_btn", width="stretch"):
         selected = next((r for r in project_rows if r["name"] == load_name), None)
@@ -882,42 +1670,16 @@ if project_names:
         if selected_file:
             try:
                 data = load_project(selected_file)
+                data.setdefault("meta", {})["path"] = str(selected_file)
                 load_project_into_session(data, Path(selected_file).stem.replace('.slp',''))
-                st.success(f"Proyecto abierto: {Path(selected_file).name}")
+                st.session_state.current_project_name = data.get("meta", {}).get("name", Path(selected_file).stem)
+                st.success(f"Proyecto cargado: {Path(selected_file).name}")
                 st.rerun()
             except Exception as exc:
                 st.error(f"No se pudo abrir el proyecto: {exc}")
 else:
     st.sidebar.caption("No hay proyectos guardados todavía.")
 
-st.sidebar.subheader("🗺️ Elevación / Terreno")
-provider_options = ["Open-Meteo (Gratuito / Copernicus DEM)", "Google Maps Elevation API (Requiere Key)"]
-curr_provider = st.session_state.get("elevation_provider", provider_options[0])
-provider_idx = provider_options.index(curr_provider) if curr_provider in provider_options else 0
-elevation_provider = st.sidebar.selectbox(
-    "Proveedor de elevación",
-    provider_options,
-    index=provider_idx,
-    key="elevation_provider_select",
-    help="Elige Open-Meteo para usar datos de elevación gratuitos Copernicus 30m sin tarjeta de crédito ni API key, o Google Maps Elevation si cuentas con una clave propia de Google Cloud."
-)
-st.session_state.elevation_provider = elevation_provider
-
-google_api_key = ""
-if elevation_provider == "Google Maps Elevation API (Requiere Key)":
-    google_api_key = st.sidebar.text_input("Google Maps API Key", type="password")
-    st.sidebar.caption("Requiere tener Elevation API habilitada y facturación activa en Google Cloud.")
-else:
-    st.sidebar.success("✅ Modo gratuito activo: Copernicus DEM 30m vía Open-Meteo. No requiere tarjeta ni API key.")
-    om_smoothing = st.sidebar.checkbox(
-        "Suavizado continuo sub-píxel (Anti-escalonado)",
-        value=st.session_state.get("om_smoothing", True),
-        help="Elimina el efecto de terrazas y escalones del DEM de Open-Meteo mediante reconstrucción polinomial adaptativa, aproximándolo a la fidelidad visual y curvas de Google Maps.",
-        key="om_smoothing_checkbox"
-    )
-    st.session_state.om_smoothing = om_smoothing
-
-st.sidebar.subheader("🌳 Arborización / Árboles")
 ee_project = st.sidebar.text_input("Earth Engine Project ID", value=st.session_state.get("ee_project","saf-link-planner"), key="ee_project_input")
 st.session_state.ee_project = ee_project
 
@@ -928,12 +1690,20 @@ st.sidebar.info("Fuente principal: ETH Global Canopy Height 2020, 10 m, derivada
 st.sidebar.subheader("📡 Equipo de radio")
 radios = st.session_state.radios
 radio_labels = [_radio_label(r) for r in radios] or ["Sin radios cargados"]
-ra = st.sidebar.selectbox("Radio A", radio_labels, index=min(st.session_state.selected_radio_a, len(radio_labels)-1), key="radio_a_select")
-rb = st.sidebar.selectbox("Radio B", radio_labels, index=min(st.session_state.selected_radio_b, len(radio_labels)-1), key="radio_b_select")
+snap_ra = st.session_state.get("radio_a_snapshot", {})
+snap_rb = st.session_state.get("radio_b_snapshot", {})
+idx_ra = radio_labels.index(_radio_label(snap_ra)) if snap_ra and _radio_label(snap_ra) in radio_labels else min(st.session_state.selected_radio_a, len(radio_labels)-1)
+idx_rb = radio_labels.index(_radio_label(snap_rb)) if snap_rb and _radio_label(snap_rb) in radio_labels else min(st.session_state.selected_radio_b, len(radio_labels)-1)
+ra = st.sidebar.selectbox("Radio A", radio_labels, index=idx_ra, key="radio_a_select")
+rb = st.sidebar.selectbox("Radio B", radio_labels, index=idx_rb, key="radio_b_select")
 st.session_state.selected_radio_a = radio_labels.index(ra) if ra in radio_labels else 0
 st.session_state.selected_radio_b = radio_labels.index(rb) if rb in radio_labels else 0
-radio_a = radios[st.session_state.selected_radio_a] if radios else {}
-radio_b = radios[st.session_state.selected_radio_b] if radios else {}
+radio_a = dict(radios[st.session_state.selected_radio_a]) if radios else {}
+radio_b = dict(radios[st.session_state.selected_radio_b]) if radios else {}
+if snap_ra and _radio_label(snap_ra) == ra:
+    radio_a = dict(snap_ra)
+if snap_rb and _radio_label(snap_rb) == rb:
+    radio_b = dict(snap_rb)
 
 def _radio_freq_default(r):
     lo=r.get('frequency_min_ghz'); hi=r.get('frequency_max_ghz')
@@ -961,12 +1731,20 @@ k_factor = st.sidebar.selectbox("Factor K", k_opts, index=k_opts.index(saved_k) 
 st.sidebar.subheader("📡 Antenas")
 antennas = st.session_state.antennas
 ant_labels = [_antenna_label(a) for a in antennas] or ["Sin antenas cargadas"]
-aa = st.sidebar.selectbox("Antena A", ant_labels, index=min(st.session_state.selected_ant_a, len(ant_labels)-1), key="ant_a_select")
-ab = st.sidebar.selectbox("Antena B", ant_labels, index=min(st.session_state.selected_ant_b, len(ant_labels)-1), key="ant_b_select")
+snap_aa = st.session_state.get("antenna_a_snapshot", {})
+snap_ab = st.session_state.get("antenna_b_snapshot", {})
+idx_aa = ant_labels.index(_antenna_label(snap_aa)) if snap_aa and _antenna_label(snap_aa) in ant_labels else min(st.session_state.selected_ant_a, len(ant_labels)-1)
+idx_ab = ant_labels.index(_antenna_label(snap_ab)) if snap_ab and _antenna_label(snap_ab) in ant_labels else min(st.session_state.selected_ant_b, len(ant_labels)-1)
+aa = st.sidebar.selectbox("Antena A", ant_labels, index=idx_aa, key="ant_a_select")
+ab = st.sidebar.selectbox("Antena B", ant_labels, index=idx_ab, key="ant_b_select")
 st.session_state.selected_ant_a = ant_labels.index(aa) if aa in ant_labels else 0
 st.session_state.selected_ant_b = ant_labels.index(ab) if ab in ant_labels else 0
-ant_a = antennas[st.session_state.selected_ant_a] if antennas else {}
-ant_b = antennas[st.session_state.selected_ant_b] if antennas else {}
+ant_a = dict(antennas[st.session_state.selected_ant_a]) if antennas else {}
+ant_b = dict(antennas[st.session_state.selected_ant_b]) if antennas else {}
+if snap_aa and _antenna_label(snap_aa) == aa:
+    ant_a = dict(snap_aa)
+if snap_ab and _antenna_label(snap_ab) == ab:
+    ant_b = dict(snap_ab)
 gain_a = float(ant_a.get('gain_dbi') if ant_a else (radio_a.get('integrated_antenna_gain_dbi') or 0.0))
 gain_b = float(ant_b.get('gain_dbi') if ant_b else (radio_b.get('integrated_antenna_gain_dbi') or 0.0))
 gain_band = ant_a.get('model','Antena integrada') if ant_a else 'Antena integrada'
@@ -979,7 +1757,7 @@ st.session_state.project_rf.update({"frequency_ghz":freq,"tx_power_dbm":tx_power
 st.sidebar.subheader("🌳 Obstáculos")
 st.sidebar.caption("La vegetación automática se controla arriba. Los obstáculos manuales pueden ser árboles, edificios, torres, muros y estructuras.")
 
-st.title("📡 SAF Link Planner V5.5.5 — Planificador de radioenlaces")
+st.title("📡 PROGRAMA DE SIMULACIÓN PTP ANSCOMUNICACIONES S.A.S.")
 st.markdown(
     "**Objetivo V5.4:** sustituir la arborización dispersa de la V3 por una superficie de copa mucho más continua, "
     "usando un modelo global de altura de copa de **10 m** y permitiendo **quitar o agregar obstáculos manualmente**."
@@ -990,18 +1768,20 @@ with st.expander("💾 Guardar / administrar proyecto", expanded=False):
     st.caption("Los proyectos se guardan en la carpeta seleccionada. Puedes cambiarla en la barra lateral y trabajar con una carpeta de proyectos independiente.")
     a,b,c=st.columns(3)
     if a.button("💾 Guardar proyecto", key="save_project_main", type="primary", width="stretch"):
-        state={"link_config":st.session_state.link_config,"rf_settings":st.session_state.project_rf,"selected_radio_a":st.session_state.selected_radio_a,"selected_radio_b":st.session_state.selected_radio_b,"selected_ant_a":st.session_state.selected_ant_a,"selected_ant_b":st.session_state.selected_ant_b,"exclusions":st.session_state.exclusions,"canopy_overrides":st.session_state.canopy_overrides,"canopy_point_overrides":st.session_state.canopy_point_overrides,"manual_obstacles":st.session_state.manual_obstacles,"profile_df":st.session_state.profile_df,"veg_df":st.session_state.veg_df,"ee_project":st.session_state.ee_project,"elevation_provider":st.session_state.get("elevation_provider","Open-Meteo (Gratuito / Copernicus DEM)")}
+        # Capture the active link first, then persist every PTP with all of its settings.
+        active = next(x for x in st.session_state.links if x["id"] == st.session_state.active_link_id)
+        active.update(_link_state_from_session())
+        state={"links":st.session_state.links,"active_link_id":st.session_state.active_link_id,"ee_project":st.session_state.ee_project, "radio_library": st.session_state.radios, "antenna_library": st.session_state.antennas}
         path,_=save_project(st.session_state.current_project_name,state)
+        st.session_state.project_loaded_path = str(path)
         st.success(f"Proyecto guardado: {path.name}")
     if b.button("🆕 Nuevo proyecto", key="new_project_main", width="stretch"):
         st.session_state.current_project_name="Proyecto sin nombre"
         st.session_state.pop("project_name_input", None)
-        st.session_state.link_config={"name_a":"ALPINA","lat_a":4.917140,"lon_a":-73.942130,"height_a":24.0,"name_b":"NODO ZIPAQUIRÁ","lat_b":5.036680,"lon_b":-73.988580,"height_b":30.0,"required_capacity":500.0}
-        st.session_state.profile_df=None; st.session_state.veg_df=None; st.session_state.project_rf={}
-        st.session_state.exclusions=pd.DataFrame(columns=["inicio_km","fin_km"])
-        st.session_state.canopy_overrides=pd.DataFrame(columns=["inicio_km","fin_km","altura_m","activo"])
-        st.session_state.manual_obstacles=pd.DataFrame(columns=["nombre","tipo","distancia_km","altura_m","ancho_m","activo"])
-        st.session_state.elevation_provider="Open-Meteo (Gratuito / Copernicus DEM)"
+        st.session_state.links=[_new_link(1)]
+        st.session_state.active_link_id="PTP-1"
+        _apply_link_state(st.session_state.links[0])
+        _auto_generate_profile_for_current_link(quiet=True)
         for k in ["freq_input","tx_input","channel_input","capacity_input","losses_input","kfactor_input"]: st.session_state.pop(k,None)
         st.rerun()
     if c.button("📋 Actualizar lista", key="refresh_projects", width="stretch"): st.rerun()
@@ -1010,7 +1790,7 @@ with st.expander("💾 Guardar / administrar proyecto", expanded=False):
 
 # ---------------- Tabs ----------------
 tab1, tab2, tab3, tab4, tab5, tab6, tab7 = st.tabs([
-    "1 · Sitios", "2 · Perfil LINKPlanner", "3 · Arborización / edición", "4 · Presupuesto RF", "5 · Resultado", "6 · Exportar KMZ", "7 · Biblioteca RF"
+    "1 · Sitios", "2 · Presupuesto RF", "3 · Perfil ANSLINKS", "4 · Arborización / edición", "5 · Disponibilidad", "6 · Resultado", "7 · Exportar KMZ / Biblioteca RF"
 ])
 
 with tab1:
@@ -1020,26 +1800,35 @@ with tab1:
         with c1:
             st.markdown("### Sitio A")
             name_a = st.text_input("Nombre A", cfg["name_a"])
-            lat_a = st.number_input("Latitud A", value=float(cfg["lat_a"]), format="%.6f")
-            lon_a = st.number_input("Longitud A", value=float(cfg["lon_a"]), format="%.6f")
+            coord_a = st.text_input("Coordenadas A (latitud, longitud)", value=coordinate_text(cfg["lat_a"], cfg["lon_a"]), key="coord_a_input", help="Acepta decimal o copiar/pegar directamente desde Google Earth: 5°46'22.476\"N, 72°52'56.856\"W.")
             height_a = st.number_input("Altura antena A sobre terreno (m)", 0.0, 500.0, float(cfg["height_a"]))
         with c2:
             st.markdown("### Sitio B")
             name_b = st.text_input("Nombre B", cfg["name_b"])
-            lat_b = st.number_input("Latitud B", value=float(cfg["lat_b"]), format="%.6f")
-            lon_b = st.number_input("Longitud B", value=float(cfg["lon_b"]), format="%.6f")
+            coord_b = st.text_input("Coordenadas B (latitud, longitud)", value=coordinate_text(cfg["lat_b"], cfg["lon_b"]), key="coord_b_input", help="Acepta decimal o copiar/pegar directamente desde Google Earth: 5°46'22.476\"N, 72°52'56.856\"W.")
             height_b = st.number_input("Altura antena B sobre terreno (m)", 0.0, 500.0, float(cfg["height_b"]))
         apply = st.form_submit_button("✅ Aplicar cambios", type="primary", width="stretch")
 
     if apply:
-        st.session_state.link_config = {
-            "name_a": name_a, "lat_a": lat_a, "lon_a": lon_a, "height_a": height_a,
-            "name_b": name_b, "lat_b": lat_b, "lon_b": lon_b, "height_b": height_b,
-            "required_capacity": required_capacity,
-        }
-        st.session_state.profile_df = None
-        st.session_state.veg_df = None
-        st.rerun()
+        try:
+            lat_a, lon_a = parse_coordinate_pair(coord_a)
+            lat_b, lon_b = parse_coordinate_pair(coord_b)
+            st.session_state.link_config = {
+                "name_a": name_a, "lat_a": lat_a, "lon_a": lon_a, "height_a": height_a,
+                "name_b": name_b, "lat_b": lat_b, "lon_b": lon_b, "height_b": height_b,
+                "required_capacity": required_capacity,
+            }
+            st.session_state.profile_df = None
+            st.session_state.profile_signature = None
+            st.session_state.veg_df = None
+            active = next(x for x in st.session_state.links if x["id"] == st.session_state.active_link_id)
+            active.update(_link_state_from_session())
+            _auto_generate_profile_for_current_link(quiet=False)
+            active.update(_link_state_from_session())
+            st.success("Sitios y coordenadas actualizados y perfil regenerado automáticamente.")
+            st.rerun()
+        except ValueError as exc:
+            st.error(str(exc))
 
     distance = haversine(cfg["lat_a"], cfg["lon_a"], cfg["lat_b"], cfg["lon_b"])
     az_ab = bearing(cfg["lat_a"], cfg["lon_a"], cfg["lat_b"], cfg["lon_b"])
@@ -1050,91 +1839,77 @@ with tab1:
     m3.metric("Azimut B → A", f"{az_ba:.2f}°")
     m4.metric("Capacidad objetivo", f"{required_capacity:.0f} Mbps")
 
+    # ---------------- Mapa interactivo ----------------
+    st.markdown("### 🗺️ Ubicación del PTP en mapa")
+    st.caption("Puedes escribir las coordenadas en un solo cuadro o seleccionar directamente los puntos A y B sobre el mapa satelital.")
+    if MAP_AVAILABLE:
+        map_mode = st.radio(
+            "Acción del próximo clic",
+            ["No asignar", "📍 Colocar punto A", "📍 Colocar punto B"],
+            horizontal=True, key="map_click_target"
+        )
+        center_lat = (float(cfg["lat_a"]) + float(cfg["lat_b"])) / 2.0
+        center_lon = (float(cfg["lon_a"]) + float(cfg["lon_b"])) / 2.0
+        fmap = folium.Map(location=[center_lat, center_lon], zoom_start=12, control_scale=True, tiles=None)
+        # Satellite layer compatible with the familiar Google Earth/Maps visual style.
+        folium.TileLayer(
+            tiles="https://mt1.google.com/vt/lyrs=s&x={x}&y={y}&z={z}",
+            attr="Google Satellite", name="Google Satellite", overlay=False, control=True
+        ).add_to(fmap)
+        folium.TileLayer(
+            tiles="OpenStreetMap", name="Mapa", overlay=False, control=True
+        ).add_to(fmap)
+        folium.Marker([cfg["lat_a"], cfg["lon_a"]], tooltip=f"A — {cfg['name_a']}", popup=f"A<br>{coordinate_text(cfg['lat_a'], cfg['lon_a'])}", icon=folium.Icon(color="blue", icon="signal")).add_to(fmap)
+        folium.Marker([cfg["lat_b"], cfg["lon_b"]], tooltip=f"B — {cfg['name_b']}", popup=f"B<br>{coordinate_text(cfg['lat_b'], cfg['lon_b'])}", icon=folium.Icon(color="red", icon="signal")).add_to(fmap)
+        folium.PolyLine([[cfg["lat_a"], cfg["lon_a"]], [cfg["lat_b"], cfg["lon_b"]]], color="#ff00ff", weight=4, opacity=0.9, tooltip="Enlace PTP").add_to(fmap)
+        folium.LayerControl(collapsed=False).add_to(fmap)
+        map_result = st_folium(fmap, height=520, width=None, returned_objects=["last_clicked"], key=f"ptp_map_{st.session_state.active_link_id}")
+        clicked = (map_result or {}).get("last_clicked") or {}
+        if clicked.get("lat") is not None and clicked.get("lng") is not None and map_mode != "No asignar":
+            new_lat, new_lon = float(clicked["lat"]), float(clicked["lng"])
+            if map_mode.endswith("punto A"):
+                st.session_state.link_config["lat_a"] = new_lat
+                st.session_state.link_config["lon_a"] = new_lon
+                st.session_state.profile_df = None
+                st.session_state.profile_signature = None
+                st.session_state.veg_df = None
+                st.success(f"Punto A actualizado: {coordinate_text(new_lat, new_lon)}")
+            elif map_mode.endswith("punto B"):
+                st.session_state.link_config["lat_b"] = new_lat
+                st.session_state.link_config["lon_b"] = new_lon
+                st.session_state.profile_df = None
+                st.session_state.profile_signature = None
+                st.session_state.veg_df = None
+                st.success(f"Punto B actualizado: {coordinate_text(new_lat, new_lon)}")
+            # Prevent repeated application of the same click on the next rerun.
+            st.session_state.pop("map_click_target", None)
+            _auto_generate_profile_for_current_link(quiet=False)
+            st.rerun()
+    else:
+        st.warning("El mapa interactivo requiere folium y streamlit-folium. Se incluye en requirements.txt de esta versión.")
+
     st.markdown("### Generar terreno")
-    prov_col1, prov_col2 = st.columns([2, 1])
-    with prov_col1:
-        st.markdown(f"**Fuente de elevación seleccionada:** `{elevation_provider}`")
-    with prov_col2:
-        if elevation_provider.startswith("Open-Meteo"):
-            st.success("🟢 Gratuito (Copernicus DEM 30m)")
+    st.caption("Google Elevation suministra el terreno. El perfil se genera automáticamente al crear/cambiar PTP o al cambiar coordenadas. Este botón permite forzar una regeneración.")
+    if st.button("🔄 REGENERAR PERFIL AUTOMÁTICO", type="primary", width="stretch"):
+        if not google_api_key:
+            st.error("Ingresa la Google Maps API Key en la barra lateral.")
         else:
-            st.info("🟡 Google Maps Platform")
+            try:
+                with st.spinner("Consultando Google Elevation..."):
+                    prof = google_elevation_profile(
+                        google_api_key, cfg["lat_a"], cfg["lon_a"], cfg["lat_b"], cfg["lon_b"], sample_count(distance)
+                    )
+                st.session_state.profile_df = prof
+                st.session_state.profile_signature = _profile_signature_for_cfg(cfg)
+                st.session_state.veg_df = None
+                active = next(x for x in st.session_state.links if x["id"] == st.session_state.active_link_id)
+                active.update(_link_state_from_session())
+                st.success(f"Perfil generado con {len(prof)} puntos de terreno.")
+            except Exception as exc:
+                st.error(f"No se pudo generar el perfil: {exc}")
 
-    if st.button("🚀 GENERAR PERFIL AUTOMÁTICO", type="primary", width="stretch"):
-        n_samples = sample_count(distance)
-        api_provider = "Google" if elevation_provider.startswith("Google") else "Open-Meteo"
-        
-        # 1. Construir mensaje JSON estructurado para el endpoint /api/v1/profile
-        api_payload = {
-            "name_a": cfg["name_a"],
-            "lat_a": float(cfg["lat_a"]),
-            "lon_a": float(cfg["lon_a"]),
-            "height_a": float(cfg["height_a"]),
-            "name_b": cfg["name_b"],
-            "lat_b": float(cfg["lat_b"]),
-            "lon_b": float(cfg["lon_b"]),
-            "height_b": float(cfg["height_b"]),
-            "frequency_ghz": float(freq),
-            "tx_power_dbm": float(tx_power),
-            "k_factor": float(k_factor),
-            "samples": int(n_samples),
-            "elevation_provider": api_provider,
-            "apply_smoothing": bool(st.session_state.get("om_smoothing", True)),
-            "google_api_key": google_api_key if api_provider == "Google" else None,
-            "include_canopy": False,
-        }
-
-        # 2. Enviar solicitud REST JSON a FastAPI (/api/v1/profile)
-        api_url = "http://127.0.0.1:8000/api/v1/profile"
-        used_rest_api = False
-        try:
-            with st.spinner(f"Enviando solicitud JSON a API REST ({api_url})..."):
-                resp = requests.post(api_url, json=api_payload, timeout=60)
-                if resp.status_code == 200:
-                    data = resp.json()
-                    pts = data.get("points", [])
-                    if pts:
-                        prof = pd.DataFrame(pts)
-                        st.session_state.profile_df = prof
-                        st.session_state.veg_df = None
-                        st.session_state.api_summary = data.get("summary", {})
-                        used_rest_api = True
-                        st.success(f"⚡ Perfil calculado vía API REST FastAPI (/api/v1/profile) — {len(prof)} puntos procesados.")
-        except Exception:
-            used_rest_api = False
-
-        # 3. Fallback transparente a la capa de servicios local si el servidor REST no está activo
-        if not used_rest_api:
-            if api_provider == "Google":
-                if not google_api_key:
-                    st.error("Ingresa la Google Maps API Key en la barra lateral.")
-                else:
-                    try:
-                        with st.spinner(f"Consultando Google Elevation ({n_samples} puntos)..."):
-                            prof = google_elevation_profile(
-                                google_api_key, cfg["lat_a"], cfg["lon_a"], cfg["lat_b"], cfg["lon_b"], n_samples
-                            )
-                        st.session_state.profile_df = prof
-                        st.session_state.veg_df = None
-                        st.success(f"Perfil generado (servicio local) con {len(prof)} puntos de terreno.")
-                    except Exception as exc:
-                        st.error(f"No se pudo generar el perfil con Google Elevation: {exc}")
-            else:
-                try:
-                    with st.spinner(f"Consultando Open-Meteo Elevation ({n_samples} puntos)..."):
-                        prof = open_meteo_elevation_profile(
-                            cfg["lat_a"], cfg["lon_a"], cfg["lat_b"], cfg["lon_b"], n_samples,
-                            smooth=st.session_state.get("om_smoothing", True)
-                        )
-                    st.session_state.profile_df = prof
-                    st.session_state.veg_df = None
-                    smooth_msg = " con reconstrucción sub-píxel" if st.session_state.get("om_smoothing", True) else ""
-                    st.success(f"Perfil generado (servicio local Open-Meteo{smooth_msg}) con {len(prof)} puntos.")
-                except Exception as exc:
-                    st.error(f"No se pudo generar el perfil con Open-Meteo: {exc}")
-
-with tab2:
-    st.subheader("Perfil del enlace — estilo LINKPlanner")
+with tab3:
+    st.subheader("Perfil del enlace — estilo ANSLINKS")
     prof = st.session_state.profile_df
     if prof is None:
         st.warning("Genera primero el perfil en **1 · Sitios**.")
@@ -1165,6 +1940,7 @@ with tab2:
         fig.update_yaxes(range=[ymin, ymax])
         st.plotly_chart(fig, width="stretch")
 
+
         c1, c2, c3, c4, c5 = st.columns(5)
         c1.metric("Distancia", f"{distance:.3f} km")
         c2.metric("Elevación A", f"{calc['elevation_m'].iloc[0]:.1f} m")
@@ -1174,7 +1950,7 @@ with tab2:
 
         st.info("V5 evita el defecto visual de la V3: no rellena un único polígono sobre valores GEDI faltantes. Cada tramo de vegetación se dibuja como un parche independiente, por lo que ya no aparece el gran triángulo amarillo.")
 
-with tab3:
+with tab4:
     st.subheader("Arborización / obstáculos — datos automáticos + edición manual")
     prof = st.session_state.profile_df
     if prof is None:
@@ -1183,75 +1959,37 @@ with tab3:
         st.markdown("#### 1. Obtener arborización automática")
         st.caption("Fuente principal V5: ETH Global Canopy Height 2020, 10 m, generado a partir de Sentinel-2 y GEDI. Representa altura de copa estimada a nivel de píxel; no significa que el sistema conozca cada árbol individual hoy.")
         if st.button("🌳 ANALIZAR ARBORIZACIÓN 10 m", type="primary", width="stretch", disabled=not ar_enabled):
-            api_url = "http://127.0.0.1:8000/api/v1/profile"
-            used_rest_canopy = False
-            
-            # 1. Enviar solicitud REST con include_canopy=True
             try:
-                canopy_payload = {
-                    "name_a": cfg["name_a"],
-                    "lat_a": float(cfg["lat_a"]),
-                    "lon_a": float(cfg["lon_a"]),
-                    "height_a": float(cfg["height_a"]),
-                    "name_b": cfg["name_b"],
-                    "lat_b": float(cfg["lat_b"]),
-                    "lon_b": float(cfg["lon_b"]),
-                    "height_b": float(cfg["height_b"]),
-                    "frequency_ghz": float(freq),
-                    "tx_power_dbm": float(tx_power),
-                    "k_factor": float(k_factor),
-                    "samples": len(prof),
-                    "elevation_provider": "Google" if elevation_provider.startswith("Google") else "Open-Meteo",
-                    "apply_smoothing": bool(st.session_state.get("om_smoothing", True)),
-                    "google_api_key": google_api_key if elevation_provider.startswith("Google") else None,
-                    "include_canopy": True,
-                    "ee_project": ee_project,
-                    "exclusions": st.session_state.exclusions.to_dict(orient="records") if isinstance(st.session_state.exclusions, pd.DataFrame) else None,
-                    "canopy_overrides": st.session_state.canopy_overrides.to_dict(orient="records") if isinstance(st.session_state.canopy_overrides, pd.DataFrame) else None,
-                    "manual_obstacles": st.session_state.manual_obstacles.to_dict(orient="records") if isinstance(st.session_state.manual_obstacles, pd.DataFrame) else None,
-                }
-                with st.spinner("Consultando análisis de arborización vía API REST (/api/v1/profile)..."):
-                    r_canopy = requests.post(api_url, json=canopy_payload, timeout=90)
-                    if r_canopy.status_code == 200:
-                        c_data = r_canopy.json()
-                        c_pts = c_data.get("points", [])
-                        if c_pts and c_data.get("summary", {}).get("canopy_loaded", False):
-                            out = pd.DataFrame(c_pts)
-                            st.session_state.veg_df = out
-                            used_rest_canopy = True
-                            st.success(f"⚡ Canopy 10 m analizado vía API REST. Puntos con vegetación detectada: {int(out['vegetation_detected'].sum())} de {len(out)}.")
-            except Exception:
-                used_rest_canopy = False
-
-            # 2. Fallback a servicio local si la API REST no respondió
-            if not used_rest_canopy:
+                with st.spinner("Consultando Earth Engine y el modelo global de altura de copa 10 m..."):
+                    vraw = eth_canopy_profile(prof["lat"].tolist(), prof["lon"].tolist(), ee_project, include_uncertainty=True)
+                    calc = st.session_state.get("profile_calc", calculate_profile_geometry(prof, cfg, distance, freq, k_factor))
+                    out = build_vegetation_profile(prof, vraw, calc, st.session_state.exclusions)
+                    out = apply_canopy_height_overrides(out, st.session_state.canopy_overrides)
+                    out = apply_canopy_point_overrides(out, st.session_state.canopy_point_overrides)
+                    out = add_manual_obstacles(out, st.session_state.manual_obstacles)
+                    st.session_state.veg_df = out
+                st.success(f"Canopy 10 m analizado. Puntos con vegetación/copa > 1 m: {int(out['vegetation_detected'].sum())} de {len(out)}.")
+            except Exception as exc:
+                st.warning(f"No se pudo acceder al modelo ETH 10 m. Se intentará el respaldo GEDI. Detalle: {exc}")
                 try:
-                    with st.spinner("Consultando Earth Engine y modelo global ETH 10 m (servicio local)..."):
-                        vraw = eth_canopy_profile(prof["lat"].tolist(), prof["lon"].tolist(), ee_project, include_uncertainty=True)
+                    with st.spinner("Consultando GEDI como respaldo..."):
+                        vraw = gedi_fallback_profile(prof["lat"].tolist(), prof["lon"].tolist(), ee_project)
                         calc = st.session_state.get("profile_calc", calculate_profile_geometry(prof, cfg, distance, freq, k_factor))
                         out = build_vegetation_profile(prof, vraw, calc, st.session_state.exclusions)
                         out = apply_canopy_height_overrides(out, st.session_state.canopy_overrides)
                         out = apply_canopy_point_overrides(out, st.session_state.canopy_point_overrides)
                         out = add_manual_obstacles(out, st.session_state.manual_obstacles)
                         st.session_state.veg_df = out
-                    st.success(f"Canopy 10 m analizado. Puntos con vegetación/copa > 1 m: {int(out['vegetation_detected'].sum())} de {len(out)}.")
-                except Exception as exc:
-                    st.warning(f"No se pudo acceder al modelo ETH 10 m. Se intentará el respaldo GEDI. Detalle: {exc}")
-                    try:
-                        with st.spinner("Consultando GEDI como respaldo..."):
-                            vraw = gedi_fallback_profile(prof["lat"].tolist(), prof["lon"].tolist(), ee_project)
-                            calc = st.session_state.get("profile_calc", calculate_profile_geometry(prof, cfg, distance, freq, k_factor))
-                            out = build_vegetation_profile(prof, vraw, calc, st.session_state.exclusions)
-                            out = apply_canopy_height_overrides(out, st.session_state.canopy_overrides)
-                            out = apply_canopy_point_overrides(out, st.session_state.canopy_point_overrides)
-                            out = add_manual_obstacles(out, st.session_state.manual_obstacles)
-                            st.session_state.veg_df = out
-                        st.success("Se utilizó GEDI como respaldo. La resolución/continuidad será menor que la fuente ETH 10 m.")
-                    except Exception as exc2:
-                        st.error(f"Tampoco fue posible consultar GEDI: {exc2}")
+                    st.success("Se utilizó GEDI como respaldo. La resolución/continuidad será menor que la fuente ETH 10 m.")
+                except Exception as exc2:
+                    st.error(f"Tampoco fue posible consultar GEDI: {exc2}")
 
         st.markdown("#### 2. Quitar vegetación del cálculo")
         st.caption("Esto NO borra datos de Google/Earth Engine. Crea una exclusión local del proyecto, útil cuando verificas en campo que un tramo no tiene árboles o cuando quieres probar una condición alternativa.")
+        st.session_state.exclusions = df_from(
+            st.session_state.exclusions,
+            ["inicio_km", "fin_km"]
+        )
         exclusions = st.data_editor(
             st.session_state.exclusions,
             num_rows="dynamic",
@@ -1288,6 +2026,10 @@ with tab3:
 
         st.markdown("#### 3. Modificar manualmente la altura de la vegetación automática")
         st.caption("Puedes sobrescribir la altura estimada por Earth Engine por tramos. La altura se mide sobre el terreno local. Usa 0 m para eliminar la vegetación automática en un tramo.")
+        st.session_state.canopy_overrides = df_from(
+            st.session_state.canopy_overrides,
+            ["inicio_km", "fin_km", "altura_m", "activo"]
+        )
         canopy_ed = st.data_editor(
             st.session_state.canopy_overrides,
             num_rows="dynamic",
@@ -1309,6 +2051,13 @@ with tab3:
 
         st.markdown("#### 3. Agregar árboles, edificios, postes u otros obstáculos")
         st.caption("Los obstáculos manuales se superponen a la fuente automática. Puedes agregar, editar o eliminar filas.")
+        # Streamlit requires TextColumn/SelectboxColumn to match the
+        # underlying dtype. Normalize every time before rendering the editor,
+        # including empty/dynamically-added rows from older projects.
+        st.session_state.manual_obstacles = df_from(
+            st.session_state.manual_obstacles,
+            ["nombre", "tipo", "distancia_km", "altura_m", "ancho_m", "activo"]
+        )
         manual = st.data_editor(
             st.session_state.manual_obstacles,
             num_rows="dynamic",
@@ -1397,7 +2146,41 @@ with tab3:
             with st.expander("Ver datos completos"):
                 st.dataframe(chart.round(3), width="stretch", hide_index=True)
 
-with tab4:
+
+    # ---------------- Google Earth 3D below the 2D map ----------------
+    st.markdown("### 🌍 Vista 3D Google Earth + enlace")
+    st.caption("Vista 3D geográfica del mismo corredor: terreno fotorrealista de Google, puntos A/B, enlace, Fresnel 60 % y arborización modelada. Requiere la misma Google Maps API Key.")
+    if st.session_state.profile_df is None:
+        st.info("Genera primero el perfil automático. La vista 3D aparecerá aquí debajo del mapa.")
+    elif not google_api_key:
+        st.warning("Ingresa la Google Maps API Key en la barra lateral para activar la vista 3D fotorrealista.")
+    else:
+        prof3d = st.session_state.profile_df
+        calc3d = calculate_profile_geometry(prof3d, cfg, distance, freq, k_factor)
+        v3d = st.session_state.veg_df
+        chart3d = v3d if v3d is not None else calc3d.copy()
+        if v3d is not None:
+            chart3d = add_manual_obstacles(v3d, st.session_state.manual_obstacles)
+        st.checkbox("Mostrar 3D fotorrealista", value=True, key="show_google_3d")
+        if st.session_state.show_google_3d:
+            render_google_3d_link_view(chart3d, calc3d, cfg, google_api_key, radio_a=radio_a, radio_b=radio_b, ant_a=ant_a, ant_b=ant_b, height=780)
+
+    st.markdown("### 🌐 Vista 3D del proyecto completo")
+    st.caption("Todos los PTP del proyecto se muestran juntos. Cada enlace conserva su propio Fresnel, LOS, radios, antenas, alturas y obstáculos.")
+    if st.button("🌐 MOSTRAR TODOS LOS PTP EN UN SOLO 3D", key="show_project_3d", type="primary", width="stretch"):
+        active = next(x for x in st.session_state.links if x["id"] == st.session_state.active_link_id)
+        active.update(_link_state_from_session())
+        project_overlays=[]
+        with st.spinner("Preparando todos los PTP del proyecto para el 3D..."):
+            for lk in st.session_state.links:
+                prepared = _prepare_link_output(lk, google_api_key, allow_auto=True)
+                if prepared:
+                    prepared["name"] = lk.get("name", lk.get("id", "PTP"))
+                    project_overlays.append(prepared)
+        st.info(f"PTP cargados en la vista 3D: {len(project_overlays)} de {len(st.session_state.links)}")
+        render_google_3d_project_view(project_overlays, google_api_key, height=820)
+
+with tab2:
     st.subheader("Presupuesto RF")
     fspl = fspl_km_ghz(distance, freq)
     eirp = tx_power + gain_a
@@ -1410,6 +2193,30 @@ with tab4:
     st.info("El cálculo RF sigue siendo de prefactibilidad. V5 no inventa una matriz MCS/throughput que no esté disponible en los datos del equipo.")
 
 with tab5:
+    st.subheader("📊 Tabla de disponibilidad y capacidad")
+    st.caption("Modelo de ingeniería basado en RX, sensibilidad/MCS, fade margin, distancia, frecuencia y ancho de canal. Cuando el fabricante no suministra la matriz MCS completa, los umbrales se modelan y deben verificarse contra el datasheet o mediciones de campo.")
+    p = st.session_state.get("profile_calc")
+    if p is None:
+        st.warning("Genera primero el perfil del enlace en **3 · Perfil ANSLINKS**.")
+    else:
+        fspl_av=fspl_km_ghz(distance,freq)
+        rx_a_av=tx_power+gain_a+gain_b-fspl_av-other_losses
+        rx_b_av=rx_a_av
+        avdf=build_availability_table(radio_a,radio_b,ant_a,ant_b,distance,freq,channel,tx_power,other_losses,rx_a_av,rx_b_av)
+        if avdf.empty:
+            st.warning("No hay una matriz de modulación disponible para este radio.")
+        else:
+            top=avdf[avdf["Estado"]=="OK"]
+            c1,c2,c3,c4=st.columns(4)
+            c1.metric("RX estimado",f"{rx_a_av:.1f} dBm")
+            c2.metric("Máximo modo utilizable", top.iloc[-1]["MCS / Modo"] if not top.empty else "Ninguno")
+            c3.metric("Capacidad máx. estimada", f"{top.iloc[-1]['Capacidad IP estimada (Mbps)']:.0f} Mbps" if not top.empty else "0 Mbps")
+            c4.metric("Disponibilidad modo máx.", f"{top.iloc[-1]['Disponibilidad modo (%)']:.3f}%" if not top.empty else "0%")
+            st.dataframe(avdf, width="stretch", hide_index=True)
+            st.info("La disponibilidad no se presenta como una garantía de servicio. ANSLINKS utiliza modelos de propagación y disponibilidad específicos del fabricante; esta versión usa los datos RF disponibles en tu biblioteca y un modelo de fade configurable para aproximar el comportamiento.")
+            st.download_button("⬇️ Descargar tabla CSV", avdf.to_csv(index=False).encode("utf-8-sig"), "disponibilidad_ptp.csv", "text/csv", width="stretch")
+
+with tab6:
     st.subheader("Resultado ejecutivo")
     p = st.session_state.get("profile_calc")
     v = st.session_state.get("veg_df")
@@ -1495,26 +2302,44 @@ def _radio_extra_dict(value):
         return {}
 
 
-with tab6:
-    st.subheader("🌍 Exportación KMZ — vista tipo LINKPlanner")
-    st.caption("Esta es ahora la única sección de descarga del KMZ. El archivo se genera desde el proyecto actual cada vez que abres esta pestaña.")
-    v = st.session_state.get("veg_df")
-    if v is None or v.empty:
-        st.warning("Primero genera el perfil de arborización/terreno en la pestaña 2. Después vuelve aquí para descargar el KMZ.")
-    else:
-        crit = obstacle_table(v)
-        kml_bytes = rich_kml(v, cfg, radio_a, radio_b, ant_a, ant_b, crit, st.session_state.manual_obstacles, st.session_state.project_rf)
+with tab7:
+    st.subheader("🌍 Exportación KMZ — proyecto completo")
+    st.caption("El KMZ se construye con TODOS los PTP del proyecto, no solamente con el PTP seleccionado. Cada enlace queda como una carpeta independiente dentro de Google Earth.")
+    active = next(x for x in st.session_state.links if x["id"] == st.session_state.active_link_id)
+    active.update(_link_state_from_session())
+    if not google_api_key:
+        st.warning("Configura la Google Maps API Key para generar automáticamente los perfiles que todavía falten.")
+    project_kmls=[]
+    missing=[]
+    with st.spinner("Preparando el KMZ consolidado del proyecto..."):
+        for lk in st.session_state.links:
+            prepared = _prepare_link_output(lk, google_api_key, allow_auto=True)
+            if not prepared:
+                missing.append(lk.get("name", lk.get("id", "PTP")))
+                continue
+            crit = obstacle_table(prepared["chart"]) if not prepared["chart"].empty and "los_clearance_m" in prepared["chart"].columns else pd.DataFrame()
+            kml = rich_kml(prepared["chart"], prepared["cfg"], prepared["radio_a"], prepared["radio_b"], prepared["ant_a"], prepared["ant_b"], crit, prepared["manual"], dict(lk.get("rf_settings") or {}))
+            kml = kml.decode("utf-8") if isinstance(kml, (bytes, bytearray)) else str(kml)
+            # Label each PTP clearly inside the combined KMZ.
+            label = str(lk.get("name", lk.get("id", "PTP")))
+            kml = kml.replace('<Document><name>', f'<Document><name>{label} — ', 1)
+            project_kmls.append(kml)
+    if project_kmls:
+        kml_bytes = combine_kml_documents(project_kmls, st.session_state.current_project_name)
         kmz_data = create_kmz(kml_bytes)
         kmz_name = re.sub(r"[^A-Za-z0-9_-]+", "_", st.session_state.current_project_name.strip()) or "SAF_Link_Planner"
-        st.markdown("### Qué contiene este KMZ")
-        e1,e2,e3,e4 = st.columns(4)
-        e1.metric("LOS", "Magenta")
-        e2.metric("Fresnel 60%", "2 vistas")
-        e3.metric("Alturas A/B", "Cota absoluta")
-        e4.metric("Advertencias", "Máx. 3")
-        st.info("La zona Fresnel ya no se exporta como un único polígono gigante. Se divide en paneles para que Google Earth la renderice correctamente: proyección sobre terreno + cortina vertical. Los árboles individuales no se exportan como pines.")
-        st.download_button("⬇️ DESCARGAR KMZ CORREGIDO", kmz_data, f"{kmz_name}_LINKPLANNER.kmz", "application/vnd.google-earth.kmz", key="download_kmz_v555", width="stretch", type="primary")
-        st.caption("Al abrir el KMZ en Google Earth: 01 Enlace, 03 Fresnel sobre terreno y 04 Fresnel vertical deben estar visibles. 05 Perfil terreno 3D y 07 Obstáculos manuales 3D quedan disponibles como capas.")
+        e1,e2,e3,e4=st.columns(4)
+        e1.metric("PTP exportados", str(len(project_kmls)))
+        e2.metric("PTP del proyecto", str(len(st.session_state.links)))
+        e3.metric("Fresnel", "60%")
+        e4.metric("Formato", "KMZ único")
+        if missing:
+            st.warning("Estos PTP no pudieron exportarse porque no tienen un perfil válido: " + ", ".join(missing))
+        st.success(f"Proyecto consolidado listo: {len(project_kmls)} PTP dentro de un solo KMZ.")
+        st.download_button("⬇️ DESCARGAR KMZ COMPLETO DEL PROYECTO", kmz_data, f"{kmz_name}_PROYECTO_COMPLETO.kmz", "application/vnd.google-earth.kmz", key="download_project_kmz_v599", width="stretch", type="primary")
+        st.info("En Google Earth cada PTP aparece como un conjunto independiente de carpetas: enlace, sitios, Fresnel sobre terreno, Fresnel vertical, terreno y obstáculos. Los nombres de los PTP se conservan.")
+    else:
+        st.info("No hay ningún PTP con perfil de terreno listo para exportar. Al cambiar a cada PTP, el perfil se genera automáticamente con la API configurada.")
 
 with tab7:
     st.subheader("📚 Biblioteca de radios y antenas")
@@ -1581,6 +2406,8 @@ with tab7:
         with q3:
             rmod = st.text_input("Modulación", str(radio_base.get('modulation','')))
             rrx = st.text_input("Sensibilidad RX por canal", _format_rx_sensitivity(radio_base.get('rx_sensitivity_dbm',{})), help="Formato: 20:-87; 40:-84; 80:-81; 160:-77")
+            mprof_default = __import__('json').dumps(radio_base.get('modulation_profile', []), ensure_ascii=False) if radio_base.get('modulation_profile') else ''
+            mprof = st.text_area("Matriz MCS / modulación (JSON opcional)", mprof_default, height=150, help="Campos por modo: mode, modulation, code_rate, snr_required_db, efficiency. Si queda vacío se usa el perfil de ingeniería integrado.")
             rnotes = st.text_area("Notas", str(radio_base.get('notes','')), height=115)
             rextra = st.text_area("Parámetros adicionales (JSON)", str(radio_base.get('extra_parameters_json','')), height=115, help='Ejemplo: {"EIRP_max_dBm": 36, "polarizacion": "Dual"}')
         radio_submitted = st.form_submit_button("💾 Guardar radio", type="primary", width="stretch")
@@ -1590,11 +2417,18 @@ with tab7:
             st.error("Fabricante y modelo/referencia son obligatorios.")
         else:
             extra = _radio_extra_dict(rextra)
+            try:
+                modulation_profile = __import__('json').loads(mprof) if mprof.strip() else []
+                if not isinstance(modulation_profile, list):
+                    modulation_profile = []
+            except Exception:
+                st.error('La matriz MCS no tiene un JSON válido. Déjala vacía para usar el perfil integrado.')
+                modulation_profile = []
             new_radio = radio_to_dict({
                 'manufacturer': rmfg.strip(), 'model': rmodel.strip(), 'source_file': rsource.strip() or 'Manual',
                 'frequency_min_ghz': rfmin, 'frequency_max_ghz': rfmax, 'max_output_power_dbm': rtx,
                 'integrated_antenna_gain_dbi': rgain, 'throughput_gbps': rthr, 'bandwidths_mhz': _parse_bandwidths_text(rbw),
-                'mimo': rmimo, 'modulation': rmod, 'rx_sensitivity_dbm': _parse_rx_sensitivity(rrx),
+                'mimo': rmimo, 'modulation': rmod, 'rx_sensitivity_dbm': _parse_rx_sensitivity(rrx), 'modulation_profile': modulation_profile,
                 'notes': rnotes, 'extra_parameters_json': __import__('json').dumps(extra, ensure_ascii=False) if extra else ''
             })
             new_radio.update(extra)
@@ -1746,7 +2580,7 @@ with tab7:
 
 st.divider()
 st.caption(
-    "SAF Link Planner V5.5.5 · Terreno: Open-Meteo (Copernicus DEM 30m) / Google Elevation API · Canopy principal: ETH Global Canopy Height 2020 (10 m), "
+    "ANSLINKS V5.4 · Terreno: Google Elevation API · Canopy principal: ETH Global Canopy Height 2020 (10 m), "
     "Sentinel-2 + GEDI · Respaldo: NASA GEDI L2A raster · LOS/Fresnel/curvatura: cálculo propio. "
     "La vegetación remota es una estimación y debe validarse en campo para diseño definitivo."
 )
