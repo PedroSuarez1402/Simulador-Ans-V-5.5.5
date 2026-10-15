@@ -24,15 +24,22 @@ __pycache__/
 .env.*
 *.key
 *.pem
-data/google_maps_api_key.txt
-!data/google_maps_api_key.example.txt
+**/google_maps_api_key.txt
+!**/google_maps_api_key.example.txt
+
+# ==========================================
+# Bases de Datos Locales
+# ==========================================
+*.db
+*.sqlite
+*.sqlite3
 
 # ==========================================
 # Proyectos y Archivos de Usuario Generados
 # ==========================================
-data/projects/*.slp.json
-data/projects/*.json
-!data/projects/.gitkeep
+**/projects/*.slp.json
+**/projects/*.json
+!**/projects/.gitkeep
 
 # ==========================================
 # Compilaciones y Empaquetado (PyInstaller / EXE)

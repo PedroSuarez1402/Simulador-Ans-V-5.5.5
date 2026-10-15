@@ -14,12 +14,15 @@ def fail(message):
     print("\nERROR: " + message)
     raise SystemExit(1)
 
-# Detectar intérprete: 1) Python portable, 2) Entorno virtual .venv, 3) Intérprete actual
+# Detectar intérprete: 1) Python portable local o superior, 2) Entorno virtual .venv, 3) Intérprete actual
 PORTABLE_PYTHON = BASE / "python" / "python.exe"
+PARENT_PORTABLE_PYTHON = BASE.parent / "python" / "python.exe"
 VENV_PYTHON = BASE / ".venv" / "Scripts" / "python.exe"
 
 if PORTABLE_PYTHON.exists():
     PYTHON = PORTABLE_PYTHON
+elif PARENT_PORTABLE_PYTHON.exists():
+    PYTHON = PARENT_PORTABLE_PYTHON
 elif VENV_PYTHON.exists():
     PYTHON = VENV_PYTHON
 elif sys.executable:

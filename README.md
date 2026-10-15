@@ -1,7 +1,24 @@
 # ANSLINKS - Simulador de Enlaces Punto a Punto (PTP)
 **ANSCOMUNICACIONES S.A.S.**
 
-ANSLINKS es una plataforma interactiva basada en **Streamlit** para la simulación, cálculo y planificación de radioenlaces Punto a Punto (PTP). Diseñada para ingenieros de telecomunicaciones, permite estimar perfiles de terreno, zonas de Fresnel, pérdidas de propagación, márgenes de desvanecimiento, disponibilidad del enlace y generar visualizaciones 2D y 3D interactivas, así como exportaciones completas a archivos KMZ para Google Earth.
+ANSLINKS es una plataforma integral para la simulación, cálculo y planificación de radioenlaces Punto a Punto (PTP). Diseñada para ingenieros de telecomunicaciones, permite estimar perfiles de terreno, zonas de Fresnel, pérdidas de propagación, márgenes de desvanecimiento, disponibilidad anual y generar visualizaciones 2D y 3D interactivas, así como exportaciones completas a archivos KMZ para Google Earth.
+
+---
+
+## 🏛️ Evolución de la Arquitectura
+
+El proyecto ha iniciado una transición hacia una **arquitectura desacoplada y modular** para brindar mayor escalabilidad, robustez y facilitar la integración con clientes web y móviles:
+
+1. **`backend/` (Nueva Arquitectura REST con FastAPI)**:
+   - API estructurada en capas: `core/`, `models/`, `schemas/`, `api/v1/`, `services/`.
+   - Persistencia relacional con **SQLModel / SQLAlchemy** y SQLite / PostgreSQL.
+   - Control de versiones de esquema y base de datos con **Alembic**.
+   - Endpoints REST documentados automáticamente con Swagger/OpenAPI (`/docs`).
+   - Pruebas automatizadas con `pytest`.
+
+2. **`legacy_streamlit/` (Monolito Funcional Streamlit)**:
+   - Se trasladó el script interactivo inicial (`app.py`, `launcher.py`, catálogos y utilidades de proyectos) a este directorio.
+   - Conserva la lógica completa de cálculo de perfiles, integración con CesiumJS 3D Tiles, Google Earth Engine y exportación KMZ para consulta y migración progresiva hacia los nuevos servicios del backend.
 
 ---
 
@@ -21,8 +38,8 @@ ANSLINKS es una plataforma interactiva basada en **Streamlit** para la simulaci�
   - Integración con CesiumJS y Google Photorealistic 3D Tiles para visualización realista del terreno y línea de vista.
   - Mapas interactivos con Folium y Leaflet.
 - **Catálogo Dinámico de Equipos**:
-  - Base de datos local de radios y antenas (`data/radios.json` y `data/antennas.json`).
-  - Importación y extracción asistida de especificaciones técnicas desde fichas PDF (`pdf_catalog.py`).
+  - Base de datos de radios y antenas mediante API REST / base de datos y catálogos JSON.
+  - Importación y extracción asistida de especificaciones técnicas desde fichas PDF.
 - **Gestión y Exportación de Proyectos**:
   - Guardado y carga de proyectos multi-enlace en formato `.slp.json`.
   - Exportación consolidada a **KMZ** para Google Earth con carpetas estructuradas por cada enlace PTP.
@@ -31,7 +48,7 @@ ANSLINKS es una plataforma interactiva basada en **Streamlit** para la simulaci�
 
 ## 📋 Requisitos del Sistema
 
-- **Sistema Operativo**: Windows 10/11 (o Linux / macOS).
+- **Sistema Operativo**: Windows 10/11, Linux o macOS.
 - **Python**: Versión 3.10 o superior (recomendado 3.10, 3.11 o 3.12).
 - **Navegador Web**: Google Chrome, Microsoft Edge, Firefox u otro navegador moderno.
 - **Conexión a Internet**: Para consulta de mapas y elevación del terreno.
@@ -41,7 +58,7 @@ ANSLINKS es una plataforma interactiva basada en **Streamlit** para la simulaci�
 ## 🛠️ Instalación y Puesta en Marcha
 
 ### 1. Clonar el repositorio
-Abre una terminal (PowerShell, CMD o Git Bash) y clona el proyecto:
+Abre una terminal y clona el proyecto:
 
 ```bash
 git clone https://github.com/PedroSuarez1402/Simulador-Ans-V-5.5.5.git
@@ -69,45 +86,56 @@ python3 -m venv .venv
 source .venv/bin/activate
 ```
 
-### 3. Instalar dependencias
+---
 
-Con el entorno virtual activado, instala los paquetes requeridos:
+### 3. Puesta en marcha del Backend (FastAPI)
 
-```bash
-python -m pip install --upgrade pip
-pip install -r requirements.txt
-```
+1. **Instalar dependencias del backend**:
+   ```bash
+   pip install -r backend/requirements.txt
+   ```
 
-### 4. Configurar la clave de Google Maps (Opcional pero recomendado)
+2. **Configurar variables de entorno**:
+   Copia el archivo de plantilla:
+   ```bash
+   copy backend\.env.example backend\.env
+   ```
 
-Para habilitar la consulta automática de perfiles de elevación y la vista 3D:
-1. Copia el archivo de plantilla:
-   - Copia `data/google_maps_api_key.example.txt` como `data/google_maps_api_key.txt`.
-2. Edita `data/google_maps_api_key.txt` y pega tu clave API de Google Cloud.
-   - *APIs requeridas en Google Cloud Console*:
-     - **Elevation API**
-     - **Map Tiles API** (Photorealistic 3D Tiles)
+3. **Ejecutar migraciones de base de datos con Alembic**:
+   ```bash
+   cd backend
+   alembic upgrade head
+   cd ..
+   ```
 
-> **Nota de Seguridad**: El archivo `data/google_maps_api_key.txt` está listado en `.gitignore` para proteger tus credenciales y evitar que se publiquen en GitHub.
+4. **Iniciar el servidor backend**:
+   ```bash
+   python -m uvicorn backend.app.main:app --reload --port 8000
+   ```
+   *O en Windows ejecuta directamente:*
+   ```cmd
+   INICIAR_BACKEND.bat
+   ```
+   Accede a la documentación interactiva Swagger en: `http://localhost:8000/docs`
 
 ---
 
-## ▶️ Ejecución de la Aplicación
+### 4. Puesta en marcha del aplicativo Streamlit original (`legacy_streamlit`)
 
-### Opción A: Mediante Streamlit (Recomendado)
-Con el entorno virtual activado, ejecuta:
+1. **Instalar dependencias de Streamlit**:
+   ```bash
+   pip install -r legacy_streamlit/requirements.txt
+   ```
 
-```bash
-streamlit run app.py
-```
+2. **Configurar API Key de Google Maps (opcional)**:
+   Copia `legacy_streamlit/data/google_maps_api_key.example.txt` como `legacy_streamlit/data/google_maps_api_key.txt` y coloca tu clave.
 
-La aplicación se abrirá automáticamente en tu navegador predeterminado en `http://localhost:8501`.
-
-### Opción B: Script rápido en Windows
-Haz doble clic en el archivo:
-```
-INICIAR_ANSLINKS.bat
-```
+3. **Ejecutar la aplicación**:
+   ```bash
+   cd legacy_streamlit
+   streamlit run app.py
+   ```
+   *O ejecuta [INICIAR_ANSLINKS.bat](legacy_streamlit/INICIAR_ANSLINKS.bat) dentro de `legacy_streamlit/`.*
 
 ---
 
@@ -116,33 +144,32 @@ INICIAR_ANSLINKS.bat
 ```text
 Simulador-Ans-V-5.5.5/
 │
-├── app.py                     # Aplicación principal de Streamlit (lógica, cálculos e interfaz)
-├── launcher.py                # Lanzador auxiliar para arranque automatizado y control de servidor
-├── pdf_catalog.py             # Parser e importador de catálogos técnicos desde fichas PDF
-├── project_manager.py         # Módulo de persistencia (.slp.json) y generación de KMZ
-├── requirements.txt           # Lista de dependencias de Python
-├── INICIAR_ANSLINKS.bat       # Script de inicio rápido en Windows
-├── .gitignore                 # Configuración de exclusiones de Git
-├── README.md                  # Documentación e instrucciones del proyecto
+├── backend/                       # Nueva API REST modular con FastAPI
+│   ├── alembic/                   # Migraciones de base de datos
+│   ├── alembic.ini                # Configuración de Alembic
+│   ├── requirements.txt           # Dependencias del backend (FastAPI, SQLModel, etc.)
+│   ├── tests/                     # Pruebas automatizadas (test_crud.py)
+│   └── app/
+│       ├── main.py                # Punto de entrada de FastAPI
+│       ├── core/                  # Configuración (Pydantic Settings) y conexión a base de datos
+│       ├── models/                # Modelos de base de datos (Radio, Antenna, Project)
+│       ├── schemas/               # Esquemas de validación Pydantic
+│       ├── services/              # Lógica y servicios de negocio
+│       └── api/v1/                # Rutas y controladores REST (/radios, /antennas, /catalog)
 │
-└── data/                      # Almacenamiento local de datos
-    ├── antennas.json          # Catálogo de antenas preconfiguradas
-    ├── radios.json            # Catálogo de radios preconfigurados
-    ├── app_settings.json      # Preferencias de la aplicación
-    ├── google_maps_api_key.example.txt  # Plantilla para la API Key
-    └── projects/              # Carpeta para guardado de proyectos (.slp.json)
+├── legacy_streamlit/              # Aplicación Streamlit previa (base funcional de referencia)
+│   ├── app.py                     # Interfaz web y cálculos de radioenlaces
+│   ├── launcher.py                # Lanzador local
+│   ├── pdf_catalog.py             # Importador de datasheets en PDF
+│   ├── project_manager.py         # Manejador de persistencia .slp.json y KMZ
+│   ├── requirements.txt           # Dependencias de Streamlit
+│   ├── INICIAR_ANSLINKS.bat       # Script de inicio Streamlit
+│   └── data/                      # Archivos de datos, catálogos y proyectos
+│
+├── INICIAR_BACKEND.bat            # Lanzador rápido del servidor backend en Windows
+├── .gitignore                     # Exclusiones de Git (claves, BD local, entornos virtuales)
+└── README.md                      # Documentación completa del proyecto
 ```
-
----
-
-## 📦 Dependencias Principales
-
-- [Streamlit](https://streamlit.io/): Framework web para aplicaciones de datos e ingeniería.
-- [Plotly](https://plotly.com/python/): Gráficos interactivos de perfiles y zonas de Fresnel.
-- [Folium](https://python-visualization.github.io/folium/) / [Streamlit-Folium](https://github.com/randyzwitch/streamlit-folium): Renderizado de mapas geoespaciales.
-- [Pandas](https://pandas.pydata.org/) & [NumPy](https://numpy.org/): Procesamiento matricial y cálculos de radiofrecuencia.
-- [PyPDF](https://pypdf.readthedocs.io/): Extracción de datos de datasheets en PDF.
-- [Earth Engine API](https://developers.google.com/earth-engine): Soporte auxiliar de datos topográficos.
 
 ---
 

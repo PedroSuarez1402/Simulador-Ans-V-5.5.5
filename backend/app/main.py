@@ -1,0 +1,54 @@
+"""Punto de entrada principal de la aplicación FastAPI (Backend).
+
+Configura la instancia de FastAPI, políticas CORS para integración con Frontend
+(React/Vue) y endpoints base de salud y conectividad.
+"""
+
+from typing import Any, Dict
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from app.api.v1.router import api_router
+from app.core.config import settings
+
+# Inicialización de la aplicación FastAPI
+app = FastAPI(
+    title=settings.PROJECT_NAME,
+    version=settings.VERSION,
+    description="Backend API REST para el Simulador Profesional de Radioenlaces PTP.",
+    docs_url="/docs",
+    redoc_url="/redoc",
+    openapi_url=f"{settings.API_V1_STR}/openapi.json",
+)
+
+# Configuración de políticas CORS para consumo desde React/Vue
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.CORS_ORIGINS,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# Registro del enrutador modular v1
+app.include_router(api_router, prefix=settings.API_V1_STR)
+
+
+@app.get("/", tags=["General"], summary="Información del estado del servicio")
+def read_root() -> Dict[str, Any]:
+    """Retorna información general de la API, versión y enlaces a la documentación interactiva."""
+    return {
+        "title": settings.PROJECT_NAME,
+        "version": settings.VERSION,
+        "status": "online",
+        "docs_url": "/docs",
+        "redoc_url": "/redoc",
+    }
+
+
+@app.get("/ping", tags=["Health Check"], summary="Endpoint de prueba de conectividad")
+def ping() -> Dict[str, str]:
+    """Endpoint de verificación básica (Health Check) para comprobar que el backend responde."""
+    return {
+        "status": "ok",
+        "message": "pong",
+    }
