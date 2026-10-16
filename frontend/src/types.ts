@@ -11,6 +11,7 @@ export interface Radio {
   mimo?: string | null;
   modulacion?: string | null;
   sensibilidad_rx_dbm?: Record<string, any> | null;
+  archivo_origen?: string | null;
   notas?: string | null;
 }
 
@@ -19,15 +20,23 @@ export interface Antenna {
   fabricante: string;
   modelo: string;
   ganancia_dbi: number;
-  gain_low_dbi?: number | null;
-  gain_mid_dbi?: number | null;
-  gain_high_dbi?: number | null;
+  ganancia_low_dbi?: number | null;
+  ganancia_mid_dbi?: number | null;
+  ganancia_high_dbi?: number | null;
   beamwidth_deg?: number | null;
   diametro_m?: number | null;
   frec_min_ghz?: number | null;
   frec_max_ghz?: number | null;
   polarizacion?: string | null;
   relacion_frente_espalda_db?: number | null;
+  aislamiento_puertos_db?: number | null;
+  vswr?: string | null;
+  tipo_conector?: string | null;
+  blindaje_radomo?: string | null;
+  peso_kg?: number | null;
+  viento_operacional_kmh?: number | null;
+  viento_supervivencia_kmh?: number | null;
+  archivo_origen?: string | null;
   notas?: string | null;
 }
 
@@ -48,8 +57,11 @@ export interface ProfilePoint {
   cota_los_worst_m?: number | null;
   fresnel_superior_m: number;
   fresnel_inferior_m: number;
+  altura_arbol_auto_m?: number;
   altura_arbol_m: number;
   cota_obstruccion_m?: number | null;
+  margen_los_m?: number | null;
+  margen_fresnel_m?: number | null;
   margen_despeje_m?: number | null;
   status: 'CLEAR' | 'OBSTRUCTED' | 'FRESNEL_WARNING' | string;
 }
@@ -69,19 +81,38 @@ export interface ProfileResponse {
   resumen_despeje: ProfileSummary;
 }
 
+export interface MCSModeResult {
+  modo: string;
+  modulacion: string;
+  code_rate: number;
+  umbral_rx_dbm: number;
+  fade_margin_db: number;
+  disponibilidad_pct: number;
+  capacidad_neta_mbps: number;
+  alcanzable: boolean;
+}
+
 export interface RFBudgetResponse {
   distancia_km: number;
   frecuencia_ghz: number;
+  ancho_canal_mhz: number;
   fspl_db: number;
   eirp_a_dbm: number;
   eirp_b_dbm: number;
   nivel_rx_dbm: number;
   sensibilidad_rx_dbm: number;
   fade_margin_db: number;
+  margen_requerido_99_99_db: number;
+  probabilidad_desvanecimiento_p0: number;
   disponibilidad_estimada_pct: number;
+  tiempo_fuera_servicio_min_anual: number;
   cumple_99_99: boolean;
+  modulacion_alcanzable: string;
+  modo_mcs_alcanzable: string;
+  capacidad_util_mbps: number;
   evaluacion_viabilidad: string;
   recomendaciones: string[];
+  tabla_mcs: MCSModeResult[];
 }
 
 export interface ManualObstacle {

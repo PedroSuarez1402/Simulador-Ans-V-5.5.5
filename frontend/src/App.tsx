@@ -5,29 +5,18 @@ import { SiteMap } from './components/SiteMap';
 import { ProfileChart } from './components/ProfileChart';
 import { EquipmentPanel } from './components/EquipmentPanel';
 import { ObstacleEditor } from './components/ObstacleEditor';
+import { CatalogManager } from './components/CatalogManager';
 import {
-  Layers,
-  Activity,
-  SplitSquareVertical,
   ExternalLink,
   Database,
   Radio,
-  CheckCircle,
-  AlertCircle,
 } from 'lucide-react';
-import { seedCatalog } from './services/api';
 
 export const App: React.FC = () => {
-  const { initCatalog, recalculateProfile, loadingCatalog } = useLinkStore();
+  const { initCatalog, recalculateProfile, radios, antennas } = useLinkStore();
 
-  // Modo de visualización superior: 'split' | 'profile' | 'map'
-  const [viewMode, setViewMode] = useState<'split' | 'profile' | 'map'>('split');
-  const [toast, setToast] = useState<string | null>(null);
-
-  const showToast = (msg: string) => {
-    setToast(msg);
-    setTimeout(() => setToast(null), 3500);
-  };
+  // Modo de visualización superior: 'split' | 'profile' | 'map' | 'catalog'
+  const [viewMode, setViewMode] = useState<'split' | 'profile' | 'map' | 'catalog'>('split');
 
   useEffect(() => {
     initCatalog();
@@ -36,14 +25,6 @@ export const App: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans selection:bg-sky-500 selection:text-white">
-      {/* Toast flotante */}
-      {toast && (
-        <div className="fixed bottom-4 right-4 z-[9999] bg-sky-900/90 text-white border border-sky-600 px-3.5 py-2 rounded-lg shadow-2xl backdrop-blur-md text-xs font-medium flex items-center gap-2">
-          <CheckCircle className="w-4 h-4 text-sky-300" />
-          <span>{toast}</span>
-        </div>
-      )}
-
       {/* HEADER PRINCIPAL */}
       <header className="bg-slate-900 border-b border-slate-800 px-4 md:px-6 py-2.5 flex items-center justify-between">
         <div className="flex items-center gap-3">
@@ -65,8 +46,8 @@ export const App: React.FC = () => {
 
         {/* Acciones de Cabecera */}
         <div className="flex items-center gap-2">
-          {/* Selector de modo de vista */}
-          <div className="hidden sm:flex bg-slate-950 p-0.5 rounded-lg border border-slate-800 text-xs">
+          {/* Selector de modo de vista + Módulo de Biblioteca RF / Datasheets */}
+          <div className="flex bg-slate-950 p-0.5 rounded-lg border border-slate-800 text-xs">
             <button
               onClick={() => setViewMode('split')}
               className={`px-2.5 py-1 rounded cursor-pointer transition-colors ${
@@ -97,24 +78,18 @@ export const App: React.FC = () => {
             >
               Solo Mapa
             </button>
+            <button
+              onClick={() => setViewMode('catalog')}
+              className={`flex items-center gap-1.5 px-2.5 py-1 rounded cursor-pointer transition-colors ${
+                viewMode === 'catalog'
+                  ? 'bg-emerald-600 text-white font-semibold shadow'
+                  : 'text-emerald-400 hover:text-emerald-300'
+              }`}
+            >
+              <Database className="w-3.5 h-3.5" />
+              <span>Biblioteca RF ({radios.length + antennas.length})</span>
+            </button>
           </div>
-
-          <button
-            onClick={async () => {
-              try {
-                await seedCatalog();
-                await initCatalog();
-                showToast('Catálogo sincronizado.');
-              } catch {
-                showToast('Error sincronizando catálogo.');
-              }
-            }}
-            disabled={loadingCatalog}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 active:bg-slate-600 text-slate-200 border border-slate-700 rounded-lg text-xs font-medium cursor-pointer transition-colors"
-          >
-            <Database className="w-3 h-3 text-sky-400" />
-            <span className="hidden md:inline">Sincronizar BD</span>
-          </button>
 
           <a
             href="http://127.0.0.1:8000/docs"
@@ -129,41 +104,47 @@ export const App: React.FC = () => {
       </header>
 
       {/* COMPONENTE 1: PANEL DE COORDENADAS Y ENLACE (LinkHeader) */}
-      <LinkHeader />
+      {viewMode !== 'catalog' && <LinkHeader />}
 
       {/* CONTENIDO CENTRAL */}
       <main className="flex-1 max-w-7xl w-full mx-auto p-4 md:p-5 flex flex-col gap-5">
-        {/* COMPONENTES 2 Y 3: MAPA 2D (SiteMap) Y PERFIL TOPOGRÁFICO (ProfileChart) */}
-        <section>
-          {viewMode === 'split' && (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-              <div className="lg:col-span-5">
-                <SiteMap />
-              </div>
-              <div className="lg:col-span-7">
-                <ProfileChart />
-              </div>
-            </div>
-          )}
+        {viewMode === 'catalog' ? (
+          <CatalogManager />
+        ) : (
+          <>
+            {/* COMPONENTES 2 Y 3: MAPA 2D (SiteMap) Y PERFIL TOPOGRÁFICO (ProfileChart) */}
+            <section>
+              {viewMode === 'split' && (
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+                  <div className="lg:col-span-5">
+                    <SiteMap />
+                  </div>
+                  <div className="lg:col-span-7">
+                    <ProfileChart />
+                  </div>
+                </div>
+              )}
 
-          {viewMode === 'profile' && (
-            <div className="w-full">
-              <ProfileChart />
-            </div>
-          )}
+              {viewMode === 'profile' && (
+                <div className="w-full">
+                  <ProfileChart />
+                </div>
+              )}
 
-          {viewMode === 'map' && (
-            <div className="w-full">
-              <SiteMap />
-            </div>
-          )}
-        </section>
+              {viewMode === 'map' && (
+                <div className="w-full">
+                  <SiteMap />
+                </div>
+              )}
+            </section>
 
-        {/* COMPONENTES 4 Y 5: SELECTORES DE EQUIPOS (EquipmentPanel) Y EDITOR DE VEGETACIÓN (ObstacleEditor) */}
-        <section className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-          <EquipmentPanel />
-          <ObstacleEditor />
-        </section>
+            {/* COMPONENTES 4 Y 5: SELECTORES DE EQUIPOS (EquipmentPanel) Y EDITOR DE VEGETACIÓN (ObstacleEditor) */}
+            <section className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+              <EquipmentPanel />
+              <ObstacleEditor />
+            </section>
+          </>
+        )}
       </main>
 
       {/* PIE DE PÁGINA */}
@@ -180,3 +161,4 @@ export const App: React.FC = () => {
     </div>
   );
 };
+

@@ -34,8 +34,11 @@ class ProfilePoint(BaseModel):
     cota_los_worst_m: Optional[float] = None
     fresnel_superior_m: float
     fresnel_inferior_m: float
+    altura_arbol_auto_m: Optional[float] = 0.0
     altura_arbol_m: float = 0.0
     cota_obstruccion_m: Optional[float] = None
+    margen_los_m: Optional[float] = None
+    margen_fresnel_m: Optional[float] = None
     margen_despeje_m: Optional[float] = None
     status: str = "🟢 Despejado"
 
@@ -60,7 +63,11 @@ class CanopyProfileRequest(BaseModel):
     )
     sobreescrituras: Optional[List[Dict[str, Any]]] = Field(
         default=None,
-        description="Sobreescritura manual [{'inicio_km': 2.0, 'fin_km': 2.5, 'altura_m': 15.0, 'activo': True}]",
+        description="Sobreescritura manual por rango [{'inicio_km': 2.0, 'fin_km': 2.5, 'altura_m': 15.0, 'activo': True}]",
+    )
+    sobreescrituras_puntuales: Optional[Dict[int, float]] = Field(
+        default=None,
+        description="Sobreescritura puntual por sample_index {sample_index: altura_m}",
     )
     obstaculos_manuales: Optional[List[Dict[str, Any]]] = Field(
         default=None,

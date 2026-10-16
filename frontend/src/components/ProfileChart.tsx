@@ -11,7 +11,7 @@ interface ProfileChartProps {
 }
 
 export const ProfileChart: React.FC<ProfileChartProps> = ({ onPointClick }) => {
-  const { profile, siteA, siteB, loadingProfile, profileError, obstacles } = useLinkStore();
+  const { profile, siteA, siteB, loadingProfile, profileError, obstacles, setSelectedSampleIndex } = useLinkStore();
 
   const points = profile?.puntos || [];
   const distanceKm = profile?.distancia_total_km || 0;
@@ -277,7 +277,7 @@ export const ProfileChart: React.FC<ProfileChartProps> = ({ onPointClick }) => {
     return {
       autosize: true,
       height: 520,
-      margin: { l: 70, r: 35, t: 55, b: 55 },
+      margin: { l: 65, r: 25, t: 48, b: 50 },
       paper_bgcolor: '#0b0f14',
       plot_bgcolor: '#0b0f14',
       font: {
@@ -285,21 +285,15 @@ export const ProfileChart: React.FC<ProfileChartProps> = ({ onPointClick }) => {
         color: '#e8edf2',
         size: 11,
       },
-      title: {
-        text: 'Terreno + arborización real/modelada + LOS + Fresnel 60%',
-        font: { size: 13, color: '#f8fafc' },
-        x: 0.02,
-        xanchor: 'left',
-      },
       showlegend: true,
       legend: {
         orientation: 'h',
         x: 0,
-        y: 1.08,
+        y: 1.03,
         xanchor: 'left',
         yanchor: 'bottom',
-        font: { size: 10, color: '#cbd5e1' },
-        bgcolor: 'rgba(11, 15, 20, 0.85)',
+        font: { size: 11, color: '#cbd5e1' },
+        bgcolor: 'rgba(11, 15, 20, 0.9)',
         bordercolor: '#334155',
         borderwidth: 1,
       },
@@ -355,11 +349,26 @@ export const ProfileChart: React.FC<ProfileChartProps> = ({ onPointClick }) => {
     };
   }, [points, siteA, siteB, distanceKm, ymin, ymax]);
 
-  // Manejador de clics en puntos
+  // Manejador de clics en puntos: selecciona el árbol/punto en la tabla inferior
   const handleClick = (e: any) => {
-    if (e.points && e.points.length > 0 && onPointClick) {
+    if (e.points && e.points.length > 0) {
       const pt = e.points[0];
-      onPointClick(pt.pointIndex, pt.x, pt.y);
+      const clickedKm = Number(pt.x);
+      if (!Number.isNaN(clickedKm) && points.length > 0) {
+        let closest = points[0];
+        let minDiff = Math.abs(points[0].distancia_km - clickedKm);
+        for (const p of points) {
+          const diff = Math.abs(p.distancia_km - clickedKm);
+          if (diff < minDiff) {
+            minDiff = diff;
+            closest = p;
+          }
+        }
+        setSelectedSampleIndex(closest.sample_index);
+      }
+      if (onPointClick) {
+        onPointClick(pt.pointIndex, pt.x, pt.y);
+      }
     }
   };
 
@@ -369,9 +378,14 @@ export const ProfileChart: React.FC<ProfileChartProps> = ({ onPointClick }) => {
       <div className="flex flex-wrap items-center justify-between gap-3 pb-2 border-b border-slate-800">
         <div className="flex items-center gap-2">
           <Activity className="w-4 h-4 text-sky-400" />
-          <h3 className="font-bold text-slate-100 text-xs tracking-wider uppercase">
-            Perfil Topográfico y Despeje de Fresnel
-          </h3>
+          <div>
+            <h3 className="font-bold text-slate-100 text-xs tracking-wider uppercase">
+              Perfil Topográfico y Despeje de Fresnel
+            </h3>
+            <span className="text-[10px] text-slate-400 block">
+              Terreno + arborización real/modelada + LOS + Fresnel 60%
+            </span>
+          </div>
         </div>
 
         {stats && (

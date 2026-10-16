@@ -15,7 +15,7 @@ client = TestClient(app)
 
 
 def test_rf_budget_endpoint():
-    """Prueba el cálculo de presupuesto RF y evaluación de viabilidad al 99.99%."""
+    """Prueba el cálculo de presupuesto RF, multitrayecto ITU-R 99.99% (28-30 dB) y MCS automático."""
     payload = {
         "distancia_km": 14.2,
         "frecuencia_ghz": 5.80,
@@ -24,7 +24,8 @@ def test_rf_budget_endpoint():
         "ganancia_antena_b_dbi": 30.5,
         "perdidas_adicionales_db": 2.0,
         "sensibilidad_rx_dbm": -85.0,
-        "margen_disponibilidad_min_db": 15.0,
+        "margen_disponibilidad_min_db": 28.0,
+        "ancho_canal_mhz": 80,
     }
     response = client.post("/api/v1/rf/budget", json=payload)
     assert response.status_code == 200
@@ -33,9 +34,25 @@ def test_rf_budget_endpoint():
     assert "fspl_db" in data
     assert "nivel_rx_dbm" in data
     assert "fade_margin_db" in data
-    assert data["fade_margin_db"] > 0
+    assert data["fade_margin_db"] >= 28.0
     assert data["cumple_99_99"] is True
-    assert "VIABLE Y CONFIABLE" in data["evaluacion_viabilidad"]
+    assert 99.99 <= data["disponibilidad_estimada_pct"] <= 99.9999
+    assert data["modulacion_alcanzable"] == "1024-QAM"
+    assert data["capacidad_util_mbps"] > 0
+    assert len(data["tabla_mcs"]) == 12
+    assert "ENLACE PROFESIONAL CERTIFICADO" in data["evaluacion_viabilidad"]
+
+
+def test_catalog_template_endpoint():
+    """Verifica la descarga de plantillas Excel/CSV para ingesta masiva de equipos."""
+    res_xlsx = client.get("/api/v1/catalog/template/radios?fmt=xlsx")
+    assert res_xlsx.status_code == 200
+    assert len(res_xlsx.content) > 100
+
+    res_csv = client.get("/api/v1/catalog/template/antennas?fmt=csv")
+    assert res_csv.status_code == 200
+    assert b"fabricante,modelo,ganancia_dbi" in res_csv.content
+
 
 
 def test_elevation_profile_endpoint():

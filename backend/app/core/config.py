@@ -32,7 +32,7 @@ class Settings(BaseSettings):
 
     # Servicios Geoespaciales y APIs externas
     OPEN_METEO_ELEVATION_URL: str = "https://api.open-meteo.com/v1/elevation"
-    EE_PROJECT: str = "saf-link-planner"
+    EE_PROJECT: str = "proyecto-radio-enlace"
     GOOGLE_MAPS_API_KEY: Optional[str] = None
 
     # Configuración de carga desde archivo .env

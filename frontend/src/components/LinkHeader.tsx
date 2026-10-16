@@ -103,31 +103,40 @@ export const LinkHeader: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-3">
-          {clearanceStatus && (
-            <div className="flex items-center gap-1.5 font-medium">
-              {clearanceStatus === 'DESPEJADO' ? (
-                <span className="flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-950/90 text-emerald-300 border border-emerald-700 text-[11px]">
-                  <CheckCircle className="w-3.5 h-3.5" /> Línea de Vista Despejada
-                </span>
-              ) : clearanceStatus === 'INTRUSION_FRESNEL' ? (
-                <span className="flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-950/90 text-amber-300 border border-amber-700 text-[11px]">
-                  <AlertTriangle className="w-3.5 h-3.5" /> Intrusión 60% Fresnel
-                </span>
-              ) : (
-                <span className="flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-rose-950/90 text-rose-300 border border-rose-700 text-[11px]">
-                  <XCircle className="w-3.5 h-3.5" /> Obstrucción Directa LOS
-                </span>
-              )}
-            </div>
-          )}
+          {profile && profile.puntos && profile.puntos.length > 0 && (() => {
+            const obsCount = profile.puntos.filter(
+              (p) => typeof p.status === 'string' && (p.status.includes('Obstru') || p.status === 'OBSTRUCTED')
+            ).length;
+            const warnCount = profile.puntos.filter(
+              (p) => typeof p.status === 'string' && (p.status.includes('Fresnel') || p.status === 'FRESNEL_WARNING')
+            ).length;
 
-          <button
-            onClick={() => setShowAdvanced(!showAdvanced)}
-            className="flex items-center gap-1 px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded border border-slate-700 text-[11px] cursor-pointer transition-colors"
-          >
-            <Sliders className="w-3.5 h-3.5" />
-            <span>Parámetros RF</span>
-          </button>
+            if (obsCount === 0 && warnCount === 0) {
+              return (
+                <div className="flex items-center gap-1.5 font-medium">
+                  <span className="flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-950/90 text-emerald-300 border border-emerald-700 text-[11px]">
+                    <CheckCircle className="w-3.5 h-3.5" /> Línea de Vista Despejada
+                  </span>
+                </div>
+              );
+            }
+            if (obsCount === 0 && warnCount > 0) {
+              return (
+                <div className="flex items-center gap-1.5 font-medium">
+                  <span className="flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-950/90 text-amber-300 border border-amber-700 text-[11px]">
+                    <AlertTriangle className="w-3.5 h-3.5" /> Intrusión 60% Fresnel ({warnCount})
+                  </span>
+                </div>
+              );
+            }
+            return (
+              <div className="flex items-center gap-1.5 font-medium">
+                <span className="flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-rose-950/90 text-rose-300 border border-rose-700 text-[11px]">
+                  <XCircle className="w-3.5 h-3.5" /> Obstrucción Directa LOS ({obsCount})
+                </span>
+              </div>
+            );
+          })()}
 
           <button
             onClick={() => recalculateProfile()}
@@ -192,14 +201,33 @@ export const LinkHeader: React.FC = () => {
               </div>
               <div>
                 <label className="text-[10px] text-slate-400 block mb-0.5">Altura Torre (m)</label>
-                <input
-                  type="number"
-                  min="1"
-                  max="300"
-                  value={siteA.height_m}
-                  onChange={(e) => setSiteA({ height_m: Math.max(1, parseFloat(e.target.value) || 1) })}
-                  className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-slate-100 font-mono focus:border-sky-500 focus:outline-none"
-                />
+                <div className="flex items-center">
+                  <button
+                    type="button"
+                    title="Bajar 1 m"
+                    onClick={() => setSiteA({ height_m: Math.max(1, (siteA.height_m || 1) - 1) })}
+                    className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 active:bg-sky-600 text-slate-200 rounded-l border border-slate-700 font-bold text-xs select-none transition-colors cursor-pointer"
+                  >
+                    -
+                  </button>
+                  <input
+                    type="number"
+                    min="1"
+                    max="300"
+                    step="0.5"
+                    value={siteA.height_m}
+                    onChange={(e) => setSiteA({ height_m: Math.max(1, parseFloat(e.target.value) || 1) })}
+                    className="w-full text-center bg-slate-900 border-y border-slate-700 py-1 text-xs text-slate-100 font-mono focus:border-sky-500 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    title="Subir 1 m"
+                    onClick={() => setSiteA({ height_m: Math.min(300, (siteA.height_m || 1) + 1) })}
+                    className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 active:bg-sky-600 text-slate-200 rounded-r border border-slate-700 font-bold text-xs select-none transition-colors cursor-pointer"
+                  >
+                    +
+                  </button>
+                </div>
               </div>
             </div>
           </div>
@@ -253,75 +281,37 @@ export const LinkHeader: React.FC = () => {
               </div>
               <div>
                 <label className="text-[10px] text-slate-400 block mb-0.5">Altura Torre (m)</label>
-                <input
-                  type="number"
-                  min="1"
-                  max="300"
-                  value={siteB.height_m}
-                  onChange={(e) => setSiteB({ height_m: Math.max(1, parseFloat(e.target.value) || 1) })}
-                  className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-slate-100 font-mono focus:border-red-500 focus:outline-none"
-                />
+                <div className="flex items-center">
+                  <button
+                    type="button"
+                    title="Bajar 1 m"
+                    onClick={() => setSiteB({ height_m: Math.max(1, (siteB.height_m || 1) - 1) })}
+                    className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 active:bg-red-600 text-slate-200 rounded-l border border-slate-700 font-bold text-xs select-none transition-colors cursor-pointer"
+                  >
+                    -
+                  </button>
+                  <input
+                    type="number"
+                    min="1"
+                    max="300"
+                    step="0.5"
+                    value={siteB.height_m}
+                    onChange={(e) => setSiteB({ height_m: Math.max(1, parseFloat(e.target.value) || 1) })}
+                    className="w-full text-center bg-slate-900 border-y border-slate-700 py-1 text-xs text-slate-100 font-mono focus:border-red-500 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    title="Subir 1 m"
+                    onClick={() => setSiteB({ height_m: Math.min(300, (siteB.height_m || 1) + 1) })}
+                    className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 active:bg-red-600 text-slate-200 rounded-r border border-slate-700 font-bold text-xs select-none transition-colors cursor-pointer"
+                  >
+                    +
+                  </button>
+                </div>
               </div>
             </div>
           </div>
         </div>
-
-        {/* Panel Avanzado Plegable */}
-        {showAdvanced && (
-          <div className="mt-3 p-3 bg-slate-950 border border-slate-800 rounded-xl grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
-            <div>
-              <label className="text-[10px] text-slate-400 block mb-1">Frecuencia (GHz)</label>
-              <input
-                type="number"
-                step="0.1"
-                min="0.4"
-                max="90"
-                value={freqGhz}
-                onChange={(e) => setLinkParams({ freqGhz: parseFloat(e.target.value) || 5.8 })}
-                className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 font-mono text-sky-400 focus:outline-none"
-              />
-            </div>
-
-            <div>
-              <label className="text-[10px] text-slate-400 block mb-1">Factor K (Refracción)</label>
-              <select
-                value={factorK}
-                onChange={(e) => setLinkParams({ factorK: parseFloat(e.target.value) })}
-                className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-200 font-mono focus:outline-none"
-              >
-                <option value="1.333">4/3 = 1.333 (Estándar ITU)</option>
-                <option value="1.0">1.000 (Tierra plana sin refracción)</option>
-                <option value="0.67">2/3 = 0.67 (Sub-refractivo crítico)</option>
-                <option value="1.6">1.600 (Super-refractivo)</option>
-              </select>
-            </div>
-
-            <div>
-              <label className="text-[10px] text-slate-400 block mb-1">Muestras Topográficas</label>
-              <select
-                value={samples}
-                onChange={(e) => setLinkParams({ samples: parseInt(e.target.value, 10) })}
-                className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-200 font-mono focus:outline-none"
-              >
-                <option value="128">128 puntos</option>
-                <option value="256">256 puntos (Recomendado)</option>
-                <option value="512">512 puntos (Alta resolución)</option>
-              </select>
-            </div>
-
-            <div className="flex items-center pt-4">
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={smoothing}
-                  onChange={(e) => setLinkParams({ smoothing: e.target.checked })}
-                  className="rounded border-slate-700 text-sky-500"
-                />
-                <span className="text-[11px] text-slate-300">Suavizado DEM (Media Móvil)</span>
-              </label>
-            </div>
-          </div>
-        )}
       </div>
 
       {/* Modal Inteligente de Pegado de Coordenadas */}

@@ -40,6 +40,8 @@ interface LinkState {
   selectedAntennaBId: number | null;
   symmetricEquipment: boolean;
   txPowerDbm: number;
+  channelMhz: number;
+  requiredCapacityMbps: number;
   additionalLossesDb: number;
   rxSensitivityDbm: number;
   minFadeMarginDb: number;
@@ -56,12 +58,19 @@ interface LinkState {
   // Vegetación y Obstáculos
   obstacles: ManualObstacle[];
   exclusionZones: ExclusionZone[];
+  pointTreeOverrides: Record<number, number>;
+  selectedSampleIndex: number | null;
   eeProject: string;
 
   // Acciones
   setSiteA: (updates: Partial<SiteConfig>) => void;
   setSiteB: (updates: Partial<SiteConfig>) => void;
   setEeProject: (project: string) => void;
+  setSelectedSampleIndex: (idx: number | null) => void;
+  setPointTreeHeight: (sampleIndex: number, heightM: number) => void;
+  applyBulkPointTreeHeights: (edits: Record<number, number>) => void;
+  restorePointTreeHeight: (sampleIndex: number) => void;
+  restoreAllPointTreeHeights: () => void;
   setLinkParams: (params: {
     freqGhz?: number;
     factorK?: number;
@@ -75,8 +84,9 @@ interface LinkState {
     antennaBId?: number | null;
     symmetric?: boolean;
     txPower?: number;
+    channelMhz?: number;
+    requiredCapacityMbps?: number;
     losses?: number;
-    sensitivity?: number;
     minMargin?: number;
   }) => void;
 
@@ -94,6 +104,173 @@ interface LinkState {
   removeExclusionZone: (id: string) => void;
 }
 
+export function getRadioDefaultFreq(radio?: Radio): number {
+  const lo = radio?.frec_min_ghz;
+  const hi = radio?.frec_max_ghz;
+  if (lo !== undefined && lo !== null && hi !== undefined && hi !== null) {
+    return Math.round(((Number(lo) + Number(hi)) / 2) * 100) / 100;
+  }
+  return 5.8;
+}
+
+export function getRadioChannelOptions(radio?: Radio): number[] {
+  const raw = radio?.anchos_banda_mhz;
+  if (Array.isArray(raw) && raw.length > 0) {
+    const valid = Array.from(
+      new Set(raw.map((x) => Math.round(Number(x))).filter((x) => Number.isFinite(x) && x > 0))
+    ).sort((a, b) => a - b);
+    if (valid.length > 0) return valid;
+  }
+  return [20, 40, 80, 160];
+}
+
+export function getRadioRxSensitivity(radio?: Radio, channelMhz: number = 80): number {
+  const sensMap = radio?.sensibilidad_rx_dbm;
+  if (sensMap && typeof sensMap === 'object') {
+    const direct = sensMap[String(Math.round(channelMhz))];
+    if (direct !== undefined && direct !== null && !Number.isNaN(Number(direct))) {
+      return Number(direct);
+    }
+    const keys = Object.keys(sensMap)
+      .map((k) => Number(k))
+      .filter((k) => Number.isFinite(k) && k > 0)
+      .sort((a, b) => a - b);
+    if (keys.length > 0) {
+      let closestKey = keys[0];
+      let minDiff = Math.abs(keys[0] - channelMhz);
+      for (const k of keys) {
+        const diff = Math.abs(k - channelMhz);
+        if (diff < minDiff) {
+          minDiff = diff;
+          closestKey = k;
+        }
+      }
+      const val = Number(sensMap[String(closestKey)]);
+      if (Number.isFinite(val)) return val;
+    }
+  }
+  // Fallback idéntico a legacy_streamlit/app.py línea 719
+  return -96.0;
+}
+
+/**
+ * Recalcula instantáneamente la geometría del perfil (LOS, curvatura, Fresnel, árboles y despejes)
+ * en el frontend (0 ms de latencia) ante cambios de altura de antenas, factor K o edición de árboles,
+ * sin necesidad de re-consultar las cotas de terreno ni esperar al backend.
+ */
+function recalculateProfileHeights(
+  profile: ProfileResponse,
+  heightA: number,
+  heightB: number,
+  factorK: number = 1.333,
+  freqGhz: number = 5.8,
+  obstacles: ManualObstacle[] = []
+): ProfileResponse {
+  const points = profile.puntos;
+  if (!points || points.length === 0) return profile;
+
+  const totalDist = Math.max(profile.distancia_total_km || 1, 0.001);
+  const elevA = points[0].elevacion_terreno_m;
+  const elevB = points[points.length - 1].elevacion_terreno_m;
+
+  const endpointA = elevA + heightA;
+  const endpointB = elevB + heightB;
+
+  const earthRadiusKm = 6371.0;
+  const kEff = Math.max(factorK, 0.1);
+  const kWorst = Math.min(kEff, 0.667);
+
+  let minClearance = Infinity;
+  let obstructedCount = 0;
+  let warningCount = 0;
+
+  const activeObstacles = obstacles.filter((o) => o.activo);
+
+  const newPoints = points.map((p) => {
+    const d1 = p.distancia_km;
+    const d2 = Math.max(totalDist - d1, 0);
+
+    // Línea de vista recta geométrica
+    const losStraight = endpointA + (endpointB - endpointA) * (d1 / totalDist);
+
+    // Abombamiento terrestre en metros
+    const bulgeK = ((d1 * d2) / (2.0 * earthRadiusKm * kEff)) * 1000.0;
+    const bulgeWorst = ((d1 * d2) / (2.0 * earthRadiusKm * kWorst)) * 1000.0;
+
+    const losEffective = losStraight - bulgeK;
+    const losWorst = losStraight - bulgeWorst;
+
+    // Radio de la primera zona de Fresnel (60%)
+    const f1 = 17.32 * Math.sqrt((d1 * d2) / (Math.max(freqGhz, 0.1) * totalDist));
+    const fresnel60 = 0.60 * f1;
+
+    const fresnelUpper = losEffective + fresnel60;
+    const fresnelLower = losEffective - fresnel60;
+
+    // Cota del obstáculo (terreno + árbol + obstáculo manual activo si aplica)
+    const treeH = Math.max(0, p.altura_arbol_m || 0);
+    let obsTop = p.elevacion_terreno_m + treeH;
+
+    for (const obs of activeObstacles) {
+      const halfW = Math.max(0.005, (obs.ancho_m || 10) / 1000.0) / 2.0;
+      if (d1 >= obs.distancia_km - halfW && d1 <= obs.distancia_km + halfW) {
+        obsTop = Math.max(obsTop, p.elevacion_terreno_m + Math.max(0, obs.altura_m || 0));
+      }
+    }
+
+    // Holguras respecto a peor caso LOS y 60% Fresnel
+    const margenLos = Math.round((losWorst - obsTop) * 100) / 100;
+    const margenFresnel = Math.round((fresnelLower - obsTop) * 100) / 100;
+    const clearance = Math.min(margenLos, margenFresnel);
+
+    if (clearance < minClearance) {
+      minClearance = clearance;
+    }
+
+    let status = '🟢 Despejado';
+    if (margenLos < 0) {
+      status = '🔴 Obstruye LOS';
+      obstructedCount++;
+    } else if (margenFresnel < 0) {
+      status = '🟠 Invade Fresnel 60%';
+      warningCount++;
+    }
+
+    return {
+      ...p,
+      altura_arbol_auto_m: p.altura_arbol_auto_m ?? treeH,
+      altura_arbol_m: Math.round(treeH * 100) / 100,
+      cota_obstruccion_m: Math.round(obsTop * 100) / 100,
+      cota_los_m: Math.round(losEffective * 100) / 100,
+      cota_los_worst_m: Math.round(losWorst * 100) / 100,
+      fresnel_superior_m: Math.round(fresnelUpper * 100) / 100,
+      fresnel_inferior_m: Math.round(fresnelLower * 100) / 100,
+      margen_los_m: margenLos,
+      margen_fresnel_m: margenFresnel,
+      margen_despeje_m: Math.round(clearance * 100) / 100,
+      status,
+    };
+  });
+
+  let estadoGeneral = 'VIABLE (DESPEJADO)';
+  if (obstructedCount > 0) {
+    estadoGeneral = `NO VIABLE: ${obstructedCount} obstrucción(es) en Línea de Vista (LOS)`;
+  } else if (warningCount > 0) {
+    estadoGeneral = `PRECAUCIÓN: ${warningCount} invasión(es) a la 1.ª zona de Fresnel (60%)`;
+  }
+
+  return {
+    ...profile,
+    puntos: newPoints,
+    resumen_despeje: {
+      ...profile.resumen_despeje,
+      despeje_minimo_terreno_m: Math.round(minClearance * 100) / 100,
+      puntos_con_obstruccion: obstructedCount,
+      estado_linea_vista: estadoGeneral,
+    },
+  };
+}
+
 export const useLinkStore = create<LinkState>((set, get) => ({
   // Valores iniciales por defecto (enlace real Boyacá: Tunja a Paipa)
   siteA: {
@@ -109,7 +286,7 @@ export const useLinkStore = create<LinkState>((set, get) => ({
     height_m: 30.0,
   },
 
-  freqGhz: 5.8,
+  freqGhz: 6.14,
   factorK: 1.333,
   samples: 256,
   smoothing: true,
@@ -123,10 +300,12 @@ export const useLinkStore = create<LinkState>((set, get) => ({
   selectedAntennaAId: null,
   selectedAntennaBId: null,
   symmetricEquipment: true,
-  txPowerDbm: 27,
+  txPowerDbm: 24.0,
+  channelMhz: 80,
+  requiredCapacityMbps: 500.0,
   additionalLossesDb: 2.0,
-  rxSensitivityDbm: -75,
-  minFadeMarginDb: 15.0,
+  rxSensitivityDbm: -90.0,
+  minFadeMarginDb: 28.0,
 
   profile: null,
   loadingProfile: false,
@@ -138,51 +317,298 @@ export const useLinkStore = create<LinkState>((set, get) => ({
 
   obstacles: [],
   exclusionZones: [],
-  eeProject: 'saf-link-planner',
+  pointTreeOverrides: {},
+  selectedSampleIndex: null,
+  eeProject: 'proyecto-radio-enlace',
 
-  // Actualizar Sitio A
+  // Actualizar Sitio A (con recálculo automático reactivo si cambia la altura)
   setSiteA: (updates) => {
-    set((state) => ({ siteA: { ...state.siteA, ...updates } }));
+    set((state) => {
+      const nextSiteA = { ...state.siteA, ...updates };
+      let nextProfile = state.profile;
+      if (
+        updates.height_m !== undefined &&
+        state.profile &&
+        state.profile.puntos &&
+        state.profile.puntos.length > 0
+      ) {
+        nextProfile = recalculateProfileHeights(
+          state.profile,
+          nextSiteA.height_m,
+          state.siteB.height_m,
+          state.factorK,
+          state.freqGhz,
+          state.obstacles
+        );
+      }
+      return { siteA: nextSiteA, profile: nextProfile };
+    });
+    if (updates.height_m !== undefined) {
+      get().recalculateBudget();
+    }
   },
 
-  // Actualizar Sitio B
+  // Actualizar Sitio B (con recálculo automático reactivo si cambia la altura)
   setSiteB: (updates) => {
-    set((state) => ({ siteB: { ...state.siteB, ...updates } }));
+    set((state) => {
+      const nextSiteB = { ...state.siteB, ...updates };
+      let nextProfile = state.profile;
+      if (
+        updates.height_m !== undefined &&
+        state.profile &&
+        state.profile.puntos &&
+        state.profile.puntos.length > 0
+      ) {
+        nextProfile = recalculateProfileHeights(
+          state.profile,
+          state.siteA.height_m,
+          nextSiteB.height_m,
+          state.factorK,
+          state.freqGhz,
+          state.obstacles
+        );
+      }
+      return { siteB: nextSiteB, profile: nextProfile };
+    });
+    if (updates.height_m !== undefined) {
+      get().recalculateBudget();
+    }
   },
 
   setEeProject: (project) => {
     set({ eeProject: project });
   },
 
-  // Actualizar parámetros de enlace
-  setLinkParams: (params) => {
-    set((state) => ({
-      freqGhz: params.freqGhz !== undefined ? params.freqGhz : state.freqGhz,
-      factorK: params.factorK !== undefined ? params.factorK : state.factorK,
-      samples: params.samples !== undefined ? params.samples : state.samples,
-      smoothing: params.smoothing !== undefined ? params.smoothing : state.smoothing,
-    }));
+  setSelectedSampleIndex: (idx) => {
+    set({ selectedSampleIndex: idx });
   },
 
-  // Actualizar configuración de equipos
+  // Edición instantánea (0ms) de la altura de un árbol puntual en la tabla
+  setPointTreeHeight: (sampleIndex, heightM) => {
+    const cleanHeight = Math.max(0, Number.isFinite(heightM) ? heightM : 0);
+    set((state) => {
+      const nextOverrides = { ...state.pointTreeOverrides, [sampleIndex]: cleanHeight };
+      if (!state.profile || !state.profile.puntos) {
+        return { pointTreeOverrides: nextOverrides };
+      }
+
+      const modifiedPoints = state.profile.puntos.map((p) =>
+        p.sample_index === sampleIndex ? { ...p, altura_arbol_m: cleanHeight } : p
+      );
+
+      const nextProfile = recalculateProfileHeights(
+        { ...state.profile, puntos: modifiedPoints },
+        state.siteA.height_m,
+        state.siteB.height_m,
+        state.factorK,
+        state.freqGhz,
+        state.obstacles
+      );
+
+      return {
+        pointTreeOverrides: nextOverrides,
+        profile: nextProfile,
+      };
+    });
+  },
+
+  // Aplicación masiva de cambios de alturas desde la tabla de vegetación
+  applyBulkPointTreeHeights: (edits) => {
+    set((state) => {
+      const nextOverrides = { ...state.pointTreeOverrides, ...edits };
+      if (!state.profile || !state.profile.puntos) {
+        return { pointTreeOverrides: nextOverrides };
+      }
+
+      const modifiedPoints = state.profile.puntos.map((p) => {
+        if (edits[p.sample_index] !== undefined) {
+          const h = Math.max(0, Number.isFinite(edits[p.sample_index]) ? edits[p.sample_index] : 0);
+          return { ...p, altura_arbol_m: h };
+        }
+        return p;
+      });
+
+      const nextProfile = recalculateProfileHeights(
+        { ...state.profile, puntos: modifiedPoints },
+        state.siteA.height_m,
+        state.siteB.height_m,
+        state.factorK,
+        state.freqGhz,
+        state.obstacles
+      );
+
+      return {
+        pointTreeOverrides: nextOverrides,
+        profile: nextProfile,
+      };
+    });
+  },
+
+  // Restaurar un punto específico a su altura automática satelital
+  restorePointTreeHeight: (sampleIndex) => {
+    set((state) => {
+      const nextOverrides = { ...state.pointTreeOverrides };
+      delete nextOverrides[sampleIndex];
+
+      if (!state.profile || !state.profile.puntos) {
+        return { pointTreeOverrides: nextOverrides };
+      }
+
+      const modifiedPoints = state.profile.puntos.map((p) =>
+        p.sample_index === sampleIndex
+          ? { ...p, altura_arbol_m: p.altura_arbol_auto_m ?? 0 }
+          : p
+      );
+
+      const nextProfile = recalculateProfileHeights(
+        { ...state.profile, puntos: modifiedPoints },
+        state.siteA.height_m,
+        state.siteB.height_m,
+        state.factorK,
+        state.freqGhz,
+        state.obstacles
+      );
+
+      return {
+        pointTreeOverrides: nextOverrides,
+        profile: nextProfile,
+      };
+    });
+  },
+
+  // Restaurar todos los puntos a las alturas automáticas satelitales
+  restoreAllPointTreeHeights: () => {
+    set((state) => {
+      if (!state.profile || !state.profile.puntos) {
+        return { pointTreeOverrides: {} };
+      }
+
+      const modifiedPoints = state.profile.puntos.map((p) => ({
+        ...p,
+        altura_arbol_m: p.altura_arbol_auto_m ?? 0,
+      }));
+
+      const nextProfile = recalculateProfileHeights(
+        { ...state.profile, puntos: modifiedPoints },
+        state.siteA.height_m,
+        state.siteB.height_m,
+        state.factorK,
+        state.freqGhz,
+        state.obstacles
+      );
+
+      return {
+        pointTreeOverrides: {},
+        profile: nextProfile,
+      };
+    });
+  },
+
+  // Actualizar parámetros de enlace (con recálculo instantáneo de factor K / frecuencia)
+  setLinkParams: (params) => {
+    set((state) => {
+      const newFreq = params.freqGhz !== undefined ? params.freqGhz : state.freqGhz;
+      const newK = params.factorK !== undefined ? params.factorK : state.factorK;
+      const newSamples = params.samples !== undefined ? params.samples : state.samples;
+      const newSmoothing = params.smoothing !== undefined ? params.smoothing : state.smoothing;
+
+      let nextProfile = state.profile;
+      if (
+        (params.factorK !== undefined || params.freqGhz !== undefined) &&
+        state.profile &&
+        state.profile.puntos &&
+        state.profile.puntos.length > 0
+      ) {
+        nextProfile = recalculateProfileHeights(
+          state.profile,
+          state.siteA.height_m,
+          state.siteB.height_m,
+          newK,
+          newFreq,
+          state.obstacles
+        );
+      }
+
+      return {
+        freqGhz: newFreq,
+        factorK: newK,
+        samples: newSamples,
+        smoothing: newSmoothing,
+        profile: nextProfile,
+      };
+    });
+    if (params.freqGhz !== undefined || params.factorK !== undefined) {
+      get().recalculateBudget();
+    }
+  },
+
+  // Actualizar configuración de equipos (calcula automáticamente Sensibilidad RX, Frecuencia y Potencia TX del radio)
   setEquipment: (data) => {
     set((state) => {
       const isSymmetric = data.symmetric !== undefined ? data.symmetric : state.symmetricEquipment;
-      const rA = data.radioAId !== undefined ? data.radioAId : state.selectedRadioAId;
-      const rB = isSymmetric ? rA : (data.radioBId !== undefined ? data.radioBId : state.selectedRadioBId);
-      const aA = data.antennaAId !== undefined ? data.antennaAId : state.selectedAntennaAId;
-      const aB = isSymmetric ? aA : (data.antennaBId !== undefined ? data.antennaBId : state.selectedAntennaBId);
+      const rAId = data.radioAId !== undefined ? data.radioAId : state.selectedRadioAId;
+      const rBId = isSymmetric ? rAId : (data.radioBId !== undefined ? data.radioBId : state.selectedRadioBId);
+      const aAId = data.antennaAId !== undefined ? data.antennaAId : state.selectedAntennaAId;
+      const aBId = isSymmetric ? aAId : (data.antennaBId !== undefined ? data.antennaBId : state.selectedAntennaBId);
+
+      const radioAObj = state.radios.find((r) => r.id === rAId);
+      const radioBObj = state.radios.find((r) => r.id === rBId);
+
+      let nextFreq = state.freqGhz;
+      let nextTxPower = data.txPower !== undefined ? data.txPower : state.txPowerDbm;
+      let nextChannel = data.channelMhz !== undefined ? data.channelMhz : state.channelMhz;
+
+      // Si el usuario cambió de Radio A, cargamos los valores predeterminados de ese radio (igual que en Streamlit)
+      if (data.radioAId !== undefined && radioAObj) {
+        nextFreq = getRadioDefaultFreq(radioAObj);
+        if (data.txPower === undefined) {
+          nextTxPower = radioAObj.tx_power_dbm ?? 24.0;
+        }
+        const chOpts = getRadioChannelOptions(radioAObj);
+        if (!chOpts.includes(nextChannel)) {
+          nextChannel = chOpts[Math.min(2, chOpts.length - 1)] || 80;
+        }
+      }
+
+      // Sensibilidad RX calculada AUTOMÁTICAMENTE del radio y ancho de canal (peor caso entre A y B)
+      const sensA = getRadioRxSensitivity(radioAObj, nextChannel);
+      const sensB = radioBObj ? getRadioRxSensitivity(radioBObj, nextChannel) : sensA;
+      const autoSensitivity = Math.max(sensA, sensB);
+
+      let nextProfile = state.profile;
+      if (
+        nextFreq !== state.freqGhz &&
+        state.profile &&
+        state.profile.puntos &&
+        state.profile.puntos.length > 0
+      ) {
+        nextProfile = recalculateProfileHeights(
+          state.profile,
+          state.siteA.height_m,
+          state.siteB.height_m,
+          state.factorK,
+          nextFreq,
+          state.obstacles
+        );
+      }
 
       return {
-        selectedRadioAId: rA,
-        selectedRadioBId: rB,
-        selectedAntennaAId: aA,
-        selectedAntennaBId: aB,
+        selectedRadioAId: rAId,
+        selectedRadioBId: rBId,
+        selectedAntennaAId: aAId,
+        selectedAntennaBId: aBId,
         symmetricEquipment: isSymmetric,
-        txPowerDbm: data.txPower !== undefined ? data.txPower : state.txPowerDbm,
+        freqGhz: nextFreq,
+        txPowerDbm: nextTxPower,
+        channelMhz: nextChannel,
+        requiredCapacityMbps:
+          data.requiredCapacityMbps !== undefined
+            ? data.requiredCapacityMbps
+            : state.requiredCapacityMbps,
         additionalLossesDb: data.losses !== undefined ? data.losses : state.additionalLossesDb,
-        rxSensitivityDbm: data.sensitivity !== undefined ? data.sensitivity : state.rxSensitivityDbm,
+        rxSensitivityDbm: autoSensitivity,
         minFadeMarginDb: data.minMargin !== undefined ? data.minMargin : state.minFadeMarginDb,
+        profile: nextProfile,
       };
     });
     // Inmediatamente recalcular presupuesto RF
@@ -202,9 +628,19 @@ export const useLinkStore = create<LinkState>((set, get) => ({
         ants = await fetchAntennas();
       }
 
-      const initialRadioId = rads.length > 0 ? rads[0].id : null;
-      const initialAntennaId = ants.length > 0 ? ants[0].id : null;
-      const defaultTx = rads.length > 0 && rads[0].tx_power_dbm ? rads[0].tx_power_dbm : 27;
+      const currentRadioAId = get().selectedRadioAId;
+      const currentAntennaAId = get().selectedAntennaAId;
+
+      const selectedRadio = rads.find((r) => r.id === currentRadioAId) || (rads.length > 0 ? rads[0] : undefined);
+      const selectedAntenna = ants.find((a) => a.id === currentAntennaAId) || (ants.length > 0 ? ants[0] : undefined);
+
+      const initialRadioId = selectedRadio ? selectedRadio.id : null;
+      const initialAntennaId = selectedAntenna ? selectedAntenna.id : null;
+      const defaultFreq = getRadioDefaultFreq(selectedRadio);
+      const defaultTx = selectedRadio?.tx_power_dbm ?? 24.0;
+      const chOpts = getRadioChannelOptions(selectedRadio);
+      const defaultChannel = chOpts.includes(80) ? 80 : chOpts[Math.min(2, chOpts.length - 1)] || 80;
+      const defaultSens = getRadioRxSensitivity(selectedRadio, defaultChannel);
 
       set({
         radios: rads,
@@ -213,11 +649,14 @@ export const useLinkStore = create<LinkState>((set, get) => ({
         selectedRadioBId: initialRadioId,
         selectedAntennaAId: initialAntennaId,
         selectedAntennaBId: initialAntennaId,
+        freqGhz: defaultFreq,
         txPowerDbm: defaultTx,
+        channelMhz: defaultChannel,
+        rxSensitivityDbm: defaultSens,
         loadingCatalog: false,
       });
 
-      // Recalcular presupuesto RF con los equipos por defecto
+      // Recalcular presupuesto RF con los equipos seleccionados
       get().recalculateBudget();
     } catch (err: any) {
       console.error('Error cargando catálogo:', err);
@@ -227,7 +666,7 @@ export const useLinkStore = create<LinkState>((set, get) => ({
 
   // Recalcular elevación topográfica desde la API (con soporte de caché)
   recalculateProfile: async () => {
-    const { siteA, siteB, freqGhz, factorK, samples, smoothing, exclusionZones, obstacles, eeProject } = get();
+    const { siteA, siteB, freqGhz, factorK, samples, smoothing, exclusionZones, obstacles, pointTreeOverrides, eeProject } = get();
 
     set({ loadingProfile: true, profileError: null });
     try {
@@ -249,6 +688,7 @@ export const useLinkStore = create<LinkState>((set, get) => ({
       const canopyResult = await computeCanopyProfile({
         puntos: baseProfile.puntos,
         exclusiones: exclusionZones.map((z) => ({ inicio_km: z.inicio_km, fin_km: z.fin_km })),
+        sobreescrituras_puntuales: pointTreeOverrides,
         obstaculos_manuales: obstacles
           .filter((o) => o.activo)
           .map((o) => ({
@@ -288,7 +728,7 @@ export const useLinkStore = create<LinkState>((set, get) => ({
 
   // Recalcular ÚNICAMENTE Canopia y Obstáculos sin tocar la API de elevación
   reapplyCanopyAndObstacles: async () => {
-    const { profile, exclusionZones, obstacles, eeProject } = get();
+    const { profile, exclusionZones, obstacles, pointTreeOverrides, eeProject } = get();
     if (!profile || !profile.puntos || profile.puntos.length === 0) {
       return get().recalculateProfile();
     }
@@ -297,6 +737,7 @@ export const useLinkStore = create<LinkState>((set, get) => ({
       const canopyResult = await computeCanopyProfile({
         puntos: profile.puntos,
         exclusiones: exclusionZones.map((z) => ({ inicio_km: z.inicio_km, fin_km: z.fin_km })),
+        sobreescrituras_puntuales: pointTreeOverrides,
         obstaculos_manuales: obstacles
           .filter((o) => o.activo)
           .map((o) => ({
@@ -325,14 +766,15 @@ export const useLinkStore = create<LinkState>((set, get) => ({
     }
   },
 
-  // Recalcular presupuesto de potencia RF
+  // Recalcular presupuesto de potencia RF (incluyendo modelo ITU-R P0 y MCS automático en backend)
   recalculateBudget: async () => {
     const {
       profile,
       freqGhz,
+      factorK,
       txPowerDbm,
+      channelMhz,
       additionalLossesDb,
-      rxSensitivityDbm,
       minFadeMarginDb,
       radios,
       antennas,
@@ -350,10 +792,20 @@ export const useLinkStore = create<LinkState>((set, get) => ({
     const aA = antennas.find((a) => a.id === selectedAntennaAId);
     const aB = antennas.find((a) => a.id === selectedAntennaBId);
 
-    const gainA = (aA?.ganancia_dbi ?? 0) + (rA?.ganancia_integrada_dbi ?? 0);
-    const gainB = (aB?.ganancia_dbi ?? 0) + (rB?.ganancia_integrada_dbi ?? 0);
+    const gainA = aA ? aA.ganancia_dbi : (rA?.ganancia_integrada_dbi ?? 0);
+    const gainB = aB ? aB.ganancia_dbi : (rB?.ganancia_integrada_dbi ?? 0);
 
-    set({ loadingBudget: true, budgetError: null });
+    // Sensibilidad RX proveniente estrictamente del radio / programa según el ancho de canal
+    const sensA = getRadioRxSensitivity(rA, channelMhz);
+    const sensB = rB ? getRadioRxSensitivity(rB, channelMhz) : sensA;
+    const autoRxSens = Math.max(sensA, sensB);
+
+    const tpA = rA?.throughput_gbps ?? null;
+    const tpB = rB?.throughput_gbps ?? tpA;
+    const effectiveTpGbps =
+      tpA && tpB ? Math.min(tpA, tpB) : tpA || tpB || null;
+
+    set({ loadingBudget: true, budgetError: null, rxSensitivityDbm: autoRxSens });
     try {
       const budgetRes = await computeRFBudget({
         distancia_km: distance,
@@ -362,8 +814,13 @@ export const useLinkStore = create<LinkState>((set, get) => ({
         ganancia_antena_a_dbi: gainA,
         ganancia_antena_b_dbi: gainB,
         perdidas_adicionales_db: additionalLossesDb,
-        sensibilidad_rx_dbm: rxSensitivityDbm,
+        sensibilidad_rx_dbm: autoRxSens,
         margen_disponibilidad_min_db: minFadeMarginDb,
+        ancho_canal_mhz: channelMhz,
+        factor_k: factorK,
+        radio_id: selectedRadioAId,
+        sensibilidad_rx_map: rA?.sensibilidad_rx_dbm ?? null,
+        throughput_radio_gbps: effectiveTpGbps,
       });
 
       set({

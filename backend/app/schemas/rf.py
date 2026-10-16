@@ -1,7 +1,20 @@
-"""Esquemas Pydantic para el cálculo de presupuesto RF (Link Budget) y disponibilidad."""
+"""Esquemas Pydantic para el cálculo de presupuesto RF (Link Budget), multitrayecto ITU-R y MCS automático."""
 
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, Field
+
+
+class MCSModeResult(BaseModel):
+    """Resultado de evaluación para un escalón de modulación (MCS)."""
+
+    modo: str
+    modulacion: str
+    code_rate: float
+    umbral_rx_dbm: float
+    fade_margin_db: float
+    disponibilidad_pct: float
+    capacidad_neta_mbps: float
+    alcanzable: bool
 
 
 class RFBudgetRequest(BaseModel):
@@ -19,22 +32,49 @@ class RFBudgetRequest(BaseModel):
         default=-85.0, description="Sensibilidad umbral de recepción del radio para la modulación mínima (dBm)"
     )
     margen_disponibilidad_min_db: float = Field(
-        default=15.0, ge=0.0, description="Margen de desvanecimiento mínimo para asegurar 99.99% de disponibilidad operativa"
+        default=28.0, ge=0.0, description="Margen de desvanecimiento mínimo requerido (28-30 dB) para garantizar >= 99.99% anual"
+    )
+    ancho_canal_mhz: int = Field(
+        default=80, gt=0, description="Ancho de canal de operación en MHz (20, 40, 80, 160)"
+    )
+    factor_k: float = Field(
+        default=1.333, gt=0.1, description="Factor K de curvatura efectiva terrestre (estándar 4/3 = 1.333)"
+    )
+    k_geo: float = Field(
+        default=3.6e-7, gt=0.0, description="Factor geoclimático/topográfico K_geo para ecuación de multitrayecto ITU-R"
+    )
+    radio_id: Optional[int] = Field(
+        default=None, description="ID opcional del radio en la base de datos para cruzar matriz rx_sensitivity_dbm"
+    )
+    sensibilidad_rx_map: Optional[Dict[str, Any]] = Field(
+        default=None, description="Mapa opcional de sensibilidad RX por ancho de canal del radio"
+    )
+    throughput_radio_gbps: Optional[float] = Field(
+        default=None, description="Throughput máximo anunciado del radio en Gbps"
     )
 
 
 class RFBudgetResponse(BaseModel):
-    """Resultados analíticos del balance de enlace y disponibilidad."""
+    """Resultados analíticos del balance de enlace, disponibilidad ITU-R y modulación automática."""
 
     distancia_km: float
     frecuencia_ghz: float
+    ancho_canal_mhz: int
     fspl_db: float
     eirp_a_dbm: float
     eirp_b_dbm: float
     nivel_rx_dbm: float
     sensibilidad_rx_dbm: float
     fade_margin_db: float
+    margen_requerido_99_99_db: float
+    probabilidad_desvanecimiento_p0: float
     disponibilidad_estimada_pct: float
+    tiempo_fuera_servicio_min_anual: float
     cumple_99_99: bool
+    modulacion_alcanzable: str
+    modo_mcs_alcanzable: str
+    capacidad_util_mbps: float
     evaluacion_viabilidad: str
     recomendaciones: List[str]
+    tabla_mcs: List[MCSModeResult] = Field(default_factory=list)
+

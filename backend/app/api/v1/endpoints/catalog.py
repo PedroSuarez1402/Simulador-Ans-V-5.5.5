@@ -1,13 +1,20 @@
-"""Endpoints auxiliares para gestión e ingesta del catálogo de equipos."""
+"""Endpoints auxiliares para gestión e ingesta multiformato del catálogo de equipos RF (PDF, Excel/CSV, JSON)."""
 
+from datetime import datetime, timezone
 import json
 from pathlib import Path
 from typing import Any, Dict
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile, status
 from sqlmodel import Session, func, select
 from app.core.database import get_session
 from app.models.antenna import Antenna
 from app.models.radio import Radio
+from app.services.datasheet_service import (
+    generate_template_bytes,
+    parse_antenna_pdf_bytes,
+    parse_bulk_spreadsheet,
+    parse_radio_pdf_bytes,
+)
 
 router = APIRouter()
 
@@ -43,6 +50,156 @@ def get_catalog_summary(session: Session = Depends(get_session)) -> Dict[str, An
         "total_radios": total_radios,
         "total_antennas": total_antennas,
     }
+
+
+@router.post(
+    "/parse-pdf",
+    status_code=status.HTTP_200_OK,
+    summary="Analizar datasheet PDF con pdfplumber",
+    description=(
+        "Extrae automáticamente tablas y parámetros técnicos de catálogos PDF de fabricantes "
+        "(Mimosa, Cambium, Ubiquiti, SAF, ALGcom). Permite previsualizar antes de guardar o guardar directo."
+    ),
+)
+async def parse_datasheet_pdf(
+    file: UploadFile = File(..., description="Archivo PDF del datasheet del fabricante"),
+    kind: str = Query("radios", pattern="^(radios|antennas)$", description="Tipo de equipo: radios o antennas"),
+    auto_save: bool = Query(False, description="Si es True, inserta o actualiza inmediatamente en la base de datos"),
+    session: Session = Depends(get_session),
+) -> Dict[str, Any]:
+    """Analiza un PDF de radio o antena y retorna las referencias detectadas."""
+    content = await file.read()
+    if not content:
+        raise HTTPException(status_code=400, detail="El archivo PDF subido está vacío.")
+    filename = file.filename or "datasheet.pdf"
+
+    try:
+        if kind == "radios":
+            items, raw_text = parse_radio_pdf_bytes(content, filename=filename)
+        else:
+            items, raw_text = parse_antenna_pdf_bytes(content, filename=filename)
+    except Exception as exc:
+        raise HTTPException(status_code=422, detail=f"Error al procesar el PDF '{filename}': {exc}") from exc
+
+    saved_count = 0
+    updated_count = 0
+    if auto_save:
+        for item in items:
+            if kind == "radios":
+                existing = session.exec(select(Radio).where(Radio.modelo == item["modelo"])).first()
+                if existing:
+                    for k, v in item.items():
+                        setattr(existing, k, v)
+                    existing.updated_at = datetime.now(timezone.utc)
+                    session.add(existing)
+                    updated_count += 1
+                else:
+                    session.add(Radio(**item))
+                    saved_count += 1
+            else:
+                existing = session.exec(select(Antenna).where(Antenna.modelo == item["modelo"])).first()
+                if existing:
+                    for k, v in item.items():
+                        setattr(existing, k, v)
+                    existing.updated_at = datetime.now(timezone.utc)
+                    session.add(existing)
+                    updated_count += 1
+                else:
+                    session.add(Antenna(**item))
+                    saved_count += 1
+        session.commit()
+
+    return {
+        "status": "ok",
+        "kind": kind,
+        "filename": filename,
+        "items": items,
+        "saved_count": saved_count,
+        "updated_count": updated_count,
+        "text_preview": (raw_text or "")[:1500],
+    }
+
+
+@router.get(
+    "/template/{kind}",
+    summary="Descargar plantilla Excel/CSV para carga masiva",
+    description="Genera una plantilla descargable (.xlsx o .csv) para subir 50+ referencias de radios o antenas de golpe.",
+)
+def download_catalog_template(
+    kind: str,
+    fmt: str = Query("xlsx", pattern="^(xlsx|csv)$", description="Formato de plantilla: xlsx o csv"),
+) -> Response:
+    """Retorna el archivo binario de plantilla Excel o CSV."""
+    if kind not in ("radios", "antennas"):
+        raise HTTPException(status_code=400, detail="El tipo debe ser 'radios' o 'antennas'.")
+    data_bytes, filename, media_type = generate_template_bytes(kind=kind, fmt=fmt)
+    return Response(
+        content=data_bytes,
+        media_type=media_type,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.post(
+    "/import-bulk/{kind}",
+    status_code=status.HTTP_200_OK,
+    summary="Importar lote masivo desde Excel o CSV",
+    description="Procesa una hoja de cálculo (.xlsx o .csv) con múltiples referencias y las inserta/actualiza en la BD.",
+)
+async def import_bulk_catalog(
+    kind: str,
+    file: UploadFile = File(..., description="Archivo .xlsx o .csv con referencias de radios o antenas"),
+    session: Session = Depends(get_session),
+) -> Dict[str, Any]:
+    """Importa masivamente radios o antenas desde Excel/CSV."""
+    if kind not in ("radios", "antennas"):
+        raise HTTPException(status_code=400, detail="El tipo debe ser 'radios' o 'antennas'.")
+    content = await file.read()
+    if not content:
+        raise HTTPException(status_code=400, detail="El archivo subido está vacío.")
+    filename = file.filename or f"lote_{kind}.xlsx"
+
+    try:
+        items = parse_bulk_spreadsheet(content, filename=filename, kind=kind)
+    except Exception as exc:
+        raise HTTPException(status_code=422, detail=f"Error al leer el archivo '{filename}': {exc}") from exc
+
+    added = 0
+    updated = 0
+    for item in items:
+        if kind == "radios":
+            existing = session.exec(select(Radio).where(Radio.modelo == item["modelo"])).first()
+            if existing:
+                for k, v in item.items():
+                    setattr(existing, k, v)
+                existing.updated_at = datetime.now(timezone.utc)
+                session.add(existing)
+                updated += 1
+            else:
+                session.add(Radio(**item))
+                added += 1
+        else:
+            existing = session.exec(select(Antenna).where(Antenna.modelo == item["modelo"])).first()
+            if existing:
+                for k, v in item.items():
+                    setattr(existing, k, v)
+                existing.updated_at = datetime.now(timezone.utc)
+                session.add(existing)
+                updated += 1
+            else:
+                session.add(Antenna(**item))
+                added += 1
+
+    session.commit()
+    return {
+        "status": "ok",
+        "kind": kind,
+        "filename": filename,
+        "total_procesados": len(items),
+        "agregados": added,
+        "actualizados": updated,
+    }
+
 
 
 @router.post(

@@ -35,11 +35,14 @@ def ee_initialize(project_id: Optional[str] = None) -> tuple[bool, str]:
         return False, f"Fallo al autenticar Earth Engine: {exc}"
 
 
+_CANOPY_CACHE: Dict[str, List[float]] = {}
+
+
 def sample_canopy_eth(
     latitudes: List[float],
     longitudes: List[float],
     project_id: Optional[str] = None,
-) -> List[Optional[float]]:
+) -> List[float]:
     """Consulta la altura de árboles en metros usando el modelo denso ETH 2020 (10m).
 
     Args:
@@ -48,11 +51,23 @@ def sample_canopy_eth(
         project_id: ID de proyecto de Google Cloud con Earth Engine habilitado.
 
     Returns:
-        List[Optional[float]]: Alturas de árbol en metros o None si no hay vegetación/datos.
+        List[float]: Alturas de árbol en metros o 0.0 si no hay vegetación/datos.
     """
-    ok, msg = ee_initialize(project_id)
+    if not latitudes or not longitudes:
+        return []
+
+    proj = (project_id or settings.EE_PROJECT or "proyecto-radio-enlace").strip()
+    cache_key = (
+        f"{round(latitudes[0], 5)},{round(longitudes[0], 5)}_"
+        f"{round(latitudes[-1], 5)},{round(longitudes[-1], 5)}_"
+        f"{len(latitudes)}_{proj}"
+    )
+    if cache_key in _CANOPY_CACHE:
+        return list(_CANOPY_CACHE[cache_key])
+
+    ok, msg = ee_initialize(proj)
     if not ok:
-        # Si GEE no está disponible o no autenticado, retornar lista vacía / nulos
+        logger.warning(f"No se pudo inicializar GEE con proyecto '{proj}': {msg}")
         return [0.0] * len(latitudes)
 
     try:
@@ -74,10 +89,13 @@ def sample_canopy_eth(
                 val = float(h)
                 values[int(idx)] = val if val < 250 else 0.0
 
-        return [values.get(i, 0.0) for i in range(len(latitudes))]
+        result = [values.get(i, 0.0) for i in range(len(latitudes))]
+        if any(v > 0 for v in result):
+            _CANOPY_CACHE[cache_key] = list(result)
+        return result
     except Exception as eth_err:
         logger.warning(f"ETH Canopy 10m no disponible ({eth_err}). Intentando respaldo GEDI...")
-        return sample_canopy_gedi(latitudes, longitudes, project_id=project_id)
+        return sample_canopy_gedi(latitudes, longitudes, project_id=proj)
 
 
 def sample_canopy_gedi(
@@ -127,6 +145,8 @@ def apply_exclusions_and_overrides(
     canopy_heights: List[float],
     exclusions: Optional[List[Dict[str, Any]]] = None,
     overrides: Optional[List[Dict[str, Any]]] = None,
+    point_overrides: Optional[Dict[int, float]] = None,
+    sample_indices: Optional[List[int]] = None,
 ) -> List[float]:
     """Aplica exclusiones por tramos kilométricos y sobreescrituras manuales de altura.
 
@@ -135,6 +155,8 @@ def apply_exclusions_and_overrides(
         canopy_heights: Alturas originales detectadas del árbol en metros.
         exclusions: Lista de dicts con 'inicio_km' y 'fin_km'.
         overrides: Lista de dicts con 'inicio_km', 'fin_km', 'altura_m' y 'activo'.
+        point_overrides: Diccionario {sample_index: altura_m} para ediciones puntuales.
+        sample_indices: Lista de sample_index correspondientes a cada punto.
 
     Returns:
         List[float]: Alturas de vegetación modificadas.
@@ -171,6 +193,15 @@ def apply_exclusions_and_overrides(
             except Exception:
                 continue
 
+    # 3. Aplicar sobreescrituras puntuales de la tabla interactiva
+    if point_overrides:
+        idx_list = sample_indices if sample_indices is not None else list(range(len(h)))
+        for pos, s_idx in enumerate(idx_list):
+            if int(s_idx) in point_overrides:
+                h[pos] = max(0.0, float(point_overrides[int(s_idx)]))
+            elif str(s_idx) in point_overrides:
+                h[pos] = max(0.0, float(point_overrides[str(s_idx)]))  # type: ignore
+
     return [round(float(val), 2) for val in h]
 
 
@@ -178,6 +209,7 @@ def compute_combined_canopy_profile(
     points: List[Dict[str, Any]],
     exclusions: Optional[List[Dict[str, Any]]] = None,
     overrides: Optional[List[Dict[str, Any]]] = None,
+    point_overrides: Optional[Dict[int, float]] = None,
     manual_obstacles: Optional[List[Dict[str, Any]]] = None,
     project_id: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
@@ -185,16 +217,6 @@ def compute_combined_canopy_profile(
 
     Calcula la cota superior del obstáculo (elevación + árbol/estructura) y los márgenes
     de despeje respecto a la línea de vista (LOS) y el primer radio de Fresnel al 60%.
-
-    Args:
-        points: Puntos del perfil con elevacion_m, los_worst_m, fresnel_lower_m, distancia_km.
-        exclusions: Tramos kilométricos de exclusión de árboles.
-        overrides: Reemplazos manuales de altura de dosel.
-        manual_obstacles: Estructuras artificiales (torres, edificios) con distancia, ancho y altura.
-        project_id: ID de proyecto de Google Earth Engine.
-
-    Returns:
-        List[Dict[str, Any]]: Puntos actualizados con cota_copa_m, margen_despeje_m y status.
     """
     if not points:
         return []
@@ -202,14 +224,26 @@ def compute_combined_canopy_profile(
     lats = [p["lat"] for p in points]
     lons = [p["lon"] for p in points]
     dists = [p["distancia_km"] for p in points]
+    s_indices = [int(p.get("sample_index", idx)) for idx, p in enumerate(points)]
 
-    # Detección inicial satelital o valores provistos
-    raw_canopy = [p.get("altura_arbol_m", 0.0) for p in points]
-    if all(h == 0.0 for h in raw_canopy):
-        raw_canopy = sample_canopy_eth(lats, lons, project_id=project_id)
+    # Detección inicial satelital (altura_arbol_auto_m) o consulta a Earth Engine
+    auto_canopy = [float(p.get("altura_arbol_auto_m") or 0.0) for p in points]
+    if all(h == 0.0 for h in auto_canopy):
+        existing_canopy = [float(p.get("altura_arbol_m") or 0.0) for p in points]
+        if any(h > 0.0 for h in existing_canopy):
+            auto_canopy = existing_canopy
+        else:
+            auto_canopy = sample_canopy_eth(lats, lons, project_id=project_id)
 
-    # Aplicar exclusiones y overrides
-    adjusted_canopy = apply_exclusions_and_overrides(dists, raw_canopy, exclusions, overrides)
+    # Aplicar exclusiones, overrides por rango y overrides puntuales
+    adjusted_canopy = apply_exclusions_and_overrides(
+        dists,
+        auto_canopy,
+        exclusions=exclusions,
+        overrides=overrides,
+        point_overrides=point_overrides,
+        sample_indices=s_indices,
+    )
 
     x_arr = np.array(dists, dtype=float)
     elev_arr = np.array(
@@ -244,16 +278,20 @@ def compute_combined_canopy_profile(
         pt = dict(p)
         pt["elevacion_terreno_m"] = pt.get("elevacion_terreno_m", pt.get("elevacion_m", 0.0))
         cota_top = round(float(canopy_top_arr[idx]), 2)
+        auto_h = round(float(auto_canopy[idx]), 2)
         tree_h = round(float(adjusted_canopy[idx]), 2)
+        pt["altura_arbol_auto_m"] = auto_h
         pt["altura_arbol_m"] = tree_h
         pt["cota_obstruccion_m"] = cota_top
 
-        # Holguras respecto a LOS y Fresnel 60%
-        los_ref = pt.get("cota_los_m", pt.get("los_worst_m", 0.0))
+        # Holguras respecto a LOS (peor caso o efectivo) y Fresnel 60%
+        los_ref = pt.get("cota_los_worst_m")
+        if los_ref is None:
+            los_ref = pt.get("cota_los_m", pt.get("los_worst_m", 0.0))
         fresnel_ref = pt.get("fresnel_inferior_m", 0.0)
 
-        margen_los = round(los_ref - cota_top, 2)
-        margen_fresnel = round(fresnel_ref - cota_top, 2)
+        margen_los = round(float(los_ref) - cota_top, 2)
+        margen_fresnel = round(float(fresnel_ref) - cota_top, 2)
 
         pt["margen_los_m"] = margen_los
         pt["margen_fresnel_m"] = margen_fresnel
