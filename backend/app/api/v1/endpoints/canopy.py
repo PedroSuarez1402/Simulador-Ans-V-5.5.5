@@ -1,0 +1,79 @@
+"""Endpoints REST para superposición de dosel arbóreo (Google Earth Engine) y obstáculos."""
+
+from typing import List
+from fastapi import APIRouter, HTTPException, status
+from app.schemas.profile import CanopyProfileRequest, CanopyProfileResponse, ProfilePoint
+from app.services.canopy_service import compute_combined_canopy_profile
+
+router = APIRouter()
+
+
+@router.post(
+    "/profile",
+    response_model=CanopyProfileResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Superponer arborización y obstáculos en el perfil",
+    description=(
+        "Agrega los datos de altura de árboles (dataset ETH 2020 / GEDI de Google Earth Engine), "
+        "aplica exclusiones, sobreescrituras manuales y estructuras artificiales, "
+        "recalculando las cotas máximas de obstrucción y los márgenes de despeje."
+    ),
+)
+def compute_canopy_profile(request: CanopyProfileRequest) -> CanopyProfileResponse:
+    """Calcula el perfil combinado con arbolización y obstáculos."""
+    try:
+        raw_points = [p.model_dump() for p in request.puntos]
+
+        combined = compute_combined_canopy_profile(
+            points=raw_points,
+            exclusions=request.exclusiones,
+            overrides=request.sobreescrituras,
+            manual_obstacles=request.obstaculos_manuales,
+            project_id=request.ee_project,
+        )
+
+        puntos_res: List[ProfilePoint] = []
+        obs_los = 0
+        int_fresnel = 0
+
+        for pt in combined:
+            p_obj = ProfilePoint(
+                sample_index=pt["sample_index"],
+                distancia_km=pt["distancia_km"],
+                lat=pt["lat"],
+                lon=pt["lon"],
+                elevacion_terreno_m=pt["elevacion_terreno_m"],
+                cota_los_m=pt["cota_los_m"],
+                cota_los_worst_m=pt.get("cota_los_worst_m"),
+                fresnel_superior_m=pt["fresnel_superior_m"],
+                fresnel_inferior_m=pt["fresnel_inferior_m"],
+                altura_arbol_m=pt.get("altura_arbol_m", 0.0),
+                cota_obstruccion_m=pt.get("cota_obstruccion_m"),
+                margen_despeje_m=pt.get("margen_despeje_m"),
+                status=pt.get("status", "🟢 Despejado"),
+            )
+            puntos_res.append(p_obj)
+
+            if "🔴" in p_obj.status:
+                obs_los += 1
+            elif "🟠" in p_obj.status:
+                int_fresnel += 1
+
+        estado_general = "VIABLE (DESPEJADO)"
+        if obs_los > 0:
+            estado_general = f"NO VIABLE: {obs_los} obstrucciones en Línea de Vista (LOS)"
+        elif int_fresnel > 0:
+            estado_general = f"PRECAUCIÓN: {int_fresnel} invasiones a la 1.ª zona de Fresnel (60%)"
+
+        return CanopyProfileResponse(
+            puntos=puntos_res,
+            total_obstrucciones_los=obs_los,
+            total_intrusiones_fresnel=int_fresnel,
+            estado_general=estado_general,
+        )
+
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error al procesar dosel y obstáculos: {exc}",
+        )

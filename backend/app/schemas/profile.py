@@ -1,0 +1,78 @@
+"""Esquemas Pydantic para cálculo de perfiles de elevación, línea de vista y arborización."""
+
+from typing import Any, Dict, List, Optional
+from pydantic import BaseModel, Field
+
+
+class ProfileRequest(BaseModel):
+    """Solicitud de cálculo de perfil topográfico y zonas de Fresnel."""
+
+    lat_a: float = Field(description="Latitud geográfica Sitio A en grados decimales (-90 a 90)")
+    lon_a: float = Field(description="Longitud geográfica Sitio A en grados decimales (-180 a 180)")
+    altura_a_m: float = Field(default=20.0, ge=0.0, description="Altura antena A sobre terreno en metros")
+
+    lat_b: float = Field(description="Latitud geográfica Sitio B en grados decimales (-90 a 90)")
+    lon_b: float = Field(description="Longitud geográfica Sitio B en grados decimales (-180 a 180)")
+    altura_b_m: float = Field(default=20.0, ge=0.0, description="Altura antena B sobre terreno en metros")
+
+    frecuencia_ghz: float = Field(default=5.80, gt=0.1, description="Frecuencia de portadora en GHz")
+    factor_k: float = Field(default=1.333, gt=0.1, description="Factor de refracción atmosférica K")
+    samples: int = Field(default=256, ge=2, le=512, description="Número de puntos de muestreo a lo largo del enlace")
+    provider: str = Field(default="Auto", description="Proveedor de elevación: 'Auto', 'Google' o 'Open-Meteo'")
+    suavizado: bool = Field(default=True, description="Aplicar filtro de suavizado a la grilla DEM")
+
+
+class ProfilePoint(BaseModel):
+    """Información geométrica y topográfica de un punto a lo largo del enlace."""
+
+    sample_index: int
+    distancia_km: float
+    lat: float
+    lon: float
+    elevacion_terreno_m: float
+    cota_los_m: float
+    cota_los_worst_m: Optional[float] = None
+    fresnel_superior_m: float
+    fresnel_inferior_m: float
+    altura_arbol_m: float = 0.0
+    cota_obstruccion_m: Optional[float] = None
+    margen_despeje_m: Optional[float] = None
+    status: str = "🟢 Despejado"
+
+
+class ProfileResponse(BaseModel):
+    """Respuesta completa del perfil topográfico y geométrico."""
+
+    distancia_total_km: float
+    azimut_ab_deg: float
+    azimut_ba_deg: float
+    puntos: List[ProfilePoint]
+    resumen_despeje: Dict[str, Any]
+
+
+class CanopyProfileRequest(BaseModel):
+    """Solicitud para agregar información de dosel vegetal y obstáculos a un perfil existente."""
+
+    puntos: List[ProfilePoint]
+    exclusiones: Optional[List[Dict[str, Any]]] = Field(
+        default=None,
+        description="Lista de tramos a excluir [{'inicio_km': 1.0, 'fin_km': 2.5}]",
+    )
+    sobreescrituras: Optional[List[Dict[str, Any]]] = Field(
+        default=None,
+        description="Sobreescritura manual [{'inicio_km': 2.0, 'fin_km': 2.5, 'altura_m': 15.0, 'activo': True}]",
+    )
+    obstaculos_manuales: Optional[List[Dict[str, Any]]] = Field(
+        default=None,
+        description="Obstáculos artificiales [{'distancia_km': 3.0, 'altura_m': 25.0, 'ancho_m': 10.0, 'nombre': 'Edificio'}]",
+    )
+    ee_project: Optional[str] = Field(default=None, description="Proyecto Google Earth Engine")
+
+
+class CanopyProfileResponse(BaseModel):
+    """Respuesta del perfil combinado con árboles y obstáculos."""
+
+    puntos: List[ProfilePoint]
+    total_obstrucciones_los: int
+    total_intrusiones_fresnel: int
+    estado_general: str

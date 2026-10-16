@@ -1,0 +1,116 @@
+"""Pruebas de integración para los endpoints de elevación, dosel y presupuesto RF."""
+
+import sys
+from pathlib import Path
+
+backend_dir = Path(__file__).resolve().parent.parent
+if str(backend_dir) not in sys.path:
+    sys.path.insert(0, str(backend_dir))
+
+import pytest
+from fastapi.testclient import TestClient
+from app.main import app
+
+client = TestClient(app)
+
+
+def test_rf_budget_endpoint():
+    """Prueba el cálculo de presupuesto RF y evaluación de viabilidad al 99.99%."""
+    payload = {
+        "distancia_km": 14.2,
+        "frecuencia_ghz": 5.80,
+        "potencia_tx_dbm": 24.0,
+        "ganancia_antena_a_dbi": 30.5,
+        "ganancia_antena_b_dbi": 30.5,
+        "perdidas_adicionales_db": 2.0,
+        "sensibilidad_rx_dbm": -85.0,
+        "margen_disponibilidad_min_db": 15.0,
+    }
+    response = client.post("/api/v1/rf/budget", json=payload)
+    assert response.status_code == 200
+    data = response.json()
+
+    assert "fspl_db" in data
+    assert "nivel_rx_dbm" in data
+    assert "fade_margin_db" in data
+    assert data["fade_margin_db"] > 0
+    assert data["cumple_99_99"] is True
+    assert "VIABLE Y CONFIABLE" in data["evaluacion_viabilidad"]
+
+
+def test_elevation_profile_endpoint():
+    """Prueba la generación de perfil de elevación y cálculo de Fresnel."""
+    payload = {
+        "lat_a": 4.917140,
+        "lon_a": -73.942130,
+        "altura_a_m": 24.0,
+        "lat_b": 5.036680,
+        "lon_b": -73.988580,
+        "altura_b_m": 30.0,
+        "frecuencia_ghz": 5.80,
+        "factor_k": 1.333,
+        "samples": 20,
+        "provider": "Open-Meteo",
+        "suavizado": True,
+    }
+    response = client.post("/api/v1/elevation/profile", json=payload)
+    assert response.status_code == 200
+    data = response.json()
+
+    assert data["distancia_total_km"] > 0
+    assert len(data["puntos"]) == 20
+    first_pt = data["puntos"][0]
+    assert "elevacion_terreno_m" in first_pt
+    assert "cota_los_m" in first_pt
+    assert "cota_los_worst_m" in first_pt
+    assert "fresnel_superior_m" in first_pt
+    assert "fresnel_inferior_m" in first_pt
+
+
+def test_canopy_profile_endpoint():
+    """Prueba la superposición de dosel arbóreo y obstáculos sobre puntos existentes."""
+    # Simular puntos de perfil
+    puntos = [
+        {
+            "sample_index": 0,
+            "distancia_km": 0.0,
+            "lat": 4.917140,
+            "lon": -73.942130,
+            "elevacion_terreno_m": 2550.0,
+            "cota_los_m": 2574.0,
+            "fresnel_superior_m": 2574.0,
+            "fresnel_inferior_m": 2574.0,
+            "altura_arbol_m": 5.0,
+            "status": "🟢 Despejado",
+        },
+        {
+            "sample_index": 1,
+            "distancia_km": 5.0,
+            "lat": 4.95,
+            "lon": -73.96,
+            "elevacion_terreno_m": 2560.0,
+            "cota_los_m": 2576.0,
+            "fresnel_superior_m": 2586.0,
+            "fresnel_inferior_m": 2566.0,
+            "altura_arbol_m": 20.0,
+            "status": "🟢 Despejado",
+        },
+    ]
+
+    payload = {
+        "puntos": puntos,
+        "exclusiones": [{"inicio_km": 4.5, "fin_km": 5.5}],
+        "obstaculos_manuales": [
+            {"distancia_km": 2.0, "altura_m": 30.0, "ancho_m": 15.0, "nombre": "Torre Alta"}
+        ],
+    }
+
+    response = client.post("/api/v1/canopy/profile", json=payload)
+    assert response.status_code == 200
+    data = response.json()
+
+    assert "puntos" in data
+    assert "estado_general" in data
+    # El punto en 5.0 km fue excluido, por lo que su altura de árbol debe ser 0.0
+    pt_excluded = data["puntos"][1]
+    assert pt_excluded["altura_arbol_m"] == 0.0
