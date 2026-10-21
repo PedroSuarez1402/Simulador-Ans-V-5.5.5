@@ -24,6 +24,8 @@ export const ProfileChart: React.FC<ProfileChartProps> = ({ onPointClick }) => {
     let criticalKm = 0;
     let obstructedCount = 0;
     let warningCount = 0;
+    let buildingCount = 0;
+    let treeCount = 0;
 
     points.forEach((p) => {
       const clearance = p.margen_despeje_m ?? 0;
@@ -31,6 +33,8 @@ export const ProfileChart: React.FC<ProfileChartProps> = ({ onPointClick }) => {
         minClearance = clearance;
         criticalKm = p.distancia_km;
       }
+      if ((p.altura_edificio_m || 0) > 0.5) buildingCount++;
+      if ((p.altura_arbol_m || 0) > 0.5) treeCount++;
       if (typeof p.status === 'string') {
         if (p.status.includes('Obstru') || p.status === 'OBSTRUCTED') obstructedCount++;
         else if (p.status.includes('Fresnel') || p.status === 'FRESNEL_WARNING') warningCount++;
@@ -44,6 +48,8 @@ export const ProfileChart: React.FC<ProfileChartProps> = ({ onPointClick }) => {
       criticalKm,
       obstructedCount,
       warningCount,
+      buildingCount,
+      treeCount,
       isClear,
     };
   }, [points]);
@@ -78,16 +84,24 @@ export const ProfileChart: React.FC<ProfileChartProps> = ({ onPointClick }) => {
     const yLos = points.map((p) => p.cota_los_m);
     const yLosWorst = points.map((p) => p.cota_los_worst_m ?? p.cota_los_m);
 
-    // Cota de copa de árboles / vegetación
+    // Cota de copa de árboles / vegetación (VERDE)
     const yCanopy = points.map((p) => p.elevacion_terreno_m + (p.altura_arbol_m || 0));
 
+    // Paso medio entre muestras para dar espesor visual realista a edificaciones o árboles aislados
+    const avgStepKm =
+      points.length > 1
+        ? (points[points.length - 1].distancia_km - points[0].distancia_km) / (points.length - 1)
+        : 0.05;
+    const halfStepKm = Math.max(0.008, avgStepKm * 0.45);
+
     // Cálculo dinámico de escala Y (idéntico al legacy Streamlit y LinkPlanner)
-    // Permite que las variaciones de relieve ocupen el gráfico en vez de verse aplanadas
     const minElev = Math.min(...yTerrain);
     const maxFresnel = Math.max(...points.map((p) => p.fresnel_superior_m || p.cota_los_m));
     const maxObstruction = Math.max(
       ...points.map(
-        (p) => p.cota_obstruccion_m ?? (p.elevacion_terreno_m + (p.altura_arbol_m || 0))
+        (p) =>
+          p.cota_obstruccion_m ??
+          p.elevacion_terreno_m + Math.max(p.altura_arbol_m || 0, p.altura_edificio_m || 0)
       )
     );
     const computedYmin = Math.floor(minElev - 10);
@@ -108,8 +122,7 @@ export const ProfileChart: React.FC<ProfileChartProps> = ({ onPointClick }) => {
       hovertemplate: 'Distancia: %{x:.3f} km<br>Terreno: %{y:.1f} m<extra></extra>',
     });
 
-    // 2. ARBORIZACIÓN EN PARCHES CONTIGUOS (POLÍGONOS toself)
-    // Evita el artefacto triangular dibujando cada bloque de vegetación por separado
+    // 2. ARBORIZACIÓN EN PARCHES CONTIGUOS (VERDE - POLÍGONOS toself)
     const segments: Array<{ start: number; end: number }> = [];
     let inSeg = false;
     let segStart = 0;
@@ -129,9 +142,18 @@ export const ProfileChart: React.FC<ProfileChartProps> = ({ onPointClick }) => {
     }
 
     segments.forEach((seg, sIdx) => {
-      const xs = xDist.slice(seg.start, seg.end);
-      const ysTop = yCanopy.slice(seg.start, seg.end);
-      const ysGround = yTerrain.slice(seg.start, seg.end);
+      let xs = xDist.slice(seg.start, seg.end);
+      let ysTop = yCanopy.slice(seg.start, seg.end);
+      let ysGround = yTerrain.slice(seg.start, seg.end);
+
+      // Si es un único punto aislado, expandir medio paso para que sea visible el polígono
+      if (xs.length === 1) {
+        const x0 = xs[0];
+        xs = [Math.max(0, x0 - halfStepKm), x0 + halfStepKm];
+        ysTop = [ysTop[0], ysTop[0]];
+        ysGround = [ysGround[0], ysGround[0]];
+      }
+
       const polyX = [...xs, ...xs.slice().reverse()];
       const polyY = [...ysTop, ...ysGround.slice().reverse()];
 
@@ -141,7 +163,7 @@ export const ProfileChart: React.FC<ProfileChartProps> = ({ onPointClick }) => {
         y: polyY,
         type: 'scatter',
         mode: 'lines',
-        name: 'Arborización',
+        name: 'Arborización (Verde)',
         showlegend: sIdx === 0,
         line: { color: '#38c83a', width: 1 },
         fill: 'toself',
@@ -155,10 +177,92 @@ export const ProfileChart: React.FC<ProfileChartProps> = ({ onPointClick }) => {
         y: ysTop,
         type: 'scatter',
         mode: 'lines',
-        name: 'Copa / obstáculo',
-        showlegend: sIdx === 0,
+        name: 'Copa árbol',
+        showlegend: false,
         line: { color: '#25a62a', width: 1.2 },
-        hovertemplate: 'Distancia: %{x:.3f} km<br>Cota copa: %{y:.1f} m<extra></extra>',
+        hovertemplate: '🌳 Árbol<br>Distancia: %{x:.3f} km<br>Cota copa: %{y:.1f} m<extra></extra>',
+      });
+    });
+
+    // 2B. EDIFICACIONES Y ESTRUCTURAS EN ROJO (Google Open Buildings 2.5D + OSM)
+    const bldgSegments: Array<{ start: number; end: number }> = [];
+    let inBldg = false;
+    let bldgStart = 0;
+
+    points.forEach((p, idx) => {
+      const hasBldg = (p.altura_edificio_m || 0) > 0.5;
+      if (hasBldg && !inBldg) {
+        inBldg = true;
+        bldgStart = idx;
+      } else if (!hasBldg && inBldg) {
+        inBldg = false;
+        bldgSegments.push({ start: bldgStart, end: idx });
+      }
+    });
+    if (inBldg) {
+      bldgSegments.push({ start: bldgStart, end: points.length });
+    }
+
+    bldgSegments.forEach((seg, bIdx) => {
+      // Construir silueta escalonada tipo edificio (bloques rectangulares rojos sobre el terreno)
+      const polyXLeftToRight: number[] = [];
+      const polyYTop: number[] = [];
+      const polyXRightToLeft: number[] = [];
+      const polyYBottom: number[] = [];
+      const hoverTexts: string[] = [];
+
+      for (let i = seg.start; i < seg.end; i++) {
+        const pt = points[i];
+        const xCenter = pt.distancia_km;
+        const xL = i === seg.start ? Math.max(0, xCenter - halfStepKm) : (points[i - 1].distancia_km + xCenter) / 2;
+        const xR =
+          i === seg.end - 1
+            ? xCenter + halfStepKm
+            : (xCenter + points[i + 1].distancia_km) / 2;
+        const ground = pt.elevacion_terreno_m;
+        const roof = ground + (pt.altura_edificio_m || 0);
+        const labelTipo = pt.tipo_estructura
+          ? pt.tipo_estructura.replace(/_/g, ' ').toUpperCase()
+          : 'EDIFICACIÓN 2.5D';
+
+        polyXLeftToRight.push(xL, xR);
+        polyYTop.push(roof, roof);
+
+        polyXRightToLeft.unshift(xL, xR);
+        polyYBottom.unshift(ground, ground);
+
+        const hText = `🏢 ${labelTipo}<br>Distancia: ${xCenter.toFixed(3)} km<br>Altura estructura: ${(pt.altura_edificio_m || 0).toFixed(1)} m<br>Cota techo: ${roof.toFixed(1)} m`;
+        hoverTexts.push(hText, hText);
+      }
+
+      const polyX = [...polyXLeftToRight, ...polyXRightToLeft];
+      const polyY = [...polyYTop, ...polyYBottom];
+
+      // Bloque sólido rojo para edificaciones / estructuras
+      traces.push({
+        x: polyX,
+        y: polyY,
+        type: 'scatter',
+        mode: 'lines',
+        name: 'Edificaciones (Rojo)',
+        showlegend: bIdx === 0,
+        line: { color: '#dc2626', width: 1.5 },
+        fill: 'toself',
+        fillcolor: 'rgba(220, 38, 38, 0.85)',
+        hoverinfo: 'skip',
+      });
+
+      // Línea de techo interactiva con tooltip detallado
+      traces.push({
+        x: polyXLeftToRight,
+        y: polyYTop,
+        type: 'scatter',
+        mode: 'lines',
+        name: 'Techo estructura',
+        showlegend: false,
+        line: { color: '#fca5a5', width: 2 },
+        text: hoverTexts,
+        hovertemplate: '%{text}<extra></extra>',
       });
     });
 
@@ -383,13 +487,24 @@ export const ProfileChart: React.FC<ProfileChartProps> = ({ onPointClick }) => {
               Perfil Topográfico y Despeje de Fresnel
             </h3>
             <span className="text-[10px] text-slate-400 block">
-              Terreno + arborización real/modelada + LOS + Fresnel 60%
+              Terreno + Arborización ETH 10m (Verde) + Edificaciones Google 2.5D / OSM (Rojo) + LOS + Fresnel 60%
             </span>
           </div>
         </div>
 
         {stats && (
           <div className="flex items-center gap-2 text-xs flex-wrap">
+            {stats.buildingCount > 0 && (
+              <span className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-950/80 text-rose-300 border border-rose-700/70 text-[10px] font-semibold">
+                🏢 {stats.buildingCount} pt(s) edificación (Rojo)
+              </span>
+            )}
+            {stats.treeCount > 0 && (
+              <span className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-950/70 text-emerald-300 border border-emerald-800/70 text-[10px] font-medium">
+                🌳 {stats.treeCount} pt(s) árboles (Verde)
+              </span>
+            )}
+
             {stats.isClear ? (
               <span className="flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-950/80 text-emerald-400 border border-emerald-800 text-[11px] font-medium">
                 <CheckCircle className="w-3.5 h-3.5" /> 100% Despejado
@@ -428,7 +543,7 @@ export const ProfileChart: React.FC<ProfileChartProps> = ({ onPointClick }) => {
         {loadingProfile && (
           <div className="absolute inset-0 z-10 bg-slate-950/75 backdrop-blur-sm flex flex-col items-center justify-center gap-2 text-slate-300">
             <div className="w-8 h-8 border-3 border-sky-500 border-t-transparent rounded-full animate-spin" />
-            <span className="text-xs font-medium">Calculando elevación y canopia...</span>
+            <span className="text-xs font-medium">Calculando elevación, canopia ETH 10m y edificaciones Google 2.5D...</span>
           </div>
         )}
 

@@ -6,17 +6,95 @@ import { ProfileChart } from './components/ProfileChart';
 import { EquipmentPanel } from './components/EquipmentPanel';
 import { ObstacleEditor } from './components/ObstacleEditor';
 import { CatalogManager } from './components/CatalogManager';
+import { ReportModal } from './components/ReportModal';
+import { downloadLinkKmz3D } from './services/api';
 import {
   ExternalLink,
   Database,
   Radio,
+  FileText,
+  Globe,
 } from 'lucide-react';
 
 export const App: React.FC = () => {
-  const { initCatalog, recalculateProfile, radios, antennas } = useLinkStore();
+  const {
+    initCatalog,
+    recalculateProfile,
+    radios,
+    antennas,
+    siteA,
+    siteB,
+    profile,
+    selectedRadioAId,
+    selectedRadioBId,
+    selectedAntennaAId,
+    selectedAntennaBId,
+    symmetricEquipment,
+    freqGhz,
+    channelMhz,
+    txPowerDbm,
+    additionalLossesDb,
+    factorK,
+    requiredCapacityMbps,
+    minFadeMarginDb,
+  } = useLinkStore();
 
   // Modo de visualización superior: 'split' | 'profile' | 'map' | 'catalog'
   const [viewMode, setViewMode] = useState<'split' | 'profile' | 'map' | 'catalog'>('split');
+  const [isReportModalOpen, setIsReportModalOpen] = useState(false);
+  const [downloadingKmz, setDownloadingKmz] = useState(false);
+
+  const handleQuickExportKmz = async () => {
+    setDownloadingKmz(true);
+    try {
+      const kmzBlob = await downloadLinkKmz3D({
+        project_name: `TICKET 3755 - Enlace ${siteA.name} a ${siteB.name}`,
+        client_name: 'CIRION / Proyecto Corporativo',
+        engineer_name: 'Ing. José Alejandro Díaz Guevara',
+        organization: 'ANSCOMUNICACIONES S.A.S',
+        phone: '3186687434',
+        email: 'soportediseno2@anscomunicaciones.com.co',
+        site_a_name: siteA.name,
+        lat_a: siteA.lat,
+        lon_a: siteA.lon,
+        height_a_m: siteA.height_m,
+        site_b_name: siteB.name,
+        lat_b: siteB.lat,
+        lon_b: siteB.lon,
+        height_b_m: siteB.height_m,
+        radio_a_id: selectedRadioAId,
+        radio_b_id: selectedRadioBId,
+        antenna_a_id: selectedAntennaAId,
+        antenna_b_id: selectedAntennaBId,
+        symmetric: symmetricEquipment,
+        frecuencia_ghz: freqGhz,
+        ancho_canal_mhz: channelMhz,
+        potencia_tx_dbm: txPowerDbm,
+        perdidas_adicionales_db: additionalLossesDb,
+        factor_k: factorK,
+        capacidad_requerida_mbps: requiredCapacityMbps,
+        margen_disponibilidad_min_db: minFadeMarginDb,
+        puntos: profile?.puntos || [],
+      });
+
+      const url = window.URL.createObjectURL(
+        new Blob([kmzBlob], { type: 'application/vnd.google-earth.kmz' })
+      );
+      const link = document.createElement('a');
+      const safeA = siteA.name.replace(/[^A-Za-z0-9_-]+/g, '_');
+      const safeB = siteB.name.replace(/[^A-Za-z0-9_-]+/g, '_');
+      link.href = url;
+      link.setAttribute('download', `Enlace_3D_${safeA}_a_${safeB}.kmz`);
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(url);
+    } catch (err) {
+      console.error('Error exportando KMZ 3D:', err);
+    } finally {
+      setDownloadingKmz(false);
+    }
+  };
 
   useEffect(() => {
     initCatalog();
@@ -45,7 +123,7 @@ export const App: React.FC = () => {
         </div>
 
         {/* Acciones de Cabecera */}
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
           {/* Selector de modo de vista + Módulo de Biblioteca RF / Datasheets */}
           <div className="flex bg-slate-950 p-0.5 rounded-lg border border-slate-800 text-xs">
             <button
@@ -90,6 +168,27 @@ export const App: React.FC = () => {
               <span>Biblioteca RF ({radios.length + antennas.length})</span>
             </button>
           </div>
+
+          <button
+            type="button"
+            onClick={() => setIsReportModalOpen(true)}
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-amber-600 hover:bg-amber-500 text-white rounded-lg text-xs font-bold shadow-md cursor-pointer transition-colors"
+            title="Generar Reporte Ejecutivo de Instalación en PDF y Lista de Materiales (BOM)"
+          >
+            <FileText className="w-3.5 h-3.5" />
+            <span>📄 Reporte PDF &amp; BOM</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleQuickExportKmz}
+            disabled={downloadingKmz}
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white rounded-lg text-xs font-bold shadow-md cursor-pointer transition-colors"
+            title="Exportar Radioenlace, Torres y Elipsoide de Fresnel a KMZ 3D para Google Earth"
+          >
+            <Globe className={`w-3.5 h-3.5 ${downloadingKmz ? 'animate-spin' : ''}`} />
+            <span>{downloadingKmz ? 'Generando KMZ...' : '🌍 Exportar KMZ 3D'}</span>
+          </button>
 
           <a
             href="http://127.0.0.1:8000/docs"
@@ -155,9 +254,12 @@ export const App: React.FC = () => {
           <span>FastAPI + React 18 + Zustand + Leaflet + Plotly</span>
         </div>
         <div className="text-[11px] text-slate-600">
-          Cálculos de Despeje según ITU-R P.530 &bull; DEM Copernicus 30m &bull; Canopia ETH 10m
+          Cálculos de Despeje según ITU-R P.530 &bull; DEM Copernicus 30m &bull; Canopia ETH 10m &bull; Google 2.5D Buildings
         </div>
       </footer>
+
+      {/* MODAL DE REPORTE EJECUTIVO DE INSTALACIÓN PDF Y BOM */}
+      <ReportModal isOpen={isReportModalOpen} onClose={() => setIsReportModalOpen(false)} />
     </div>
   );
 };

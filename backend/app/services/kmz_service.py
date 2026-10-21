@@ -1,0 +1,620 @@
+"""Servicio de Exportación a KMZ 3D para Google Earth Pro y Google Earth Web.
+
+Construye un archivo comprimido .kmz (ZIP con doc.kml + files/profile_chart.png) que incluye:
+1. Sitios A y B con modelos 3D de Torres extruidas, vistas de cámara 3D (<LookAt>) alineadas
+   al azimut del enlace y globos HTML con coordenadas DMS, Tilt mecánico, Azimut y Presupuesto RF.
+2. Haz de Línea de Vista Directa (LOS) y Cortina de Perfil 3D (estilo LINKPlanner).
+3. Elipsoide Volumétrico 3D de la Primera Zona de Fresnel (60% F1 y 100% F1) generado como
+   malla poligonal tubular 3D (<MultiGeometry> de anillos y caras 3D en modo absolute).
+4. Capa 3D de Arborización ETH 10m (prismas extruidos en color verde) y Edificaciones
+   Google 2.5D / OSM (bloques extruidos en color rojo) sobre el corredor del enlace.
+5. Puntos críticos de obstrucción o intrusión de Fresnel georreferenciados en 3D.
+"""
+
+import html
+import io
+import math
+import zipfile
+from typing import Any, Dict, List, Optional, Tuple
+
+from app.models.antenna import Antenna
+from app.models.radio import Radio
+from app.schemas.profile import ProfilePoint
+from app.schemas.report import InstallationReportRequest
+from app.services.geo_service import (
+    calculate_bearing,
+    free_space_path_loss,
+    fresnel_zone_radius,
+    haversine_distance,
+)
+from app.services.report_service import (
+    calculate_antenna_tilt_deg,
+    estimate_magnetic_declination_west,
+    format_dms,
+    render_profile_chart_png,
+)
+
+
+def _offset_lat_lon(lat: float, lon: float, dn_m: float, de_m: float) -> Tuple[float, float]:
+    """Desplaza una coordenada (lat, lon) por dn_m metros al Norte y de_m metros al Este."""
+    d_lat = dn_m / 111320.0
+    cos_lat = max(0.05, math.cos(math.radians(lat)))
+    d_lon = de_m / (111320.0 * cos_lat)
+    return lat + d_lat, lon + d_lon
+
+
+def _square_footprint_coords(lat: float, lon: float, half_side_m: float, alt_m: float) -> str:
+    """Genera las coordenadas KML cerradas de un cuadrado centrado en (lat, lon) a altitud alt_m."""
+    corners = [
+        _offset_lat_lon(lat, lon, -half_side_m, -half_side_m),
+        _offset_lat_lon(lat, lon, -half_side_m, half_side_m),
+        _offset_lat_lon(lat, lon, half_side_m, half_side_m),
+        _offset_lat_lon(lat, lon, half_side_m, -half_side_m),
+        _offset_lat_lon(lat, lon, -half_side_m, -half_side_m),
+    ]
+    return " ".join(f"{c_lon:.6f},{c_lat:.6f},{alt_m:.2f}" for c_lat, c_lon in corners)
+
+
+def _build_fresnel_3d_tube_polygons(
+    puntos: List[ProfilePoint],
+    azimuth_ab_deg: float,
+    freq_ghz: float,
+    ratio: float = 0.60,
+    num_sides: int = 10,
+) -> str:
+    """Construye la malla tubular 3D (<MultiGeometry>) del elipsoide de Fresnel (60% o 100% F1)."""
+    if not puntos or len(puntos) < 2:
+        return ""
+
+    # Submuestrear hasta ~45 anillos longitudinales para mantener un KMZ fluido en Google Earth
+    total_pts = len(puntos)
+    step = max(1, total_pts // 42)
+    sampled_indices = list(range(0, total_pts, step))
+    if sampled_indices[-1] != total_pts - 1:
+        sampled_indices.append(total_pts - 1)
+
+    sampled = [puntos[i] for i in sampled_indices]
+    total_dist_km = max(0.01, float(sampled[-1].distancia_km))
+
+    # Vector unitario perpendicular horizontal al azimut del enlace (en dirección +90° del azimut)
+    perp_az_rad = math.radians((azimuth_ab_deg + 90.0) % 360.0)
+    perp_n = math.cos(perp_az_rad)
+    perp_e = math.sin(perp_az_rad)
+
+    rings: List[List[Tuple[float, float, float]]] = []
+    for pt in sampled:
+        d1 = float(pt.distancia_km)
+        d2 = max(0.0, total_dist_km - d1)
+        f1_r = fresnel_zone_radius(d1, d2, freq_ghz, n=1) * ratio
+        center_z = float(pt.cota_los_m)
+
+        ring_vertices: List[Tuple[float, float, float]] = []
+        for s in range(num_sides):
+            theta = (2.0 * math.pi * s) / num_sides
+            horiz_offset_m = f1_r * math.cos(theta)
+            vert_offset_m = f1_r * math.sin(theta)
+            v_lat, v_lon = _offset_lat_lon(
+                pt.lat,
+                pt.lon,
+                horiz_offset_m * perp_n,
+                horiz_offset_m * perp_e,
+            )
+            v_alt = center_z + vert_offset_m
+            ring_vertices.append((v_lon, v_lat, v_alt))
+        rings.append(ring_vertices)
+
+    polys_kml: List[str] = ["<MultiGeometry>"]
+    for i in range(len(rings) - 1):
+        r1 = rings[i]
+        r2 = rings[i + 1]
+        for s in range(num_sides):
+            s_next = (s + 1) % num_sides
+            v1 = r1[s]
+            v2 = r1[s_next]
+            v3 = r2[s_next]
+            v4 = r2[s]
+            coords_str = (
+                f"{v1[0]:.6f},{v1[1]:.6f},{v1[2]:.2f} "
+                f"{v2[0]:.6f},{v2[1]:.6f},{v2[2]:.2f} "
+                f"{v3[0]:.6f},{v3[1]:.6f},{v3[2]:.2f} "
+                f"{v4[0]:.6f},{v4[1]:.6f},{v4[2]:.2f} "
+                f"{v1[0]:.6f},{v1[1]:.6f},{v1[2]:.2f}"
+            )
+            polys_kml.append(
+                "<Polygon>"
+                "<altitudeMode>absolute</altitudeMode>"
+                "<outerBoundaryIs><LinearRing>"
+                f"<coordinates>{coords_str}</coordinates>"
+                "</LinearRing></outerBoundaryIs>"
+                "</Polygon>"
+            )
+    polys_kml.append("</MultiGeometry>")
+    return "".join(polys_kml)
+
+
+def generate_link_kmz_bytes(
+    request: InstallationReportRequest,
+    radio_a: Optional[Radio],
+    radio_b: Optional[Radio],
+    antenna_a: Optional[Antenna],
+    antenna_b: Optional[Antenna],
+    budget_data: Dict[str, Any],
+) -> bytes:
+    """Genera el archivo binario .kmz (KML 3D comprimido + imagen de perfil embebida) para Google Earth."""
+    puntos = request.puntos or []
+    dist_km = haversine_distance(request.lat_a, request.lon_a, request.lat_b, request.lon_b)
+    if len(puntos) > 1:
+        dist_km = max(dist_km, float(puntos[-1].distancia_km))
+
+    az_ab, az_ba = calculate_bearing(request.lat_a, request.lon_a, request.lat_b, request.lon_b)
+    decl_a = estimate_magnetic_declination_west(request.lat_a, request.lon_a)
+    decl_b = estimate_magnetic_declination_west(request.lat_b, request.lon_b)
+    mag_ab = round((az_ab + decl_a) % 360.0, 2)
+    mag_ba = round((az_ba + decl_b) % 360.0, 2)
+
+    elev_a_m = float(puntos[0].elevacion_terreno_m) if puntos else 0.0
+    elev_b_m = float(puntos[-1].elevacion_terreno_m) if puntos else 0.0
+    ant_alt_a_m = elev_a_m + float(request.height_a_m)
+    ant_alt_b_m = elev_b_m + float(request.height_b_m)
+
+    _, tilt_ab_str = calculate_antenna_tilt_deg(
+        elev_a_m, request.height_a_m, elev_b_m, request.height_b_m, dist_km, request.factor_k
+    )
+    _, tilt_ba_str = calculate_antenna_tilt_deg(
+        elev_b_m, request.height_b_m, elev_a_m, request.height_a_m, dist_km, request.factor_k
+    )
+
+    radio_a_str = f"{radio_a.fabricante} {radio_a.modelo}" if radio_a else "Radio PTP 5 GHz"
+    radio_b_str = (
+        radio_a_str
+        if (request.symmetric or not radio_b)
+        else f"{radio_b.fabricante} {radio_b.modelo}"
+    )
+    gain_a = float(antenna_a.ganancia_dbi) if antenna_a else 28.0
+    gain_b = float(antenna_b.ganancia_dbi) if (not request.symmetric and antenna_b) else gain_a
+    ant_a_str = f"{antenna_a.fabricante} {antenna_a.modelo} ({gain_a:.1f} dBi)" if antenna_a else f"Antena Directiva ({gain_a:.1f} dBi)"
+    ant_b_str = ant_a_str if (request.symmetric or not antenna_b) else f"{antenna_b.fabricante} {antenna_b.modelo} ({gain_b:.1f} dBi)"
+
+    fspl_db = float(budget_data.get("fspl_db", free_space_path_loss(dist_km, request.frecuencia_ghz)))
+    rx_dbm = float(budget_data.get("nivel_rx_dbm", -52.0))
+    fade_margin_db = float(budget_data.get("fade_margin_db", 30.0))
+    req_margin_db = float(budget_data.get("margen_requerido_99_99_db", 28.0))
+    avail_pct = float(budget_data.get("disponibilidad_estimada_pct", 99.9950))
+    mcs_mode = str(budget_data.get("modo_mcs_alcanzable", "1024-QAM 5/6"))
+    cap_mbps = float(budget_data.get("capacidad_util_mbps", 238.0))
+
+    # Estado del despeje para colorear el haz LOS en Google Earth (formato KML aabbggrr)
+    obstructed_count = sum(
+        1 for p in puntos if isinstance(p.status, str) and ("Obstru" in p.status or p.status == "OBSTRUCTED")
+    )
+    warning_count = sum(
+        1 for p in puntos if isinstance(p.status, str) and ("Fresnel" in p.status or p.status == "FRESNEL_WARNING")
+    )
+    if obstructed_count > 0:
+        los_kml_color = "ff2626dc"  # Rojo intenso
+        status_badge = f"OBSTRUIDO ({obstructed_count} pts)"
+    elif warning_count > 0:
+        los_kml_color = "ff08b3ea"  # Ámbar
+        status_badge = f"ADVERTENCIA FRESNEL ({warning_count} pts)"
+    else:
+        los_kml_color = "ff3ac838"  # Verde esmeralda
+        status_badge = "100% DESPEJADO (LINE-OF-SIGHT)"
+
+    link_title = f"{request.site_a_name} ➔ {request.site_b_name}"
+    safe_proj = html.escape(request.project_name)
+    safe_org = html.escape(request.organization)
+    safe_eng = html.escape(request.engineer_name)
+    safe_a = html.escape(request.site_a_name)
+    safe_b = html.escape(request.site_b_name)
+
+    # Coordenadas del haz LOS y cortina de perfil
+    if puntos:
+        los_coords_str = " ".join(
+            f"{p.lon:.6f},{p.lat:.6f},{p.cota_los_m:.2f}" for p in puntos
+        )
+        worst_coords_str = " ".join(
+            f"{p.lon:.6f},{p.lat:.6f},{(p.cota_los_worst_m if p.cota_los_worst_m is not None else p.cota_los_m):.2f}"
+            for p in puntos
+        )
+        terrain_coords_str = " ".join(
+            f"{p.lon:.6f},{p.lat:.6f},{(p.elevacion_terreno_m + 0.5):.2f}" for p in puntos
+        )
+    else:
+        los_coords_str = (
+            f"{request.lon_a:.6f},{request.lat_a:.6f},{ant_alt_a_m:.2f} "
+            f"{request.lon_b:.6f},{request.lat_b:.6f},{ant_alt_b_m:.2f}"
+        )
+        worst_coords_str = los_coords_str
+        terrain_coords_str = (
+            f"{request.lon_a:.6f},{request.lat_a:.6f},{elev_a_m:.2f} "
+            f"{request.lon_b:.6f},{request.lat_b:.6f},{elev_b_m:.2f}"
+        )
+
+    # Mallas 3D de Fresnel (60% F1 y 100% F1)
+    fresnel_60_mesh = _build_fresnel_3d_tube_polygons(
+        puntos=puntos,
+        azimuth_ab_deg=az_ab,
+        freq_ghz=request.frecuencia_ghz,
+        ratio=0.60,
+        num_sides=10,
+    )
+    fresnel_100_mesh = _build_fresnel_3d_tube_polygons(
+        puntos=puntos,
+        azimuth_ab_deg=az_ab,
+        freq_ghz=request.frecuencia_ghz,
+        ratio=1.00,
+        num_sides=10,
+    )
+
+    # Construcción de prismas 3D para Árboles (Verde) y Edificaciones 2.5D/OSM (Rojo)
+    trees_placemarks: List[str] = []
+    buildings_placemarks: List[str] = []
+    critical_placemarks: List[str] = []
+
+    for p in puntos:
+        tree_h = float(p.altura_arbol_m or 0.0)
+        bldg_h = float(getattr(p, "altura_edificio_m", 0.0) or 0.0)
+        terr_h = float(p.elevacion_terreno_m)
+
+        if tree_h > 0.5:
+            top_tree = terr_h + tree_h
+            poly_coords = _square_footprint_coords(p.lat, p.lon, half_side_m=6.0, alt_m=top_tree)
+            trees_placemarks.append(
+                f"""
+                <Placemark>
+                  <name>🌳 Árbol ({tree_h:.1f} m) @ {p.distancia_km:.2f} km</name>
+                  <description><![CDATA[
+                    <b>Vegetación ETH Zurich 10m</b><br/>
+                    Distancia desde A: {p.distancia_km:.3f} km<br/>
+                    Elevación terreno: {terr_h:.1f} msnm<br/>
+                    Altura árbol: <b>{tree_h:.1f} m</b><br/>
+                    Cota copa: {top_tree:.1f} msnm
+                  ]]></description>
+                  <Style>
+                    <LineStyle><color>ff1b8a1b</color><width>1</width></LineStyle>
+                    <PolyStyle><color>b83ac838</color><fill>1</fill><outline>1</outline></PolyStyle>
+                  </Style>
+                  <Polygon>
+                    <extrude>1</extrude>
+                    <altitudeMode>absolute</altitudeMode>
+                    <outerBoundaryIs><LinearRing><coordinates>{poly_coords}</coordinates></LinearRing></outerBoundaryIs>
+                  </Polygon>
+                </Placemark>
+                """
+            )
+
+        if bldg_h > 0.5:
+            top_bldg = terr_h + bldg_h
+            tipo_lbl = html.escape((getattr(p, "tipo_estructura", None) or "Edificación 2.5D").replace("_", " ").upper())
+            poly_coords = _square_footprint_coords(p.lat, p.lon, half_side_m=7.5, alt_m=top_bldg)
+            buildings_placemarks.append(
+                f"""
+                <Placemark>
+                  <name>🏢 {tipo_lbl} ({bldg_h:.1f} m) @ {p.distancia_km:.2f} km</name>
+                  <description><![CDATA[
+                    <b>Estructura / Edificación (Google 2.5D / OSM)</b><br/>
+                    Tipo: <b>{tipo_lbl}</b><br/>
+                    Distancia desde A: {p.distancia_km:.3f} km<br/>
+                    Elevación terreno: {terr_h:.1f} msnm<br/>
+                    Altura estructura: <b style="color:#dc2626;">{bldg_h:.1f} m</b><br/>
+                    Cota techo: {top_bldg:.1f} msnm
+                  ]]></description>
+                  <Style>
+                    <LineStyle><color>ff1b1b99</color><width>1.5</width></LineStyle>
+                    <PolyStyle><color>d82626dc</color><fill>1</fill><outline>1</outline></PolyStyle>
+                  </Style>
+                  <Polygon>
+                    <extrude>1</extrude>
+                    <altitudeMode>absolute</altitudeMode>
+                    <outerBoundaryIs><LinearRing><coordinates>{poly_coords}</coordinates></LinearRing></outerBoundaryIs>
+                  </Polygon>
+                </Placemark>
+                """
+            )
+
+        if isinstance(p.status, str) and ("Obstru" in p.status or "Fresnel" in p.status or p.status in ("OBSTRUCTED", "FRESNEL_WARNING")):
+            obs_top = float(p.cota_obstruccion_m or (terr_h + max(tree_h, bldg_h)))
+            clr = float(p.margen_despeje_m or 0.0)
+            critical_placemarks.append(
+                f"""
+                <Placemark>
+                  <name>⚠️ {html.escape(str(p.status))} @ {p.distancia_km:.2f} km ({clr:.1f} m)</name>
+                  <description><![CDATA[
+                    <b>Punto Crítico en Ruta</b><br/>
+                    Distancia: {p.distancia_km:.3f} km ({int(round(p.distancia_km * 1000))} m)<br/>
+                    Coordenadas: {p.lat:.5f}, {p.lon:.5f}<br/>
+                    Cota obstáculo: {obs_top:.1f} msnm<br/>
+                    Cota LOS: {p.cota_los_m:.1f} msnm<br/>
+                    Margen despeje: <b>{clr:.2f} m</b>
+                  ]]></description>
+                  <Style>
+                    <IconStyle>
+                      <color>ff00aaff</color>
+                      <scale>1.1</scale>
+                      <Icon><href>http://maps.google.com/mapfiles/kml/shapes/caution.png</href></Icon>
+                    </IconStyle>
+                  </Style>
+                  <Point>
+                    <extrude>1</extrude>
+                    <altitudeMode>absolute</altitudeMode>
+                    <coordinates>{p.lon:.6f},{p.lat:.6f},{obs_top:.2f}</coordinates>
+                  </Point>
+                </Placemark>
+                """
+            )
+
+    # Prismas 3D de las Torres A y B
+    tower_a_coords = _square_footprint_coords(request.lat_a, request.lon_a, half_side_m=2.5, alt_m=ant_alt_a_m)
+    tower_b_coords = _square_footprint_coords(request.lat_b, request.lon_b, half_side_m=2.5, alt_m=ant_alt_b_m)
+
+    # Punto medio para vista general del enlace
+    mid_lat = (request.lat_a + request.lat_b) / 2.0
+    mid_lon = (request.lon_a + request.lon_b) / 2.0
+    mid_range_m = max(2500.0, dist_km * 1350.0)
+
+    kml_content = f"""<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2">
+  <Document>
+    <name>{safe_proj} — {safe_a} a {safe_b}</name>
+    <open>1</open>
+    <description><![CDATA[
+      <div style="font-family:Arial,sans-serif;max-width:680px;">
+        <div style="background:#163a70;color:#ffffff;padding:10px 14px;border-radius:6px;">
+          <h3 style="margin:0;font-size:15px;">{safe_org} — ANSLINKS 3D KMZ</h3>
+          <div style="font-size:12px;color:#93c5fd;">Proyecto: {safe_proj} | Ingeniero: {safe_eng}</div>
+        </div>
+        <table style="width:100%;border-collapse:collapse;margin-top:8px;font-size:12px;" border="1" cellpadding="5">
+          <tr style="background:#e5e7eb;"><th colspan="2">Resumen Ejecutivo del Radioenlace PTP</th></tr>
+          <tr><td><b>Enlace</b></td><td>{safe_a} ➔ {safe_b} ({dist_km:.3f} km)</td></tr>
+          <tr><td><b>Estado Línea de Vista</b></td><td><b>{status_badge}</b></td></tr>
+          <tr><td><b>Frecuencia / Canal</b></td><td>{request.frecuencia_ghz:.2f} GHz / {request.ancho_canal_mhz} MHz</td></tr>
+          <tr><td><b>Azimut Verdadero / Magnético</b></td><td>A➔B: {az_ab:.2f}° ({mag_ab:.2f}° Mag) | B➔A: {az_ba:.2f}° ({mag_ba:.2f}° Mag)</td></tr>
+          <tr><td><b>Ángulo Tilt Antenas</b></td><td>Sitio A: <b>{tilt_ab_str}</b> | Sitio B: <b>{tilt_ba_str}</b></td></tr>
+          <tr><td><b>Nivel RX / Fade Margin</b></td><td>{rx_dbm:.1f} dBm / <b>{fade_margin_db:.2f} dB</b> (Req 99.99%: {req_margin_db:.1f} dB)</td></tr>
+          <tr><td><b>Disponibilidad ITU-R P.530-17</b></td><td><b>{avail_pct:.4f}%</b></td></tr>
+          <tr><td><b>Modulación / Capacidad IP</b></td><td><b>{mcs_mode}</b> ({cap_mbps:.1f} Mbps agregados)</td></tr>
+        </table>
+        <div style="margin-top:10px;text-align:center;">
+          <img src="files/profile_chart.png" width="650" style="border:1px solid #cbd5e1;border-radius:4px;" />
+        </div>
+      </div>
+    ]]></description>
+
+    <LookAt>
+      <longitude>{mid_lon:.6f}</longitude>
+      <latitude>{mid_lat:.6f}</latitude>
+      <altitude>{(ant_alt_a_m + ant_alt_b_m) / 2.0:.1f}</altitude>
+      <heading>{(az_ab - 65.0) % 360.0:.2f}</heading>
+      <tilt>62</tilt>
+      <range>{mid_range_m:.0f}</range>
+      <altitudeMode>absolute</altitudeMode>
+    </LookAt>
+
+    <!-- ==================================================================
+         CARPETA 1: SITIOS Y TORRES 3D (MASTER & SLAVE)
+         ================================================================== -->
+    <Folder>
+      <name>🗼 Sitios y Torres 3D ({safe_a} / {safe_b})</name>
+      <open>1</open>
+
+      <Placemark>
+        <name>🗼 Master: {safe_a} ({request.height_a_m:.1f}m AGL)</name>
+        <description><![CDATA[
+          <div style="font-family:Arial,sans-serif;font-size:12px;width:360px;">
+            <h4 style="margin:0 0 6px 0;color:#163a70;">Sitio A (Master): {safe_a}</h4>
+            <table style="width:100%;border-collapse:collapse;" border="1" cellpadding="4">
+              <tr><td><b>Latitud DMS</b></td><td>{format_dms(request.lat_a, True)} ({request.lat_a:.6f}°)</td></tr>
+              <tr><td><b>Longitud DMS</b></td><td>{format_dms(request.lon_a, False)} ({request.lon_a:.6f}°)</td></tr>
+              <tr><td><b>Elevación Terreno</b></td><td>{elev_a_m:.1f} m AMSL</td></tr>
+              <tr><td><b>Altura Antena (Torre)</b></td><td><b>{request.height_a_m:.1f} m AGL</b> (Cota: {ant_alt_a_m:.1f} msnm)</td></tr>
+              <tr><td><b>Azimut hacia {safe_b}</b></td><td><b>{az_ab:.2f}° Norte Verdadero</b> ({mag_ab:.2f}° Magnético)</td></tr>
+              <tr><td><b>Ángulo de Elevación (Tilt)</b></td><td><b>{tilt_ab_str}</b></td></tr>
+              <tr><td><b>Radio / Antena</b></td><td>{html.escape(radio_a_str)} / {html.escape(ant_a_str)}</td></tr>
+              <tr><td><b>Potencia TX / Nivel RX</b></td><td>{request.potencia_tx_dbm:.1f} dBm / {rx_dbm:.1f} dBm</td></tr>
+            </table>
+          </div>
+        ]]></description>
+        <LookAt>
+          <longitude>{request.lon_a:.6f}</longitude>
+          <latitude>{request.lat_a:.6f}</latitude>
+          <altitude>{ant_alt_a_m + 5.0:.1f}</altitude>
+          <heading>{az_ab:.2f}</heading>
+          <tilt>78</tilt>
+          <range>220</range>
+          <altitudeMode>absolute</altitudeMode>
+        </LookAt>
+        <Style>
+          <IconStyle>
+            <color>ffffaa00</color>
+            <scale>1.3</scale>
+            <Icon><href>http://maps.google.com/mapfiles/kml/shapes/target.png</href></Icon>
+          </IconStyle>
+          <LineStyle><color>ffffaa00</color><width>3</width></LineStyle>
+          <PolyStyle><color>ccff8800</color><fill>1</fill><outline>1</outline></PolyStyle>
+        </Style>
+        <MultiGeometry>
+          <Point>
+            <extrude>1</extrude>
+            <altitudeMode>absolute</altitudeMode>
+            <coordinates>{request.lon_a:.6f},{request.lat_a:.6f},{ant_alt_a_m:.2f}</coordinates>
+          </Point>
+          <Polygon>
+            <extrude>1</extrude>
+            <altitudeMode>absolute</altitudeMode>
+            <outerBoundaryIs><LinearRing><coordinates>{tower_a_coords}</coordinates></LinearRing></outerBoundaryIs>
+          </Polygon>
+        </MultiGeometry>
+      </Placemark>
+
+      <Placemark>
+        <name>🗼 Slave: {safe_b} ({request.height_b_m:.1f}m AGL)</name>
+        <description><![CDATA[
+          <div style="font-family:Arial,sans-serif;font-size:12px;width:360px;">
+            <h4 style="margin:0 0 6px 0;color:#991b1b;">Sitio B (Slave): {safe_b}</h4>
+            <table style="width:100%;border-collapse:collapse;" border="1" cellpadding="4">
+              <tr><td><b>Latitud DMS</b></td><td>{format_dms(request.lat_b, True)} ({request.lat_b:.6f}°)</td></tr>
+              <tr><td><b>Longitud DMS</b></td><td>{format_dms(request.lon_b, False)} ({request.lon_b:.6f}°)</td></tr>
+              <tr><td><b>Elevación Terreno</b></td><td>{elev_b_m:.1f} m AMSL</td></tr>
+              <tr><td><b>Altura Antena (Torre)</b></td><td><b>{request.height_b_m:.1f} m AGL</b> (Cota: {ant_alt_b_m:.1f} msnm)</td></tr>
+              <tr><td><b>Azimut hacia {safe_a}</b></td><td><b>{az_ba:.2f}° Norte Verdadero</b> ({mag_ba:.2f}° Magnético)</td></tr>
+              <tr><td><b>Ángulo de Elevación (Tilt)</b></td><td><b>{tilt_ba_str}</b></td></tr>
+              <tr><td><b>Radio / Antena</b></td><td>{html.escape(radio_b_str)} / {html.escape(ant_b_str)}</td></tr>
+              <tr><td><b>Potencia TX / Nivel RX</b></td><td>{request.potencia_tx_dbm:.1f} dBm / {rx_dbm:.1f} dBm</td></tr>
+            </table>
+          </div>
+        ]]></description>
+        <LookAt>
+          <longitude>{request.lon_b:.6f}</longitude>
+          <latitude>{request.lat_b:.6f}</latitude>
+          <altitude>{ant_alt_b_m + 5.0:.1f}</altitude>
+          <heading>{az_ba:.2f}</heading>
+          <tilt>78</tilt>
+          <range>220</range>
+          <altitudeMode>absolute</altitudeMode>
+        </LookAt>
+        <Style>
+          <IconStyle>
+            <color>ff4444ff</color>
+            <scale>1.3</scale>
+            <Icon><href>http://maps.google.com/mapfiles/kml/shapes/target.png</href></Icon>
+          </IconStyle>
+          <LineStyle><color>ff4444ff</color><width>3</width></LineStyle>
+          <PolyStyle><color>cc2626dc</color><fill>1</fill><outline>1</outline></PolyStyle>
+        </Style>
+        <MultiGeometry>
+          <Point>
+            <extrude>1</extrude>
+            <altitudeMode>absolute</altitudeMode>
+            <coordinates>{request.lon_b:.6f},{request.lat_b:.6f},{ant_alt_b_m:.2f}</coordinates>
+          </Point>
+          <Polygon>
+            <extrude>1</extrude>
+            <altitudeMode>absolute</altitudeMode>
+            <outerBoundaryIs><LinearRing><coordinates>{tower_b_coords}</coordinates></LinearRing></outerBoundaryIs>
+          </Polygon>
+        </MultiGeometry>
+      </Placemark>
+    </Folder>
+
+    <!-- ==================================================================
+         CARPETA 2: HAZ DE LÍNEA DE VISTA (LOS) Y CORTINA DE PERFIL 3D
+         ================================================================== -->
+    <Folder>
+      <name>📡 Línea de Vista Directa (LOS) y Cortina 3D</name>
+      <open>1</open>
+
+      <Placemark>
+        <name>Haz Central LOS ({link_title})</name>
+        <description><![CDATA[
+          <b>Haz de Línea de Vista Directa (LOS)</b><br/>
+          Estado: <b>{status_badge}</b><br/>
+          Distancia: {dist_km:.3f} km | FSPL: {fspl_db:.2f} dB<br/>
+          <img src="files/profile_chart.png" width="600" />
+        ]]></description>
+        <Style>
+          <LineStyle><color>{los_kml_color}</color><width>4</width></LineStyle>
+          <PolyStyle><color>35ffffff</color><fill>1</fill><outline>0</outline></PolyStyle>
+        </Style>
+        <LineString>
+          <extrude>1</extrude>
+          <tessellate>1</tessellate>
+          <altitudeMode>absolute</altitudeMode>
+          <coordinates>{los_coords_str}</coordinates>
+        </LineString>
+      </Placemark>
+
+      <Placemark>
+        <name>Curva Peor Caso / Refracción K={request.factor_k}</name>
+        <Style>
+          <LineStyle><color>ffaaaaaa</color><width>2</width></LineStyle>
+        </Style>
+        <LineString>
+          <altitudeMode>absolute</altitudeMode>
+          <coordinates>{worst_coords_str}</coordinates>
+        </LineString>
+      </Placemark>
+
+      <Placemark>
+        <name>Traza Topográfica del Terreno (SRTM DEM)</name>
+        <Style>
+          <LineStyle><color>ff214b7a</color><width>2.5</width></LineStyle>
+        </Style>
+        <LineString>
+          <altitudeMode>absolute</altitudeMode>
+          <coordinates>{terrain_coords_str}</coordinates>
+        </LineString>
+      </Placemark>
+    </Folder>
+
+    <!-- ==================================================================
+         CARPETA 3: ELIPSOIDE 3D DE LA ZONA DE FRESNEL (60% F1 Y 100% F1)
+         ================================================================== -->
+    <Folder>
+      <name>🔵 Elipsoide Volumétrico 3D Zona de Fresnel</name>
+      <open>1</open>
+
+      <Placemark>
+        <name>Zona de Fresnel 60% F1 (Volumen Crítico 3D)</name>
+        <description><![CDATA[
+          <b>Elipsoide 3D del 60% de la Primera Zona de Fresnel (F1)</b><br/>
+          Frecuencia: {request.frecuencia_ghz:.2f} GHz<br/>
+          El volumen interior azul debe permanecer libre de árboles y edificaciones para garantizar pérdidas por difracción nulas.
+        ]]></description>
+        <Style>
+          <LineStyle><color>99ff7800</color><width>1</width></LineStyle>
+          <PolyStyle><color>4dff901e</color><fill>1</fill><outline>1</outline></PolyStyle>
+        </Style>
+        {fresnel_60_mesh}
+      </Placemark>
+
+      <Placemark>
+        <name>Zona de Fresnel 100% F1 (Envolvente Completa 3D)</name>
+        <visibility>0</visibility>
+        <Style>
+          <LineStyle><color>66ffff00</color><width>1</width></LineStyle>
+          <PolyStyle><color>22ffff00</color><fill>1</fill><outline>1</outline></PolyStyle>
+        </Style>
+        {fresnel_100_mesh}
+      </Placemark>
+    </Folder>
+
+    <!-- ==================================================================
+         CARPETA 4: EDIFICACIONES 3D (ROJO) Y ARBORIZACIÓN 3D (VERDE)
+         ================================================================== -->
+    <Folder>
+      <name>🏢 Edificaciones 2.5D en Rojo ({len(buildings_placemarks)})</name>
+      <open>1</open>
+      {"".join(buildings_placemarks)}
+    </Folder>
+
+    <Folder>
+      <name>🌳 Arborización ETH 10m en Verde ({len(trees_placemarks)})</name>
+      <open>0</open>
+      {"".join(trees_placemarks)}
+    </Folder>
+
+    <Folder>
+      <name>⚠️ Puntos Críticos / Obstrucciones ({len(critical_placemarks)})</name>
+      <open>1</open>
+      {"".join(critical_placemarks)}
+    </Folder>
+
+  </Document>
+</kml>
+"""
+
+    # Renderizar imagen de alta resolución del perfil para empaquetarla dentro del archivo .kmz
+    png_bytes = render_profile_chart_png(
+        puntos=puntos,
+        site_a_name=request.site_a_name,
+        site_b_name=request.site_b_name,
+        height_a_m=request.height_a_m,
+        height_b_m=request.height_b_m,
+    )
+
+    kmz_buffer = io.BytesIO()
+    with zipfile.ZipFile(kmz_buffer, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("doc.kml", kml_content.encode("utf-8"))
+        zf.writestr("files/profile_chart.png", png_bytes)
+
+    return kmz_buffer.getvalue()

@@ -23,7 +23,7 @@ class ProfileRequest(BaseModel):
 
 
 class ProfilePoint(BaseModel):
-    """Información geométrica y topográfica de un punto a lo largo del enlace."""
+    """Información geométrica, topográfica, arbórea y de edificaciones de un punto a lo largo del enlace."""
 
     sample_index: int
     distancia_km: float
@@ -36,6 +36,10 @@ class ProfilePoint(BaseModel):
     fresnel_inferior_m: float
     altura_arbol_auto_m: Optional[float] = 0.0
     altura_arbol_m: float = 0.0
+    altura_edificio_auto_m: Optional[float] = 0.0
+    altura_edificio_m: float = 0.0
+    presencia_edificio: Optional[float] = 0.0
+    tipo_estructura: Optional[str] = None
     cota_obstruccion_m: Optional[float] = None
     margen_los_m: Optional[float] = None
     margen_fresnel_m: Optional[float] = None
@@ -54,7 +58,7 @@ class ProfileResponse(BaseModel):
 
 
 class CanopyProfileRequest(BaseModel):
-    """Solicitud para agregar información de dosel vegetal y obstáculos a un perfil existente."""
+    """Solicitud para agregar información de dosel vegetal, edificaciones 2.5D y obstáculos a un perfil existente."""
 
     puntos: List[ProfilePoint]
     exclusiones: Optional[List[Dict[str, Any]]] = Field(
@@ -67,7 +71,11 @@ class CanopyProfileRequest(BaseModel):
     )
     sobreescrituras_puntuales: Optional[Dict[int, float]] = Field(
         default=None,
-        description="Sobreescritura puntual por sample_index {sample_index: altura_m}",
+        description="Sobreescritura puntual de árboles por sample_index {sample_index: altura_m}",
+    )
+    sobreescrituras_edificios_puntuales: Optional[Dict[int, float]] = Field(
+        default=None,
+        description="Sobreescritura puntual de edificaciones por sample_index {sample_index: altura_m}",
     )
     obstaculos_manuales: Optional[List[Dict[str, Any]]] = Field(
         default=None,
@@ -77,9 +85,10 @@ class CanopyProfileRequest(BaseModel):
 
 
 class CanopyProfileResponse(BaseModel):
-    """Respuesta del perfil combinado con árboles y obstáculos."""
+    """Respuesta del perfil combinado con árboles, edificaciones y obstáculos."""
 
     puntos: List[ProfilePoint]
     total_obstrucciones_los: int
     total_intrusiones_fresnel: int
     estado_general: str
+

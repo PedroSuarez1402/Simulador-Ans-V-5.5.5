@@ -131,3 +131,49 @@ def test_canopy_profile_endpoint():
     # El punto en 5.0 km fue excluido, por lo que su altura de árbol debe ser 0.0
     pt_excluded = data["puntos"][1]
     assert pt_excluded["altura_arbol_m"] == 0.0
+
+
+def test_installation_report_pdf_and_bom_endpoints():
+    """Verifica la autogeneración del BOM y la generación del Reporte Ejecutivo PDF estilo LINKPlanner."""
+    from app.api.v1.endpoints.report import create_installation_report_pdf, get_default_bom
+    from app.schemas.report import DefaultBOMRequest, InstallationReportRequest
+    from app.core.database import get_session
+
+    session = next(get_session())
+    bom_data = get_default_bom(
+        DefaultBOMRequest(symmetric=True, height_a_m=18.0, height_b_m=50.0),
+        session=session,
+    )
+    assert isinstance(bom_data, list)
+    assert len(bom_data) >= 4
+    assert bom_data[0].part_number
+    assert bom_data[0].quantity >= 1
+    assert bom_data[0].description
+
+    req = InstallationReportRequest(
+        project_name="TICKET 3755 CIRION UM- Puerto Gaitan PENDARE (400C)",
+        client_name="CIRION",
+        engineer_name="Ing. Jose Alejandro Diaz Guevara",
+        organization="ANSCOMUNICACIONES S.A.S",
+        phone="3186687434",
+        email="soportediseno2@anscomunicaciones.com.co",
+        site_a_name="CIRION PENDARE",
+        lat_a=3.74769,
+        lon_a=-71.86511,
+        height_a_m=18.0,
+        site_b_name="NODO ANS LA VIRGEN",
+        lat_b=3.76969,
+        lon_b=-71.79461,
+        height_b_m=50.0,
+        frecuencia_ghz=5.8,
+        ancho_canal_mhz=20,
+        potencia_tx_dbm=28.0,
+        perdidas_adicionales_db=1.0,
+        puntos=[],
+    )
+    pdf_res = create_installation_report_pdf(req, session=session)
+    assert pdf_res.status_code == 200
+    assert pdf_res.media_type == "application/pdf"
+    assert pdf_res.body.startswith(b"%PDF-")
+    assert len(pdf_res.body) > 10000
+

@@ -59,6 +59,10 @@ export interface ProfilePoint {
   fresnel_inferior_m: number;
   altura_arbol_auto_m?: number;
   altura_arbol_m: number;
+  altura_edificio_auto_m?: number;
+  altura_edificio_m?: number;
+  presencia_edificio?: number;
+  tipo_estructura?: string | null;
   cota_obstruccion_m?: number | null;
   margen_los_m?: number | null;
   margen_fresnel_m?: number | null;
@@ -128,4 +132,11 @@ export interface ExclusionZone {
   id: string;
   inicio_km: number;
   fin_km: number;
+}
+
+export interface BOMItem {
+  part_number: string;
+  quantity: number;
+  description: string;
+  category?: string | null;
 }

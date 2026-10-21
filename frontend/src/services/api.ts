@@ -1,5 +1,5 @@
 import axios from 'axios';
-import { Antenna, ProfilePoint, ProfileResponse, Radio, RFBudgetResponse } from '../types';
+import { Antenna, BOMItem, ProfilePoint, ProfileResponse, Radio, RFBudgetResponse } from '../types';
 
 const api = axios.create({
   baseURL: '/api/v1',
@@ -115,6 +115,7 @@ export async function computeCanopyProfile(params: {
   exclusiones?: Array<{ inicio_km: number; fin_km: number }>;
   sobreescrituras?: Array<{ inicio_km: number; fin_km: number; altura_m: number; activo: boolean }>;
   sobreescrituras_puntuales?: Record<number, number>;
+  sobreescrituras_edificios_puntuales?: Record<number, number>;
   obstaculos_manuales?: Array<{ distancia_km: number; altura_m: number; ancho_m: number; nombre: string; activo?: boolean }>;
   ee_project?: string;
 }): Promise<{
@@ -151,3 +152,90 @@ export async function seedCatalog(): Promise<any> {
   const res = await api.post('/catalog/seed');
   return res.data;
 }
+
+export async function fetchDefaultBOM(params: {
+  radio_a_id?: number | null;
+  radio_b_id?: number | null;
+  antenna_a_id?: number | null;
+  antenna_b_id?: number | null;
+  symmetric?: boolean;
+  height_a_m?: number;
+  height_b_m?: number;
+}): Promise<BOMItem[]> {
+  const res = await api.post<BOMItem[]>('/report/default-bom', params);
+  return res.data;
+}
+
+export async function downloadInstallationReportPdf(params: {
+  project_name: string;
+  client_name: string;
+  engineer_name: string;
+  organization: string;
+  phone: string;
+  email: string;
+  report_date?: string;
+  site_a_name: string;
+  lat_a: number;
+  lon_a: number;
+  height_a_m: number;
+  site_b_name: string;
+  lat_b: number;
+  lon_b: number;
+  height_b_m: number;
+  radio_a_id?: number | null;
+  radio_b_id?: number | null;
+  antenna_a_id?: number | null;
+  antenna_b_id?: number | null;
+  symmetric: boolean;
+  frecuencia_ghz: number;
+  ancho_canal_mhz: number;
+  potencia_tx_dbm: number;
+  perdidas_adicionales_db: number;
+  factor_k: number;
+  capacidad_requerida_mbps: number;
+  margen_disponibilidad_min_db: number;
+  puntos: ProfilePoint[];
+  bom_items?: BOMItem[];
+}): Promise<Blob> {
+  const res = await api.post('/report/installation-pdf', params, {
+    responseType: 'blob',
+  });
+  return res.data;
+}
+
+export async function downloadLinkKmz3D(params: {
+  project_name: string;
+  client_name: string;
+  engineer_name: string;
+  organization: string;
+  phone: string;
+  email: string;
+  report_date?: string;
+  site_a_name: string;
+  lat_a: number;
+  lon_a: number;
+  height_a_m: number;
+  site_b_name: string;
+  lat_b: number;
+  lon_b: number;
+  height_b_m: number;
+  radio_a_id?: number | null;
+  radio_b_id?: number | null;
+  antenna_a_id?: number | null;
+  antenna_b_id?: number | null;
+  symmetric: boolean;
+  frecuencia_ghz: number;
+  ancho_canal_mhz: number;
+  potencia_tx_dbm: number;
+  perdidas_adicionales_db: number;
+  factor_k: number;
+  capacidad_requerida_mbps: number;
+  margen_disponibilidad_min_db: number;
+  puntos: ProfilePoint[];
+}): Promise<Blob> {
+  const res = await api.post('/report/kmz', params, {
+    responseType: 'blob',
+  });
+  return res.data;
+}
+

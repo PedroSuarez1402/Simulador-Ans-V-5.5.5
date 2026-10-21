@@ -1,0 +1,648 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { useLinkStore } from '../store/useLinkStore';
+import { downloadInstallationReportPdf, downloadLinkKmz3D, fetchDefaultBOM } from '../services/api';
+import { BOMItem } from '../types';
+import {
+  FileText,
+  Download,
+  Globe,
+  X,
+  Plus,
+  Trash2,
+  RotateCcw,
+  Compass,
+  PackageCheck,
+  CheckCircle2,
+  AlertTriangle,
+} from 'lucide-react';
+
+interface ReportModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+}
+
+function toDMS(deg: number, isLat: boolean): string {
+  const hemi = isLat ? (deg >= 0 ? 'N' : 'S') : deg >= 0 ? 'E' : 'W';
+  const abs = Math.abs(deg);
+  const d = Math.floor(abs);
+  const mFull = (abs - d) * 60;
+  const m = Math.floor(mFull);
+  const s = (mFull - m) * 60;
+  const padD = String(d).padStart(isLat ? 2 : 3, '0');
+  const padM = String(m).padStart(2, '0');
+  const padS = s.toFixed(2).padStart(5, '0');
+  return `${padD}:${padM}:${padS}${hemi}`;
+}
+
+function computeTiltDeg(
+  elevFrom: number,
+  hFrom: number,
+  elevTo: number,
+  hTo: number,
+  distKm: number,
+  kFactor: number
+): string {
+  const dM = Math.max(50, distKm * 1000);
+  const deltaH = elevTo + hTo - (elevFrom + hFrom);
+  const rEffM = 6371000 * Math.max(0.5, kFactor);
+  const rad = Math.atan2(deltaH - (dM * dM) / (2 * rEffM), dM);
+  const deg = (rad * 180) / Math.PI;
+  if (Math.abs(deg) < 0.05) return '0.0° (horizontal)';
+  return deg > 0 ? `+${deg.toFixed(1)}° (uptilt)` : `${deg.toFixed(1)}° (downtilt)`;
+}
+
+export const ReportModal: React.FC<ReportModalProps> = ({ isOpen, onClose }) => {
+  const {
+    siteA,
+    siteB,
+    profile,
+    budget,
+    selectedRadioAId,
+    selectedRadioBId,
+    selectedAntennaAId,
+    selectedAntennaBId,
+    symmetricEquipment,
+    freqGhz,
+    channelMhz,
+    txPowerDbm,
+    additionalLossesDb,
+    factorK,
+    requiredCapacityMbps,
+    minFadeMarginDb,
+  } = useLinkStore();
+
+  const [projectName, setProjectName] = useState(
+    `TICKET 3755 CIRION UM - ${siteA.name} a ${siteB.name}`
+  );
+  const [clientName, setClientName] = useState('CIRION / Proyecto Corporativo');
+  const [engineerName, setEngineerName] = useState('Ing. José Alejandro Díaz Guevara');
+  const [organization, setOrganization] = useState('ANSCOMUNICACIONES S.A.S');
+  const [phone, setPhone] = useState('3186687434');
+  const [email, setEmail] = useState('soportediseno2@anscomunicaciones.com.co');
+  const [reportDate, setReportDate] = useState(() =>
+    new Date().toLocaleDateString('en-GB', {
+      day: '2-digit',
+      month: 'long',
+      year: 'numeric',
+    })
+  );
+
+  const [bomItems, setBomItems] = useState<BOMItem[]>([]);
+  const [loadingBom, setLoadingBom] = useState(false);
+  const [generatingPdf, setGeneratingPdf] = useState(false);
+  const [generatingKmz, setGeneratingKmz] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  // Actualizar nombre de proyecto por defecto si cambian los sitios
+  useEffect(() => {
+    setProjectName(`TICKET 3755 - Enlace ${siteA.name} a ${siteB.name}`);
+  }, [siteA.name, siteB.name]);
+
+  const loadDefaultBom = async () => {
+    setLoadingBom(true);
+    try {
+      const items = await fetchDefaultBOM({
+        radio_a_id: selectedRadioAId,
+        radio_b_id: selectedRadioBId,
+        antenna_a_id: selectedAntennaAId,
+        antenna_b_id: selectedAntennaBId,
+        symmetric: symmetricEquipment,
+        height_a_m: siteA.height_m,
+        height_b_m: siteB.height_m,
+      });
+      setBomItems(items);
+    } catch (err) {
+      console.error('Error cargando BOM por defecto:', err);
+    } finally {
+      setLoadingBom(false);
+    }
+  };
+
+  useEffect(() => {
+    if (isOpen) {
+      loadDefaultBom();
+    }
+  }, [isOpen, selectedRadioAId, selectedAntennaAId, symmetricEquipment]);
+
+  const geoPreview = useMemo(() => {
+    const pts = profile?.puntos || [];
+    const elevA = pts.length > 0 ? pts[0].elevacion_terreno_m : 0;
+    const elevB = pts.length > 0 ? pts[pts.length - 1].elevacion_terreno_m : 0;
+    const distKm = profile?.distancia_total_km || budget?.distancia_km || 1;
+    const azAB = profile?.azimut_ab_deg ?? 0;
+    const azBA = profile?.azimut_ba_deg ?? 0;
+
+    const tiltAB = computeTiltDeg(elevA, siteA.height_m, elevB, siteB.height_m, distKm, factorK);
+    const tiltBA = computeTiltDeg(elevB, siteB.height_m, elevA, siteA.height_m, distKm, factorK);
+
+    return {
+      elevA,
+      elevB,
+      distKm,
+      azAB,
+      azBA,
+      tiltAB,
+      tiltBA,
+    };
+  }, [profile, budget, siteA.height_m, siteB.height_m, factorK]);
+
+  const handleUpdateBomItem = (idx: number, field: keyof BOMItem, value: string | number) => {
+    setBomItems((prev) =>
+      prev.map((item, i) => (i === idx ? { ...item, [field]: value } : item))
+    );
+  };
+
+  const handleAddBomItem = () => {
+    setBomItems((prev) => [
+      ...prev,
+      {
+        part_number: 'ACC-TORRE-01',
+        quantity: 2,
+        description: 'Accesorio adicional de instalación / herraje o conector',
+        category: 'Accesorios',
+      },
+    ]);
+  };
+
+  const handleRemoveBomItem = (idx: number) => {
+    setBomItems((prev) => prev.filter((_, i) => i !== idx));
+  };
+
+  const handleDownloadPdf = async () => {
+    setGeneratingPdf(true);
+    setErrorMsg(null);
+    try {
+      const pdfBlob = await downloadInstallationReportPdf({
+        project_name: projectName,
+        client_name: clientName,
+        engineer_name: engineerName,
+        organization,
+        phone,
+        email,
+        report_date: reportDate,
+        site_a_name: siteA.name,
+        lat_a: siteA.lat,
+        lon_a: siteA.lon,
+        height_a_m: siteA.height_m,
+        site_b_name: siteB.name,
+        lat_b: siteB.lat,
+        lon_b: siteB.lon,
+        height_b_m: siteB.height_m,
+        radio_a_id: selectedRadioAId,
+        radio_b_id: selectedRadioBId,
+        antenna_a_id: selectedAntennaAId,
+        antenna_b_id: selectedAntennaBId,
+        symmetric: symmetricEquipment,
+        frecuencia_ghz: freqGhz,
+        ancho_canal_mhz: channelMhz,
+        potencia_tx_dbm: txPowerDbm,
+        perdidas_adicionales_db: additionalLossesDb,
+        factor_k: factorK,
+        capacidad_requerida_mbps: requiredCapacityMbps,
+        margen_disponibilidad_min_db: minFadeMarginDb,
+        puntos: profile?.puntos || [],
+        bom_items: bomItems,
+      });
+
+      const url = window.URL.createObjectURL(new Blob([pdfBlob], { type: 'application/pdf' }));
+      const link = document.createElement('a');
+      const safeA = siteA.name.replace(/[^A-Za-z0-9_-]+/g, '_');
+      const safeB = siteB.name.replace(/[^A-Za-z0-9_-]+/g, '_');
+      link.href = url;
+      link.setAttribute('download', `Reporte_Instalacion_${safeA}_a_${safeB}.pdf`);
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(url);
+    } catch (err: any) {
+      console.error('Error generando PDF:', err);
+      setErrorMsg('No se pudo generar el PDF. Verifica que el backend esté activo.');
+    } finally {
+      setGeneratingPdf(false);
+    }
+  };
+
+  const handleDownloadKmz = async () => {
+    setGeneratingKmz(true);
+    setErrorMsg(null);
+    try {
+      const kmzBlob = await downloadLinkKmz3D({
+        project_name: projectName,
+        client_name: clientName,
+        engineer_name: engineerName,
+        organization,
+        phone,
+        email,
+        report_date: reportDate,
+        site_a_name: siteA.name,
+        lat_a: siteA.lat,
+        lon_a: siteA.lon,
+        height_a_m: siteA.height_m,
+        site_b_name: siteB.name,
+        lat_b: siteB.lat,
+        lon_b: siteB.lon,
+        height_b_m: siteB.height_m,
+        radio_a_id: selectedRadioAId,
+        radio_b_id: selectedRadioBId,
+        antenna_a_id: selectedAntennaAId,
+        antenna_b_id: selectedAntennaBId,
+        symmetric: symmetricEquipment,
+        frecuencia_ghz: freqGhz,
+        ancho_canal_mhz: channelMhz,
+        potencia_tx_dbm: txPowerDbm,
+        perdidas_adicionales_db: additionalLossesDb,
+        factor_k: factorK,
+        capacidad_requerida_mbps: requiredCapacityMbps,
+        margen_disponibilidad_min_db: minFadeMarginDb,
+        puntos: profile?.puntos || [],
+      });
+
+      const url = window.URL.createObjectURL(
+        new Blob([kmzBlob], { type: 'application/vnd.google-earth.kmz' })
+      );
+      const link = document.createElement('a');
+      const safeA = siteA.name.replace(/[^A-Za-z0-9_-]+/g, '_');
+      const safeB = siteB.name.replace(/[^A-Za-z0-9_-]+/g, '_');
+      link.href = url;
+      link.setAttribute('download', `Enlace_3D_${safeA}_a_${safeB}.kmz`);
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(url);
+    } catch (err: any) {
+      console.error('Error generando KMZ 3D:', err);
+      setErrorMsg('No se pudo generar el archivo KMZ 3D. Verifica que el backend esté activo.');
+    } finally {
+      setGeneratingKmz(false);
+    }
+  };
+
+  if (!isOpen) return null;
+
+  return (
+    <div
+      className="fixed inset-0 z-[9999] bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6"
+      onClick={onClose}
+    >
+      <div
+        className="bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl max-w-6xl w-full max-h-[92vh] flex flex-col overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Cabecera del Modal */}
+        <div className="px-6 py-4 bg-slate-950 border-b border-slate-800 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <div className="p-2 rounded-xl bg-sky-500/10 border border-sky-500/30 text-sky-400">
+              <FileText className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="font-bold text-slate-100 text-sm sm:text-base">
+                Reporte Ejecutivo de Instalación en PDF y Lista de Materiales (BOM)
+              </h2>
+              <p className="text-xs text-slate-400">
+                Formato profesional estilo <strong>LINKPlanner</strong> con perfil de alta resolución (300 DPI),
+                azimut/tilt de antenas, disponibilidad 99.99% (ITU-R P.530-17) y BOM para compras.
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Contenido Principal Desplazable */}
+        <div className="flex-1 overflow-y-auto p-5 space-y-5">
+          {/* 1. Datos del Cliente, Proyecto e Ingeniero */}
+          <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-4 space-y-3">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-sky-400 flex items-center gap-2">
+              <FileText className="w-3.5 h-3.5" />
+              1. Datos del Proyecto, Cliente e Ingeniería Responsable (Portada)
+            </h3>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+              <div className="sm:col-span-2">
+                <label className="text-[11px] text-slate-400 block mb-1">
+                  Nombre del Proyecto / Ticket
+                </label>
+                <input
+                  type="text"
+                  value={projectName}
+                  onChange={(e) => setProjectName(e.target.value)}
+                  className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-100 focus:border-sky-500 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="text-[11px] text-slate-400 block mb-1">Cliente</label>
+                <input
+                  type="text"
+                  value={clientName}
+                  onChange={(e) => setClientName(e.target.value)}
+                  className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-100 focus:border-sky-500 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="text-[11px] text-slate-400 block mb-1">
+                  Ingeniero de Diseño
+                </label>
+                <input
+                  type="text"
+                  value={engineerName}
+                  onChange={(e) => setEngineerName(e.target.value)}
+                  className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-100 focus:border-sky-500 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="text-[11px] text-slate-400 block mb-1">Organización</label>
+                <input
+                  type="text"
+                  value={organization}
+                  onChange={(e) => setOrganization(e.target.value)}
+                  className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-100 focus:border-sky-500 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="text-[11px] text-slate-400 block mb-1">Fecha del Reporte</label>
+                <input
+                  type="text"
+                  value={reportDate}
+                  onChange={(e) => setReportDate(e.target.value)}
+                  className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-100 font-mono focus:border-sky-500 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="text-[11px] text-slate-400 block mb-1">Teléfono</label>
+                <input
+                  type="text"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-100 font-mono focus:border-sky-500 focus:outline-none"
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="text-[11px] text-slate-400 block mb-1">Correo Electrónico</label>
+                <input
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-100 font-mono focus:border-sky-500 focus:outline-none"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* 2. Resumen Técnico de Instalación en Campo (Azimut, Tilt, Coordenadas DMS y Disponibilidad 99.99%) */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+            {/* Sitio A */}
+            <div className="bg-slate-950/90 border border-sky-900/50 rounded-xl p-3.5 space-y-1.5">
+              <div className="flex items-center justify-between border-b border-slate-800 pb-1.5">
+                <span className="font-bold text-sky-400 flex items-center gap-1.5">
+                  <Compass className="w-3.5 h-3.5" />
+                  Master: {siteA.name}
+                </span>
+                <span className="text-[10px] font-mono bg-sky-950 text-sky-300 px-2 py-0.5 rounded">
+                  Torre {siteA.height_m}m AGL
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-1 text-[11px] pt-1">
+                <span className="text-slate-400">Coord. DMS:</span>
+                <span className="font-mono text-slate-200 text-right">
+                  {toDMS(siteA.lat, true)}, {toDMS(siteA.lon, false)}
+                </span>
+                <span className="text-slate-400">Elevación Sitio:</span>
+                <span className="font-mono text-slate-200 text-right">
+                  {geoPreview.elevA.toFixed(0)} msnm
+                </span>
+                <span className="text-slate-400">Azimut A → B:</span>
+                <span className="font-mono text-emerald-400 font-bold text-right">
+                  {geoPreview.azAB.toFixed(2)}° N
+                </span>
+                <span className="text-slate-400">Ángulo Tilt Antena:</span>
+                <span className="font-mono text-amber-300 font-bold text-right">
+                  {geoPreview.tiltAB}
+                </span>
+              </div>
+            </div>
+
+            {/* Sitio B */}
+            <div className="bg-slate-950/90 border border-rose-900/50 rounded-xl p-3.5 space-y-1.5">
+              <div className="flex items-center justify-between border-b border-slate-800 pb-1.5">
+                <span className="font-bold text-rose-400 flex items-center gap-1.5">
+                  <Compass className="w-3.5 h-3.5" />
+                  Slave: {siteB.name}
+                </span>
+                <span className="text-[10px] font-mono bg-rose-950 text-rose-300 px-2 py-0.5 rounded">
+                  Torre {siteB.height_m}m AGL
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-1 text-[11px] pt-1">
+                <span className="text-slate-400">Coord. DMS:</span>
+                <span className="font-mono text-slate-200 text-right">
+                  {toDMS(siteB.lat, true)}, {toDMS(siteB.lon, false)}
+                </span>
+                <span className="text-slate-400">Elevación Sitio:</span>
+                <span className="font-mono text-slate-200 text-right">
+                  {geoPreview.elevB.toFixed(0)} msnm
+                </span>
+                <span className="text-slate-400">Azimut B → A:</span>
+                <span className="font-mono text-emerald-400 font-bold text-right">
+                  {geoPreview.azBA.toFixed(2)}° N
+                </span>
+                <span className="text-slate-400">Ángulo Tilt Antena:</span>
+                <span className="font-mono text-amber-300 font-bold text-right">
+                  {geoPreview.tiltBA}
+                </span>
+              </div>
+            </div>
+
+            {/* Certificación 99.99% y MCS */}
+            <div className="bg-slate-950/90 border border-emerald-900/50 rounded-xl p-3.5 space-y-1.5">
+              <div className="flex items-center justify-between border-b border-slate-800 pb-1.5">
+                <span className="font-bold text-emerald-400 flex items-center gap-1.5">
+                  {budget?.cumple_99_99 ? (
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                  ) : (
+                    <AlertTriangle className="w-3.5 h-3.5 text-amber-400" />
+                  )}
+                  Disponibilidad ITU-R
+                </span>
+                <span className="text-[10px] font-mono bg-emerald-950 text-emerald-300 px-2 py-0.5 rounded">
+                  {budget?.disponibilidad_estimada_pct?.toFixed(4) ?? '99.9950'}%
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-1 text-[11px] pt-1">
+                <span className="text-slate-400">Distancia Enlace:</span>
+                <span className="font-mono text-slate-200 text-right">
+                  {geoPreview.distKm.toFixed(3)} km
+                </span>
+                <span className="text-slate-400">Nivel RX / Fade Margin:</span>
+                <span className="font-mono text-slate-200 text-right">
+                  {budget?.nivel_rx_dbm?.toFixed(1) ?? '-50.0'} dBm ({budget?.fade_margin_db?.toFixed(1) ?? '30.0'} dB)
+                </span>
+                <span className="text-slate-400">Modulación Garantizada:</span>
+                <span className="font-mono text-sky-300 font-bold text-right">
+                  {budget?.modo_mcs_alcanzable ?? '1024-QAM 5/6'}
+                </span>
+                <span className="text-slate-400">Throughput Neto:</span>
+                <span className="font-mono text-emerald-400 font-bold text-right">
+                  {budget?.capacidad_util_mbps?.toFixed(1) ?? '238.0'} Mbps
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* 3. Lista de Materiales (Bill of Materials - BOM) editable */}
+          <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-xs font-bold uppercase tracking-wider text-emerald-400 flex items-center gap-2">
+                  <PackageCheck className="w-4 h-4" />
+                  2. Bill of Materials (BOM) — Lista de Equipos para Logística y Compras
+                </h3>
+                <p className="text-[11px] text-slate-400">
+                  Generada automáticamente según los radios, antenas y alturas de torre del enlace. Puedes editar códigos de parte, cantidades o agregar herrajes/conectores.
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={loadDefaultBom}
+                  disabled={loadingBom}
+                  className="flex items-center gap-1 px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-xs font-medium cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Autogenerar según equipos</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleAddBomItem}
+                  className="flex items-center gap-1 px-2.5 py-1.5 bg-emerald-700 hover:bg-emerald-600 text-white rounded-lg text-xs font-semibold cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Añadir Ítem BOM</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="overflow-x-auto border border-slate-800 rounded-lg">
+              <table className="w-full text-left text-xs text-slate-200">
+                <thead className="bg-slate-900 text-[11px] text-slate-400 uppercase border-b border-slate-800">
+                  <tr>
+                    <th className="py-2 px-3 w-44">Part Number (Código)</th>
+                    <th className="py-2 px-2 w-20 text-center">Cant.</th>
+                    <th className="py-2 px-3">Descripción Técnica (Radio, Antena, Montaje, Conectores)</th>
+                    <th className="py-2 px-2 w-12 text-right"></th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800/70">
+                  {bomItems.map((item, idx) => (
+                    <tr key={idx} className="hover:bg-slate-900/50">
+                      <td className="p-2">
+                        <input
+                          type="text"
+                          value={item.part_number}
+                          onChange={(e) => handleUpdateBomItem(idx, 'part_number', e.target.value)}
+                          className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 font-mono text-xs text-sky-300 font-bold focus:border-sky-500 focus:outline-none"
+                        />
+                      </td>
+                      <td className="p-2">
+                        <input
+                          type="number"
+                          min="1"
+                          value={item.quantity}
+                          onChange={(e) =>
+                            handleUpdateBomItem(idx, 'quantity', Math.max(1, parseInt(e.target.value, 10) || 1))
+                          }
+                          className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 font-mono text-xs text-center text-slate-100 focus:border-sky-500 focus:outline-none"
+                        />
+                      </td>
+                      <td className="p-2">
+                        <input
+                          type="text"
+                          value={item.description}
+                          onChange={(e) => handleUpdateBomItem(idx, 'description', e.target.value)}
+                          className="w-full bg-slate-900 border border-slate-700 rounded px-2.5 py-1 text-xs text-slate-200 focus:border-sky-500 focus:outline-none"
+                        />
+                      </td>
+                      <td className="p-2 text-right">
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveBomItem(idx)}
+                          className="p-1 text-slate-500 hover:text-rose-400 cursor-pointer"
+                          title="Eliminar fila"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {errorMsg && (
+            <div className="p-3 rounded-lg bg-rose-950/80 border border-rose-800 text-rose-200 text-xs">
+              {errorMsg}
+            </div>
+          )}
+        </div>
+
+        {/* Pie del Modal */}
+        <div className="px-6 py-4 bg-slate-950 border-t border-slate-800 flex flex-wrap items-center justify-between gap-3">
+          <span className="text-xs text-slate-400">
+            Incluye 5 páginas: Portada + Summary, Gráfico Path Profile 300 DPI + BOM, Instalación Física A/B, Comisionamiento e ITU-R P.530-17 MCS.
+          </span>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-xs font-semibold cursor-pointer"
+            >
+              Cancelar
+            </button>
+
+            <button
+              type="button"
+              onClick={handleDownloadKmz}
+              disabled={generatingKmz}
+              className="flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white rounded-lg text-xs font-bold shadow-lg cursor-pointer transition-all"
+            >
+              <Globe className={`w-4 h-4 ${generatingKmz ? 'animate-spin' : ''}`} />
+              <span>
+                {generatingKmz
+                  ? 'Empaquetando KMZ 3D...'
+                  : '🌍 Descargar KMZ 3D (Google Earth)'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleDownloadPdf}
+              disabled={generatingPdf}
+              className="flex items-center gap-2 px-5 py-2 bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white rounded-lg text-xs font-bold shadow-lg cursor-pointer transition-all"
+            >
+              <Download className={`w-4 h-4 ${generatingPdf ? 'animate-bounce' : ''}`} />
+              <span>
+                {generatingPdf
+                  ? 'Generando PDF de Alta Resolución...'
+                  : '📥 Descargar Reporte de Instalación PDF + BOM'}
+              </span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

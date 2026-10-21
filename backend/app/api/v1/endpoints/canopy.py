@@ -29,6 +29,7 @@ def compute_canopy_profile(request: CanopyProfileRequest) -> CanopyProfileRespon
             exclusions=request.exclusiones,
             overrides=request.sobreescrituras,
             point_overrides=request.sobreescrituras_puntuales,
+            point_building_overrides=request.sobreescrituras_edificios_puntuales,
             manual_obstacles=request.obstaculos_manuales,
             project_id=request.ee_project,
         )
@@ -50,6 +51,10 @@ def compute_canopy_profile(request: CanopyProfileRequest) -> CanopyProfileRespon
                 fresnel_inferior_m=pt["fresnel_inferior_m"],
                 altura_arbol_auto_m=pt.get("altura_arbol_auto_m", 0.0),
                 altura_arbol_m=pt.get("altura_arbol_m", 0.0),
+                altura_edificio_auto_m=pt.get("altura_edificio_auto_m", 0.0),
+                altura_edificio_m=pt.get("altura_edificio_m", 0.0),
+                presencia_edificio=pt.get("presencia_edificio", 0.0),
+                tipo_estructura=pt.get("tipo_estructura"),
                 cota_obstruccion_m=pt.get("cota_obstruccion_m"),
                 margen_los_m=pt.get("margen_los_m"),
                 margen_fresnel_m=pt.get("margen_fresnel_m"),

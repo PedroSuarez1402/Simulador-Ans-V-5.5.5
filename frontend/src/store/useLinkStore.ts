@@ -55,10 +55,11 @@ interface LinkState {
   loadingBudget: boolean;
   budgetError: string | null;
 
-  // Vegetación y Obstáculos
+  // Vegetación, Edificaciones y Obstáculos
   obstacles: ManualObstacle[];
   exclusionZones: ExclusionZone[];
   pointTreeOverrides: Record<number, number>;
+  pointBuildingOverrides: Record<number, number>;
   selectedSampleIndex: number | null;
   eeProject: string;
 
@@ -71,6 +72,9 @@ interface LinkState {
   applyBulkPointTreeHeights: (edits: Record<number, number>) => void;
   restorePointTreeHeight: (sampleIndex: number) => void;
   restoreAllPointTreeHeights: () => void;
+  setPointBuildingHeight: (sampleIndex: number, heightM: number) => void;
+  restorePointBuildingHeight: (sampleIndex: number) => void;
+  restoreAllPointBuildingHeights: () => void;
   setLinkParams: (params: {
     freqGhz?: number;
     factorK?: number;
@@ -149,13 +153,12 @@ export function getRadioRxSensitivity(radio?: Radio, channelMhz: number = 80): n
       if (Number.isFinite(val)) return val;
     }
   }
-  // Fallback idéntico a legacy_streamlit/app.py línea 719
   return -96.0;
 }
 
 /**
- * Recalcula instantáneamente la geometría del perfil (LOS, curvatura, Fresnel, árboles y despejes)
- * en el frontend (0 ms de latencia) ante cambios de altura de antenas, factor K o edición de árboles,
+ * Recalcula instantáneamente la geometría del perfil (LOS, curvatura, Fresnel, árboles, edificios y despejes)
+ * en el frontend (0 ms de latencia) ante cambios de altura de antenas, factor K o edición de árboles/edificios,
  * sin necesidad de re-consultar las cotas de terreno ni esperar al backend.
  */
 function recalculateProfileHeights(
@@ -207,16 +210,18 @@ function recalculateProfileHeights(
     const fresnelUpper = losEffective + fresnel60;
     const fresnelLower = losEffective - fresnel60;
 
-    // Cota del obstáculo (terreno + árbol + obstáculo manual activo si aplica)
+    // Cota del obstáculo (terreno + máx(árbol, edificio, obstáculo manual activo))
     const treeH = Math.max(0, p.altura_arbol_m || 0);
-    let obsTop = p.elevacion_terreno_m + treeH;
+    let bldgH = Math.max(0, p.altura_edificio_m || 0);
 
     for (const obs of activeObstacles) {
-      const halfW = Math.max(0.005, (obs.ancho_m || 10) / 1000.0) / 2.0;
+      const halfW = Math.max(0.005, (obs.ancho_m || 15) / 1000.0) / 2.0;
       if (d1 >= obs.distancia_km - halfW && d1 <= obs.distancia_km + halfW) {
-        obsTop = Math.max(obsTop, p.elevacion_terreno_m + Math.max(0, obs.altura_m || 0));
+        bldgH = Math.max(bldgH, Math.max(0, obs.altura_m || 0));
       }
     }
+
+    const obsTop = p.elevacion_terreno_m + Math.max(treeH, bldgH);
 
     // Holguras respecto a peor caso LOS y 60% Fresnel
     const margenLos = Math.round((losWorst - obsTop) * 100) / 100;
@@ -240,6 +245,8 @@ function recalculateProfileHeights(
       ...p,
       altura_arbol_auto_m: p.altura_arbol_auto_m ?? treeH,
       altura_arbol_m: Math.round(treeH * 100) / 100,
+      altura_edificio_auto_m: p.altura_edificio_auto_m ?? (p.altura_edificio_m || 0),
+      altura_edificio_m: Math.round(bldgH * 100) / 100,
       cota_obstruccion_m: Math.round(obsTop * 100) / 100,
       cota_los_m: Math.round(losEffective * 100) / 100,
       cota_los_worst_m: Math.round(losWorst * 100) / 100,
@@ -318,6 +325,7 @@ export const useLinkStore = create<LinkState>((set, get) => ({
   obstacles: [],
   exclusionZones: [],
   pointTreeOverrides: {},
+  pointBuildingOverrides: {},
   selectedSampleIndex: null,
   eeProject: 'proyecto-radio-enlace',
 
@@ -504,6 +512,101 @@ export const useLinkStore = create<LinkState>((set, get) => ({
     });
   },
 
+  // Edición instantánea (0ms) de la altura de una edificación/estructura puntual (en rojo)
+  setPointBuildingHeight: (sampleIndex, heightM) => {
+    const cleanHeight = Math.max(0, Number.isFinite(heightM) ? heightM : 0);
+    set((state) => {
+      const nextOverrides = { ...state.pointBuildingOverrides, [sampleIndex]: cleanHeight };
+      if (!state.profile || !state.profile.puntos) {
+        return { pointBuildingOverrides: nextOverrides };
+      }
+
+      const modifiedPoints = state.profile.puntos.map((p) =>
+        p.sample_index === sampleIndex
+          ? {
+              ...p,
+              altura_edificio_m: cleanHeight,
+              tipo_estructura: p.tipo_estructura || (cleanHeight > 0 ? 'edificio_manual' : null),
+            }
+          : p
+      );
+
+      const nextProfile = recalculateProfileHeights(
+        { ...state.profile, puntos: modifiedPoints },
+        state.siteA.height_m,
+        state.siteB.height_m,
+        state.factorK,
+        state.freqGhz,
+        state.obstacles
+      );
+
+      return {
+        pointBuildingOverrides: nextOverrides,
+        profile: nextProfile,
+      };
+    });
+  },
+
+  // Restaurar un edificio puntual a su altura automática satelital (Google Open Buildings 2.5D + OSM)
+  restorePointBuildingHeight: (sampleIndex) => {
+    set((state) => {
+      const nextOverrides = { ...state.pointBuildingOverrides };
+      delete nextOverrides[sampleIndex];
+
+      if (!state.profile || !state.profile.puntos) {
+        return { pointBuildingOverrides: nextOverrides };
+      }
+
+      const modifiedPoints = state.profile.puntos.map((p) =>
+        p.sample_index === sampleIndex
+          ? { ...p, altura_edificio_m: p.altura_edificio_auto_m ?? 0 }
+          : p
+      );
+
+      const nextProfile = recalculateProfileHeights(
+        { ...state.profile, puntos: modifiedPoints },
+        state.siteA.height_m,
+        state.siteB.height_m,
+        state.factorK,
+        state.freqGhz,
+        state.obstacles
+      );
+
+      return {
+        pointBuildingOverrides: nextOverrides,
+        profile: nextProfile,
+      };
+    });
+  },
+
+  // Restaurar todas las edificaciones a las alturas automáticas satelitales
+  restoreAllPointBuildingHeights: () => {
+    set((state) => {
+      if (!state.profile || !state.profile.puntos) {
+        return { pointBuildingOverrides: {} };
+      }
+
+      const modifiedPoints = state.profile.puntos.map((p) => ({
+        ...p,
+        altura_edificio_m: p.altura_edificio_auto_m ?? 0,
+      }));
+
+      const nextProfile = recalculateProfileHeights(
+        { ...state.profile, puntos: modifiedPoints },
+        state.siteA.height_m,
+        state.siteB.height_m,
+        state.factorK,
+        state.freqGhz,
+        state.obstacles
+      );
+
+      return {
+        pointBuildingOverrides: {},
+        profile: nextProfile,
+      };
+    });
+  },
+
   // Actualizar parámetros de enlace (con recálculo instantáneo de factor K / frecuencia)
   setLinkParams: (params) => {
     set((state) => {
@@ -666,7 +769,7 @@ export const useLinkStore = create<LinkState>((set, get) => ({
 
   // Recalcular elevación topográfica desde la API (con soporte de caché)
   recalculateProfile: async () => {
-    const { siteA, siteB, freqGhz, factorK, samples, smoothing, exclusionZones, obstacles, pointTreeOverrides, eeProject } = get();
+    const { siteA, siteB, freqGhz, factorK, samples, smoothing, exclusionZones, obstacles, pointTreeOverrides, pointBuildingOverrides, eeProject } = get();
 
     set({ loadingProfile: true, profileError: null });
     try {
@@ -684,11 +787,12 @@ export const useLinkStore = create<LinkState>((set, get) => ({
         suavizado: smoothing,
       });
 
-      // 2. Aplicar Canopia sobre los puntos de elevación
+      // 2. Aplicar Canopia y Edificaciones sobre los puntos de elevación
       const canopyResult = await computeCanopyProfile({
         puntos: baseProfile.puntos,
         exclusiones: exclusionZones.map((z) => ({ inicio_km: z.inicio_km, fin_km: z.fin_km })),
         sobreescrituras_puntuales: pointTreeOverrides,
+        sobreescrituras_edificios_puntuales: pointBuildingOverrides,
         obstaculos_manuales: obstacles
           .filter((o) => o.activo)
           .map((o) => ({
@@ -728,7 +832,7 @@ export const useLinkStore = create<LinkState>((set, get) => ({
 
   // Recalcular ÚNICAMENTE Canopia y Obstáculos sin tocar la API de elevación
   reapplyCanopyAndObstacles: async () => {
-    const { profile, exclusionZones, obstacles, pointTreeOverrides, eeProject } = get();
+    const { profile, exclusionZones, obstacles, pointTreeOverrides, pointBuildingOverrides, eeProject } = get();
     if (!profile || !profile.puntos || profile.puntos.length === 0) {
       return get().recalculateProfile();
     }
@@ -738,6 +842,7 @@ export const useLinkStore = create<LinkState>((set, get) => ({
         puntos: profile.puntos,
         exclusiones: exclusionZones.map((z) => ({ inicio_km: z.inicio_km, fin_km: z.fin_km })),
         sobreescrituras_puntuales: pointTreeOverrides,
+        sobreescrituras_edificios_puntuales: pointBuildingOverrides,
         obstaculos_manuales: obstacles
           .filter((o) => o.activo)
           .map((o) => ({

@@ -10,9 +10,7 @@ import {
   RotateCcw,
   Scissors,
   Check,
-  Table2,
   X,
-  Edit3,
 } from 'lucide-react';
 
 export const ObstacleEditor: React.FC = () => {
@@ -21,6 +19,7 @@ export const ObstacleEditor: React.FC = () => {
     obstacles,
     exclusionZones,
     pointTreeOverrides,
+    pointBuildingOverrides,
     selectedSampleIndex,
     eeProject,
     setEeProject,
@@ -29,6 +28,9 @@ export const ObstacleEditor: React.FC = () => {
     applyBulkPointTreeHeights,
     restorePointTreeHeight,
     restoreAllPointTreeHeights,
+    setPointBuildingHeight,
+    restorePointBuildingHeight,
+    restoreAllPointBuildingHeights,
     reapplyCanopyAndObstacles,
     addObstacle,
     removeObstacle,
@@ -40,15 +42,20 @@ export const ObstacleEditor: React.FC = () => {
 
   const [analyzingCanopy, setAnalyzingCanopy] = useState(false);
   const [isTableModalOpen, setIsTableModalOpen] = useState(false);
-  const [filterMode, setFilterMode] = useState<'vegetation' | 'critical' | 'all'>('vegetation');
+  const [filterMode, setFilterMode] = useState<'vegetation' | 'buildings' | 'critical' | 'all'>('vegetation');
   const [searchQuery, setSearchQuery] = useState('');
   const [draftHeights, setDraftHeights] = useState<Record<number, string>>({});
+  const [draftBuildingHeights, setDraftBuildingHeights] = useState<Record<number, string>>({});
   const [appliedToast, setAppliedToast] = useState(false);
   const [activeSubTab, setActiveSubTab] = useState<'obstacles' | 'exclusions'>('obstacles');
 
-  // Si el usuario hace clic en un árbol de la gráfica, abrimos el modal y enfocamos la fila
+  // Si el usuario hace clic en un árbol o edificio de la gráfica, abrimos el modal y enfocamos la fila
   useEffect(() => {
     if (selectedSampleIndex !== null) {
+      const clickedPt = (profile?.puntos || []).find((p) => p.sample_index === selectedSampleIndex);
+      if (clickedPt && (clickedPt.altura_edificio_m || 0) > 0 && (clickedPt.altura_arbol_m || 0) <= 0) {
+        setFilterMode('buildings');
+      }
       setIsTableModalOpen(true);
       setTimeout(() => {
         const el = document.getElementById(`veg-row-${selectedSampleIndex}`);
@@ -88,7 +95,9 @@ export const ObstacleEditor: React.FC = () => {
     let critFresnelKm = 0;
 
     for (const p of points) {
-      const obsTop = p.cota_obstruccion_m ?? p.elevacion_terreno_m + (p.altura_arbol_m || 0);
+      const obsTop =
+        p.cota_obstruccion_m ??
+        p.elevacion_terreno_m + Math.max(p.altura_arbol_m || 0, p.altura_edificio_m || 0);
       const losRef = p.cota_los_worst_m ?? p.cota_los_m;
       const mLos = p.margen_los_m ?? losRef - obsTop;
       const mFresnel = p.margen_fresnel_m ?? p.fresnel_inferior_m - obsTop;
@@ -111,26 +120,32 @@ export const ObstacleEditor: React.FC = () => {
     };
   }, [points]);
 
-  // Filtrado de puntos de vegetación para la tabla interactiva dentro del modal
+  // Filtrado de puntos de vegetación y edificaciones para la tabla interactiva dentro del modal
   const filteredPoints = useMemo(() => {
     if (!points || points.length === 0) return [];
 
     return points.filter((p) => {
-      const autoH = p.altura_arbol_auto_m ?? p.altura_arbol_m ?? 0;
-      const currH = p.altura_arbol_m ?? 0;
-      const isEdited = pointTreeOverrides[p.sample_index] !== undefined;
+      const autoTreeH = p.altura_arbol_auto_m ?? p.altura_arbol_m ?? 0;
+      const currTreeH = p.altura_arbol_m ?? 0;
+      const isTreeEdited = pointTreeOverrides[p.sample_index] !== undefined;
+
+      const autoBldgH = p.altura_edificio_auto_m ?? p.altura_edificio_m ?? 0;
+      const currBldgH = p.altura_edificio_m ?? 0;
+      const isBldgEdited = pointBuildingOverrides[p.sample_index] !== undefined;
 
       if (selectedSampleIndex === p.sample_index) return true;
 
       if (filterMode === 'vegetation') {
-        if (autoH <= 0 && currH <= 0 && !isEdited) return false;
+        if (autoTreeH <= 0 && currTreeH <= 0 && !isTreeEdited) return false;
+      } else if (filterMode === 'buildings') {
+        if (autoBldgH <= 0 && currBldgH <= 0 && !isBldgEdited) return false;
       } else if (filterMode === 'critical') {
         const isCrit =
           (typeof p.status === 'string' && !p.status.includes('Despejado')) ||
           (p.margen_despeje_m !== undefined &&
             p.margen_despeje_m !== null &&
             p.margen_despeje_m < 2.0);
-        if (!isCrit && !isEdited) return false;
+        if (!isCrit && !isTreeEdited && !isBldgEdited) return false;
       }
 
       if (searchQuery.trim() !== '') {
@@ -153,13 +168,21 @@ export const ObstacleEditor: React.FC = () => {
 
       return true;
     });
-  }, [points, filterMode, searchQuery, pointTreeOverrides, selectedSampleIndex]);
+  }, [points, filterMode, searchQuery, pointTreeOverrides, pointBuildingOverrides, selectedSampleIndex]);
 
   const handleHeightInputChange = (sampleIndex: number, rawValue: string) => {
     setDraftHeights((prev) => ({ ...prev, [sampleIndex]: rawValue }));
     const parsed = parseFloat(rawValue);
     if (!Number.isNaN(parsed) && parsed >= 0) {
       setPointTreeHeight(sampleIndex, parsed);
+    }
+  };
+
+  const handleBuildingHeightInputChange = (sampleIndex: number, rawValue: string) => {
+    setDraftBuildingHeights((prev) => ({ ...prev, [sampleIndex]: rawValue }));
+    const parsed = parseFloat(rawValue);
+    if (!Number.isNaN(parsed) && parsed >= 0) {
+      setPointBuildingHeight(sampleIndex, parsed);
     }
   };
 
@@ -174,13 +197,20 @@ export const ObstacleEditor: React.FC = () => {
     if (Object.keys(edits).length > 0) {
       applyBulkPointTreeHeights(edits);
     }
+    for (const [key, val] of Object.entries(draftBuildingHeights)) {
+      const num = parseFloat(val);
+      if (!Number.isNaN(num) && num >= 0) {
+        setPointBuildingHeight(Number(key), num);
+      }
+    }
     setDraftHeights({});
+    setDraftBuildingHeights({});
     setAppliedToast(true);
     setTimeout(() => setAppliedToast(false), 2500);
   };
 
-  // Formulario nuevo obstáculo / árbol
-  const [obsName, setObsName] = useState('Estructura / Árbol');
+  // Formulario nuevo obstáculo / estructura
+  const [obsName, setObsName] = useState('Estructura / Bodega');
   const [obsKm, setObsKm] = useState('1.0');
   const [obsHeight, setObsHeight] = useState('15');
   const [obsWidth, setObsWidth] = useState('20');
@@ -217,9 +247,15 @@ export const ObstacleEditor: React.FC = () => {
     });
   };
 
-  const editedCount = Object.keys(pointTreeOverrides).length;
+  const editedTreeCount = Object.keys(pointTreeOverrides).length;
+  const editedBldgCount = Object.keys(pointBuildingOverrides).length;
+  const editedCount = editedTreeCount + editedBldgCount;
+
   const totalVegPoints = points.filter(
-    (p) => (p.altura_arbol_auto_m ?? p.altura_arbol_m ?? 0) > 0
+    (p) => (p.altura_arbol_auto_m ?? p.altura_arbol_m ?? 0) > 0 || (p.altura_arbol_m ?? 0) > 0
+  ).length;
+  const totalBldgPoints = points.filter(
+    (p) => (p.altura_edificio_auto_m ?? p.altura_edificio_m ?? 0) > 0 || (p.altura_edificio_m ?? 0) > 0
   ).length;
 
   return (
@@ -229,16 +265,17 @@ export const ObstacleEditor: React.FC = () => {
         <div className="flex flex-wrap items-center justify-between pb-2 border-b border-slate-800 gap-2">
           <div className="flex items-center gap-2">
             <Trees className="w-4 h-4 text-emerald-400" />
+            <Building2 className="w-4 h-4 text-rose-400" />
             <h3 className="font-bold text-slate-100 text-xs tracking-wider uppercase">
-              🌳 Arborización 10m y Obstáculos
+              🌳 Arborización 10m y 🏢 Edificaciones 2.5D
             </h3>
           </div>
-          <span className="text-[11px] text-slate-400 font-mono">
-            ETH Zurich 10m + Edición en Campo
+          <span className="text-[10px] text-slate-400 font-mono">
+            ETH 10m (Verde) + Google Open Buildings 2.5D / OSM (Rojo)
           </span>
         </div>
 
-        {/* Barra de Análisis Automático Earth Engine + Botón de Modal de Tabla */}
+        {/* Barra de Análisis Automático Earth Engine + Botones de Modal de Tabla */}
         <div className="bg-slate-950/80 border border-emerald-900/40 rounded-xl p-3 flex flex-col gap-2.5 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
@@ -259,16 +296,24 @@ export const ObstacleEditor: React.FC = () => {
               className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white rounded-lg text-xs font-bold shadow-md cursor-pointer transition-all"
             >
               <Trees className={`w-3.5 h-3.5 ${analyzingCanopy ? 'animate-bounce' : ''}`} />
-              <span>{analyzingCanopy ? 'Consultando GEE...' : '🌳 Analizar Arborización 10m'}</span>
+              <span>
+                {analyzingCanopy
+                  ? 'Consultando GEE + OSM...'
+                  : '🛰️ Analizar Árboles (10m) y Edificios (2.5D)'}
+              </span>
             </button>
           </div>
 
-          {/* Botón Destacado para Abrir el Modal de la Tabla de Árboles */}
+          {/* Botones Destacados para Abrir el Modal en modo Árboles (Verde) o Edificaciones (Rojo) */}
           <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800/80">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-3">
               <span className="text-[11px] text-slate-300">
-                Árboles detectados:{' '}
+                🌳 Árboles:{' '}
                 <strong className="text-emerald-400 font-mono">{totalVegPoints}</strong>
+              </span>
+              <span className="text-[11px] text-slate-300">
+                🏢 Edificaciones:{' '}
+                <strong className="text-rose-400 font-mono">{totalBldgPoints}</strong>
               </span>
               {editedCount > 0 && (
                 <span className="text-[10px] bg-amber-950/90 text-amber-300 border border-amber-700/60 px-2 py-0.5 rounded-full font-mono">
@@ -277,14 +322,31 @@ export const ObstacleEditor: React.FC = () => {
               )}
             </div>
 
-            <button
-              type="button"
-              onClick={() => setIsTableModalOpen(true)}
-              className="flex items-center gap-1.5 px-3.5 py-1.5 bg-sky-600 hover:bg-sky-500 text-white rounded-lg text-xs font-bold shadow-md cursor-pointer transition-all"
-            >
-              <Edit3 className="w-3.5 h-3.5" />
-              <span>📋 Editar Tabla de Árboles ({totalVegPoints})</span>
-            </button>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setFilterMode('vegetation');
+                  setIsTableModalOpen(true);
+                }}
+                className="flex items-center gap-1 px-2.5 py-1.5 bg-emerald-700 hover:bg-emerald-600 text-white rounded-lg text-[11px] font-bold shadow cursor-pointer transition-all"
+              >
+                <Trees className="w-3.5 h-3.5" />
+                <span>Editar Árboles ({totalVegPoints})</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setFilterMode(totalBldgPoints > 0 ? 'buildings' : 'all');
+                  setIsTableModalOpen(true);
+                }}
+                className="flex items-center gap-1 px-2.5 py-1.5 bg-rose-700 hover:bg-rose-600 text-white rounded-lg text-[11px] font-bold shadow cursor-pointer transition-all"
+              >
+                <Building2 className="w-3.5 h-3.5" />
+                <span>Editar Edificios ({totalBldgPoints})</span>
+              </button>
+            </div>
           </div>
         </div>
 
@@ -545,7 +607,7 @@ export const ObstacleEditor: React.FC = () => {
       </div>
 
       {/* =====================================================================
-          MODAL INTERACTIVO: TABLA "PUNTOS DE VEGETACIÓN QUE AFECTAN EL ENLACE"
+          MODAL INTERACTIVO: TABLA DE VEGETACIÓN (VERDE) Y EDIFICACIONES (ROJO)
          ===================================================================== */}
       {isTableModalOpen && (
         <div
@@ -553,21 +615,23 @@ export const ObstacleEditor: React.FC = () => {
           onClick={() => setIsTableModalOpen(false)}
         >
           <div
-            className="bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl max-w-6xl w-full max-h-[90vh] flex flex-col overflow-hidden"
+            className="bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl max-w-7xl w-full max-h-[90vh] flex flex-col overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Cabecera del Modal */}
             <div className="px-5 py-3.5 bg-slate-950 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
                 <Trees className="w-5 h-5 text-emerald-400" />
+                <Building2 className="w-5 h-5 text-rose-400" />
                 <div>
                   <h3 className="font-bold text-slate-100 text-sm">
-                    Puntos de vegetación que afectan el enlace
+                    Editor Interactivo de Vegetación (Verde) y Edificaciones / Estructuras (Rojo)
                   </h3>
                   <p className="text-[11px] text-slate-400">
-                    Edita la columna <strong className="text-emerald-400">✏️ ALTURA EDITABLE (m)</strong>{' '}
-                    (pon <code className="text-amber-300">0</code> si el árbol fue talado o se cayó) y
-                    los cambios se reflejan al instante en el perfil.
+                    Edita <strong className="text-emerald-400">🌳 ALTURA ÁRBOL (m)</strong> o{' '}
+                    <strong className="text-rose-400">🏢 ALTURA EDIFICIO / ESTRUCTURA (m)</strong>{' '}
+                    (datos satelitales reales de <em>Google Open Buildings 2.5D</em> + <em>OSM</em>). Pon{' '}
+                    <code className="text-amber-300">0</code> si fue talado/demolido o ingresa una altura para proyectarla en el gráfico al instante.
                   </p>
                 </div>
               </div>
@@ -612,7 +676,18 @@ export const ObstacleEditor: React.FC = () => {
                         : 'text-slate-400 hover:text-slate-200'
                     }`}
                   >
-                    Con árboles ({totalVegPoints})
+                    🌳 Con árboles ({totalVegPoints})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFilterMode('buildings')}
+                    className={`px-3 py-1 rounded cursor-pointer transition-colors ${
+                      filterMode === 'buildings'
+                        ? 'bg-rose-600 text-white font-semibold'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    🏢 Con edificaciones ({totalBldgPoints})
                   </button>
                   <button
                     type="button"
@@ -623,7 +698,7 @@ export const ObstacleEditor: React.FC = () => {
                         : 'text-slate-400 hover:text-slate-200'
                     }`}
                   >
-                    Críticos
+                    ⚠️ Críticos
                   </button>
                   <button
                     type="button"
@@ -646,14 +721,15 @@ export const ObstacleEditor: React.FC = () => {
                 <thead className="bg-slate-900 sticky top-0 z-10 text-[11px] text-slate-400 uppercase border-b border-slate-800">
                   <tr>
                     <th className="py-2.5 px-3">Distancia (km / m)</th>
-                    <th className="py-2.5 px-2">Lat</th>
-                    <th className="py-2.5 px-2">Lon</th>
+                    <th className="py-2.5 px-2">Coordenadas</th>
                     <th className="py-2.5 px-2 text-right">Terreno (m)</th>
-                    <th className="py-2.5 px-2 text-right">Altura automática (m)</th>
                     <th className="py-2.5 px-3 bg-emerald-950/40 text-emerald-300 border-x border-emerald-900/40">
-                      ✏️ ALTURA EDITABLE (m)
+                      🌳 ALTURA ÁRBOL (VERDE)
                     </th>
-                    <th className="py-2.5 px-2 text-right">Cota superior (m)</th>
+                    <th className="py-2.5 px-3 bg-rose-950/40 text-rose-300 border-r border-rose-900/40">
+                      🏢 ALTURA EDIFICIO / ESTRUCTURA (ROJO)
+                    </th>
+                    <th className="py-2.5 px-2 text-right">Cota Sup. (m)</th>
                     <th className="py-2.5 px-2 text-right">Margen LOS (m)</th>
                     <th className="py-2.5 px-2 text-right">Margen Fresnel (m)</th>
                     <th className="py-2.5 px-3">Estado</th>
@@ -662,7 +738,7 @@ export const ObstacleEditor: React.FC = () => {
                 <tbody className="divide-y divide-slate-800/60 font-mono text-xs">
                   {filteredPoints.length === 0 ? (
                     <tr>
-                      <td colSpan={10} className="p-8 text-center text-slate-500 font-sans">
+                      <td colSpan={9} className="p-8 text-center text-slate-500 font-sans">
                         No se encontraron puntos con ese filtro. Prueba cambiar a{' '}
                         <button
                           type="button"
@@ -670,25 +746,33 @@ export const ObstacleEditor: React.FC = () => {
                             setFilterMode('all');
                             setSearchQuery('');
                           }}
-                          className="text-sky-400 underline cursor-pointer"
+                          className="text-sky-400 underline cursor-pointer font-semibold"
                         >
-                          Todos los puntos
-                        </button>
-                        .
+                          Todos los puntos ({points.length})
+                        </button>{' '}
+                        para ver o agregar edificaciones/árboles en cualquier kilómetro.
                       </td>
                     </tr>
                   ) : (
                     filteredPoints.map((pt) => {
                       const autoH = pt.altura_arbol_auto_m ?? pt.altura_arbol_m ?? 0;
                       const currH = pt.altura_arbol_m ?? 0;
-                      const isEdited =
+                      const isTreeEdited =
                         pointTreeOverrides[pt.sample_index] !== undefined ||
                         Math.abs(currH - autoH) > 0.05;
+
+                      const autoBldgH = pt.altura_edificio_auto_m ?? pt.altura_edificio_m ?? 0;
+                      const currBldgH = pt.altura_edificio_m ?? 0;
+                      const isBldgEdited =
+                        pointBuildingOverrides[pt.sample_index] !== undefined ||
+                        Math.abs(currBldgH - autoBldgH) > 0.05;
+
+                      const isEdited = isTreeEdited || isBldgEdited;
                       const isSelected = selectedSampleIndex === pt.sample_index;
 
                       const obsTop =
                         pt.cota_obstruccion_m ??
-                        pt.elevacion_terreno_m + (pt.altura_arbol_m || 0);
+                        pt.elevacion_terreno_m + Math.max(currH, currBldgH);
                       const losRef = pt.cota_los_worst_m ?? pt.cota_los_m;
                       const margenLos = pt.margen_los_m ?? losRef - obsTop;
                       const margenFresnel =
@@ -699,6 +783,11 @@ export const ObstacleEditor: React.FC = () => {
                         draftHeights[pt.sample_index] !== undefined
                           ? draftHeights[pt.sample_index]
                           : currH.toString();
+
+                      const bldgInputValue =
+                        draftBuildingHeights[pt.sample_index] !== undefined
+                          ? draftBuildingHeights[pt.sample_index]
+                          : currBldgH.toString();
 
                       return (
                         <tr
@@ -720,22 +809,26 @@ export const ObstacleEditor: React.FC = () => {
                             <span className="text-[11px] text-slate-400">({distMeters} m)</span>
                           </td>
 
-                          <td className="py-2 px-2 text-slate-400">{pt.lat.toFixed(5)}</td>
-                          <td className="py-2 px-2 text-slate-400">{pt.lon.toFixed(5)}</td>
+                          <td className="py-2 px-2 text-slate-400 text-[11px] whitespace-nowrap">
+                            {pt.lat.toFixed(5)}, {pt.lon.toFixed(5)}
+                          </td>
 
                           <td className="py-2 px-2 text-right text-slate-200">
                             {pt.elevacion_terreno_m.toFixed(1)}
                           </td>
 
-                          <td className="py-2 px-2 text-right text-slate-400">
-                            {autoH.toFixed(1)}
-                          </td>
-
+                          {/* COLUMNA VERDE: ALTURA ÁRBOL */}
                           <td
                             className="py-1.5 px-3 bg-emerald-950/20 border-x border-emerald-900/30"
                             onClick={(e) => e.stopPropagation()}
                           >
                             <div className="flex items-center gap-1.5">
+                              <span
+                                className="text-[10px] text-slate-400 w-12 text-right"
+                                title="Altura automática satelital ETH 10m"
+                              >
+                                Auto:{autoH.toFixed(0)}m
+                              </span>
                               <input
                                 type="number"
                                 step="1"
@@ -752,8 +845,8 @@ export const ObstacleEditor: React.FC = () => {
                                     return copy;
                                   });
                                 }}
-                                className={`w-20 bg-slate-900 border rounded px-2 py-1 text-xs font-bold focus:outline-none ${
-                                  isEdited
+                                className={`w-16 bg-slate-900 border rounded px-2 py-1 text-xs font-bold focus:outline-none ${
+                                  isTreeEdited
                                     ? 'border-amber-500 text-amber-300'
                                     : 'border-slate-700 text-emerald-300 focus:border-emerald-500'
                                 }`}
@@ -771,17 +864,17 @@ export const ObstacleEditor: React.FC = () => {
                                     });
                                     setPointTreeHeight(pt.sample_index, 0);
                                   }}
-                                  className="flex items-center gap-1 px-2 py-1 rounded bg-rose-950/80 hover:bg-rose-900 text-rose-300 border border-rose-800/70 text-[10px] font-sans font-semibold cursor-pointer transition-colors"
+                                  className="flex items-center gap-0.5 px-1.5 py-1 rounded bg-rose-950/80 hover:bg-rose-900 text-rose-300 border border-rose-800/70 text-[10px] font-sans font-semibold cursor-pointer transition-colors"
                                 >
                                   <Scissors className="w-3 h-3" />
                                   <span>0m</span>
                                 </button>
                               )}
 
-                              {isEdited && (
+                              {isTreeEdited && (
                                 <button
                                   type="button"
-                                  title={`Restaurar altura satelital (${autoH.toFixed(1)} m)`}
+                                  title={`Restaurar altura satelital de árbol (${autoH.toFixed(1)} m)`}
                                   onClick={() => {
                                     setDraftHeights((prev) => {
                                       const copy = { ...prev };
@@ -794,6 +887,88 @@ export const ObstacleEditor: React.FC = () => {
                                 >
                                   <RotateCcw className="w-3 h-3" />
                                 </button>
+                              )}
+                            </div>
+                          </td>
+
+                          {/* COLUMNA ROJA: ALTURA EDIFICIO / ESTRUCTURA */}
+                          <td
+                            className="py-1.5 px-3 bg-rose-950/20 border-r border-rose-900/30"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <div className="flex items-center gap-1.5">
+                              <span
+                                className="text-[10px] text-rose-300/80 w-12 text-right"
+                                title="Altura satelital Google Open Buildings 2.5D + OSM"
+                              >
+                                Auto:{autoBldgH.toFixed(1)}m
+                              </span>
+                              <input
+                                type="number"
+                                step="1"
+                                min="0"
+                                max="250"
+                                value={bldgInputValue}
+                                onChange={(e) =>
+                                  handleBuildingHeightInputChange(pt.sample_index, e.target.value)
+                                }
+                                onBlur={() => {
+                                  setDraftBuildingHeights((prev) => {
+                                    const copy = { ...prev };
+                                    delete copy[pt.sample_index];
+                                    return copy;
+                                  });
+                                }}
+                                className={`w-16 bg-slate-900 border rounded px-2 py-1 text-xs font-bold focus:outline-none ${
+                                  isBldgEdited
+                                    ? 'border-amber-500 text-amber-300'
+                                    : currBldgH > 0
+                                    ? 'border-rose-600 text-rose-300 focus:border-rose-400'
+                                    : 'border-slate-700 text-slate-400 focus:border-rose-500'
+                                }`}
+                              />
+
+                              {currBldgH > 0 && (
+                                <button
+                                  type="button"
+                                  title="Quitar / demoler edificación en este punto (poner en 0 m)"
+                                  onClick={() => {
+                                    setDraftBuildingHeights((prev) => {
+                                      const copy = { ...prev };
+                                      delete copy[pt.sample_index];
+                                      return copy;
+                                    });
+                                    setPointBuildingHeight(pt.sample_index, 0);
+                                  }}
+                                  className="flex items-center gap-0.5 px-1.5 py-1 rounded bg-rose-950/80 hover:bg-rose-900 text-rose-300 border border-rose-800/70 text-[10px] font-sans font-semibold cursor-pointer transition-colors"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                  <span>0m</span>
+                                </button>
+                              )}
+
+                              {isBldgEdited && (
+                                <button
+                                  type="button"
+                                  title={`Restaurar altura satelital de edificación (${autoBldgH.toFixed(1)} m)`}
+                                  onClick={() => {
+                                    setDraftBuildingHeights((prev) => {
+                                      const copy = { ...prev };
+                                      delete copy[pt.sample_index];
+                                      return copy;
+                                    });
+                                    restorePointBuildingHeight(pt.sample_index);
+                                  }}
+                                  className="p-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 cursor-pointer transition-colors"
+                                >
+                                  <RotateCcw className="w-3 h-3" />
+                                </button>
+                              )}
+
+                              {pt.tipo_estructura && currBldgH > 0 && (
+                                <span className="text-[9px] font-sans px-1.5 py-0.5 rounded bg-rose-950 text-rose-300 border border-rose-800/60 uppercase">
+                                  {pt.tipo_estructura.replace(/_/g, ' ')}
+                                </span>
                               )}
                             </div>
                           </td>
@@ -837,8 +1012,8 @@ export const ObstacleEditor: React.FC = () => {
                   onClick={handleApplyAllDrafts}
                   className="flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold shadow-md cursor-pointer transition-colors"
                 >
-                  <Trees className="w-4 h-4" />
-                  <span>🌳 Aplicar cambios de alturas</span>
+                  <Check className="w-4 h-4" />
+                  <span>Aplicar cambios de árboles y edificaciones</span>
                 </button>
 
                 {editedCount > 0 && (
@@ -846,7 +1021,9 @@ export const ObstacleEditor: React.FC = () => {
                     type="button"
                     onClick={() => {
                       setDraftHeights({});
+                      setDraftBuildingHeights({});
                       restoreAllPointTreeHeights();
+                      restoreAllPointBuildingHeights();
                     }}
                     className="flex items-center gap-1.5 px-3 py-2 bg-amber-950/60 hover:bg-amber-900/70 text-amber-300 border border-amber-800/60 rounded-lg text-xs font-medium cursor-pointer transition-colors"
                   >
