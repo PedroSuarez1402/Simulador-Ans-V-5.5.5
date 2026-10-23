@@ -6,7 +6,11 @@ Consulta modelos satelitales reales de Google Earth Engine:
    combinado con OpenStreetMap Overpass API para clasificación de torres, bodegas, edificios y casas.
 """
 
+import copy
+from collections import OrderedDict
 import logging
+import threading
+import time
 from typing import Any, Dict, List, Optional, Tuple
 import httpx
 import numpy as np
@@ -39,8 +43,129 @@ def ee_initialize(project_id: Optional[str] = None) -> tuple[bool, str]:
         return False, f"Fallo al autenticar Earth Engine: {exc}"
 
 
-_CANOPY_CACHE: Dict[str, List[float]] = {}
-_BUILDINGS_CACHE: Dict[str, Tuple[List[float], List[float], List[Optional[str]]]] = {}
+class BoundedTTLCache:
+    """Caché LRU en memoria con expiración temporal (TTL) y límite máximo acotado.
+
+    Garantiza:
+    - Límite máximo de elementos configurable para prevenir fugas de RAM.
+    - Política de desalojo LRU (Least Recently Used) basada en OrderedDict.
+    - Expiración determinista por tiempo de vida (TTL).
+    - Protección contra condiciones de carrera mediante threading.Lock.
+    - Copias defensivas para evitar mutaciones externas en memoria.
+    - Métricas de diagnóstico en tiempo real (hits, misses, evictions, expirations).
+    """
+
+    def __init__(self, maxsize: int = 500, ttl_seconds: float = 86400.0, name: str = "cache"):
+        self.maxsize = max(1, int(maxsize))
+        self.ttl_seconds = max(0.0, float(ttl_seconds))
+        self.name = name
+        self._store: OrderedDict[str, Tuple[float, Any]] = OrderedDict()
+        self._lock = threading.Lock()
+        self._hits = 0
+        self._misses = 0
+        self._evictions = 0
+        self._expirations = 0
+
+    def get(self, key: str, default: Any = None) -> Any:
+        with self._lock:
+            if key not in self._store:
+                self._misses += 1
+                return default
+            inserted_at, val = self._store[key]
+            if self.ttl_seconds > 0 and (time.time() - inserted_at) > self.ttl_seconds:
+                del self._store[key]
+                self._expirations += 1
+                self._misses += 1
+                return default
+            self._store.move_to_end(key)
+            self._hits += 1
+            return copy.deepcopy(val)
+
+    def set(self, key: str, val: Any) -> None:
+        with self._lock:
+            if key in self._store:
+                self._store.move_to_end(key)
+            self._store[key] = (time.time(), copy.deepcopy(val))
+            if len(self._store) > self.maxsize:
+                self._store.popitem(last=False)
+                self._evictions += 1
+
+    def __contains__(self, key: str) -> bool:
+        with self._lock:
+            if key not in self._store:
+                return False
+            inserted_at, _ = self._store[key]
+            if self.ttl_seconds > 0 and (time.time() - inserted_at) > self.ttl_seconds:
+                del self._store[key]
+                self._expirations += 1
+                return False
+            return True
+
+    def __getitem__(self, key: str) -> Any:
+        res = self.get(key)
+        if res is None:
+            raise KeyError(key)
+        return res
+
+    def __setitem__(self, key: str, val: Any) -> None:
+        self.set(key, val)
+
+    def __len__(self) -> int:
+        with self._lock:
+            return len(self._store)
+
+    def invalidate(self, key: str) -> bool:
+        with self._lock:
+            if key in self._store:
+                del self._store[key]
+                return True
+            return False
+
+    def clear(self) -> None:
+        with self._lock:
+            self._store.clear()
+
+    def get_stats(self) -> Dict[str, Any]:
+        with self._lock:
+            total_queries = self._hits + self._misses
+            hit_ratio = round((self._hits / total_queries) * 100, 2) if total_queries > 0 else 0.0
+            return {
+                "name": self.name,
+                "current_size": len(self._store),
+                "maxsize": self.maxsize,
+                "ttl_seconds": self.ttl_seconds,
+                "hits": self._hits,
+                "misses": self._misses,
+                "evictions": self._evictions,
+                "expirations": self._expirations,
+                "hit_ratio_pct": hit_ratio,
+            }
+
+
+_CANOPY_CACHE = BoundedTTLCache(
+    maxsize=settings.CANOPY_CACHE_MAX_SIZE,
+    ttl_seconds=settings.CANOPY_CACHE_TTL_SECONDS,
+    name="canopy_cache",
+)
+_BUILDINGS_CACHE = BoundedTTLCache(
+    maxsize=settings.BUILDINGS_CACHE_MAX_SIZE,
+    ttl_seconds=settings.BUILDINGS_CACHE_TTL_SECONDS,
+    name="buildings_cache",
+)
+
+
+def get_canopy_cache_diagnostics() -> Dict[str, Any]:
+    """Retorna métricas de diagnóstico sobre el uso y estado de las cachés en memoria."""
+    return {
+        "canopy": _CANOPY_CACHE.get_stats(),
+        "buildings": _BUILDINGS_CACHE.get_stats(),
+    }
+
+
+def clear_canopy_and_buildings_cache() -> None:
+    """Limpia de forma controlada ambas cachés en memoria."""
+    _CANOPY_CACHE.clear()
+    _BUILDINGS_CACHE.clear()
 
 
 def _classify_structure_type(height_m: float, presence: float, osm_tag: Optional[str] = None) -> Optional[str]:
@@ -186,9 +311,11 @@ def sample_canopy_and_buildings_gee(
         f"{n}_{proj}"
     )
 
-    if cache_key in _CANOPY_CACHE and cache_key in _BUILDINGS_CACHE:
-        b_h, b_p, b_t = _BUILDINGS_CACHE[cache_key]
-        return list(_CANOPY_CACHE[cache_key]), list(b_h), list(b_p), list(b_t)
+    cached_canopy = _CANOPY_CACHE.get(cache_key)
+    cached_buildings = _BUILDINGS_CACHE.get(cache_key)
+    if cached_canopy is not None and cached_buildings is not None:
+        b_h, b_p, b_t = cached_buildings
+        return list(cached_canopy), list(b_h), list(b_p), list(b_t)
 
     ok, msg = ee_initialize(proj)
     if not ok:

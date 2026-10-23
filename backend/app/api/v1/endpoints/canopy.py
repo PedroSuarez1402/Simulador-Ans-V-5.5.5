@@ -1,11 +1,38 @@
 """Endpoints REST para superposición de dosel arbóreo (Google Earth Engine) y obstáculos."""
 
-from typing import List
+from typing import Any, Dict, List
 from fastapi import APIRouter, HTTPException, status
 from app.schemas.profile import CanopyProfileRequest, CanopyProfileResponse, ProfilePoint
-from app.services.canopy_service import compute_combined_canopy_profile
+from app.services.canopy_service import (
+    clear_canopy_and_buildings_cache,
+    compute_combined_canopy_profile,
+    get_canopy_cache_diagnostics,
+)
 
 router = APIRouter()
+
+
+@router.get(
+    "/cache/stats",
+    status_code=status.HTTP_200_OK,
+    summary="Obtener métricas y estado de la caché de dosel y edificios",
+    description="Devuelve estadísticas de hits, misses, expulsiones LRU y tamaño actual de la caché en memoria.",
+)
+def get_cache_stats() -> Dict[str, Any]:
+    """Retorna las métricas de diagnóstico de la caché en memoria."""
+    return get_canopy_cache_diagnostics()
+
+
+@router.post(
+    "/cache/clear",
+    status_code=status.HTTP_200_OK,
+    summary="Limpiar caché de dosel vegetal y edificaciones",
+    description="Purga de forma inmediata y controlada las entradas en memoria de ambas cachés.",
+)
+def clear_cache() -> Dict[str, str]:
+    """Invalida y vacía las cachés en memoria de dosel y edificaciones."""
+    clear_canopy_and_buildings_cache()
+    return {"status": "ok", "message": "Cachés de dosel y edificios vaciadas exitosamente."}
 
 
 @router.post(

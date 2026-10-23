@@ -1,11 +1,13 @@
 """Endpoints REST para generar el Reporte Ejecutivo de Instalación en PDF y la Lista de Materiales (BOM)."""
 
 import re
+import threading
 from typing import List, Optional
-from fastapi import APIRouter, Depends, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlmodel import Session
 
 from app.api.v1.endpoints.rf import compute_rf_budget
+from app.core.config import settings
 from app.core.database import get_session
 from app.models.antenna import Antenna
 from app.models.radio import Radio
@@ -16,6 +18,9 @@ from app.services.kmz_service import generate_link_kmz_bytes
 from app.services.report_service import generate_default_bom, generate_installation_report_pdf
 
 router = APIRouter()
+
+# Semáforo de control de concurrencia para generación pesada de documentos e imágenes
+_REPORT_SEMAPHORE = threading.BoundedSemaphore(settings.MAX_CONCURRENT_REPORT_JOBS)
 
 
 @router.post(
@@ -106,14 +111,23 @@ def create_installation_report_pdf(
     rf_res = compute_rf_budget(rf_req, session=session)
     budget_dict = rf_res.model_dump()
 
-    pdf_bytes = generate_installation_report_pdf(
-        request=request,
-        radio_a=radio_a,
-        radio_b=radio_b,
-        antenna_a=antenna_a,
-        antenna_b=antenna_b,
-        budget_data=budget_dict,
-    )
+    acquired = _REPORT_SEMAPHORE.acquire(timeout=20.0)
+    if not acquired:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Servidor ocupado generando otros reportes de alta resolución. Por favor reintente en unos segundos.",
+        )
+    try:
+        pdf_bytes = generate_installation_report_pdf(
+            request=request,
+            radio_a=radio_a,
+            radio_b=radio_b,
+            antenna_a=antenna_a,
+            antenna_b=antenna_b,
+            budget_data=budget_dict,
+        )
+    finally:
+        _REPORT_SEMAPHORE.release()
 
     safe_a = re.sub(r"[^A-Za-z0-9_-]+", "_", request.site_a_name).strip("_") or "SitioA"
     safe_b = re.sub(r"[^A-Za-z0-9_-]+", "_", request.site_b_name).strip("_") or "SitioB"
@@ -178,14 +192,23 @@ def create_link_kmz_3d(
     rf_res = compute_rf_budget(rf_req, session=session)
     budget_dict = rf_res.model_dump()
 
-    kmz_bytes = generate_link_kmz_bytes(
-        request=request,
-        radio_a=radio_a,
-        radio_b=radio_b,
-        antenna_a=antenna_a,
-        antenna_b=antenna_b,
-        budget_data=budget_dict,
-    )
+    acquired = _REPORT_SEMAPHORE.acquire(timeout=20.0)
+    if not acquired:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Servidor ocupado generando otros modelos KMZ 3D. Por favor reintente en unos segundos.",
+        )
+    try:
+        kmz_bytes = generate_link_kmz_bytes(
+            request=request,
+            radio_a=radio_a,
+            radio_b=radio_b,
+            antenna_a=antenna_a,
+            antenna_b=antenna_b,
+            budget_data=budget_dict,
+        )
+    finally:
+        _REPORT_SEMAPHORE.release()
 
     safe_a = re.sub(r"[^A-Za-z0-9_-]+", "_", request.site_a_name).strip("_") or "SitioA"
     safe_b = re.sub(r"[^A-Za-z0-9_-]+", "_", request.site_b_name).strip("_") or "SitioB"

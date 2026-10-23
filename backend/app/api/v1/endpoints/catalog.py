@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any, Dict
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile, status
 from sqlmodel import Session, func, select
+from app.core.config import settings
 from app.core.database import get_session
 from app.models.antenna import Antenna
 from app.models.radio import Radio
@@ -70,7 +71,21 @@ async def parse_datasheet_pdf(
     """Analiza un PDF de radio o antena y retorna las referencias detectadas."""
     content = await file.read()
     if not content:
-        raise HTTPException(status_code=400, detail="El archivo PDF subido está vacío.")
+        raise HTTPException(status_code=400, detail="El archivo PDF subido está vacío (0 bytes).")
+
+    max_bytes = settings.MAX_DATASHEET_UPLOAD_SIZE_MB * 1024 * 1024
+    if len(content) > max_bytes:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail=f"El archivo excede el tamaño máximo permitido de {settings.MAX_DATASHEET_UPLOAD_SIZE_MB} MB ({len(content) / 1024 / 1024:.2f} MB).",
+        )
+
+    if b"%PDF-" not in content[:1024]:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="El archivo subido no es un PDF válido (no se detectó la firma estándar %PDF-).",
+        )
+
     filename = file.filename or "datasheet.pdf"
 
     try:

@@ -2,11 +2,17 @@
 
 import io
 import json
+import logging
 import re
+import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 import pandas as pd
+
+from app.core.config import settings
+
+logger = logging.getLogger(__name__)
 
 try:
     import pdfplumber
@@ -45,23 +51,60 @@ def _first(patterns: List[str], text: str, flags: int = re.I | re.S) -> Optional
     return None
 
 
-def extract_pdf_text_and_tables(file_bytes: bytes) -> Tuple[str, List[List[List[str]]]]:
+def validate_pdf_bytes(file_bytes: bytes, max_size_mb: Optional[int] = None) -> None:
+    """Valida tamaño y firma de cabecera PDF (%PDF-) para prevenir archivos corruptos o maliciosos."""
+    if not file_bytes:
+        raise ValueError("El archivo PDF proporcionado está vacío (0 bytes).")
+
+    max_mb = max_size_mb if max_size_mb is not None else settings.MAX_DATASHEET_UPLOAD_SIZE_MB
+    max_bytes = max_mb * 1024 * 1024
+    if len(file_bytes) > max_bytes:
+        raise ValueError(
+            f"El archivo excede el tamaño máximo permitido de {max_mb} MB ({len(file_bytes) / 1024 / 1024:.2f} MB)."
+        )
+
+    if b"%PDF-" not in file_bytes[:1024]:
+        raise ValueError("El archivo no tiene una cabecera PDF válida (%PDF-).")
+
+
+def extract_pdf_text_and_tables(
+    file_bytes: bytes,
+    max_pages: Optional[int] = None,
+) -> Tuple[str, List[List[List[str]]]]:
+    """Extrae texto plano y tablas estructuradas usando pdfplumber (primario) con respaldo en pypdf.
+
+    Optimizaciones para producción y gestión de memoria RAM:
+    - Validación previa de firma PDF y tamaño máximo.
+    - Límite de páginas procesadas para catálogos masivos (evita OOM en documentos de cientos de páginas).
+    - Cierre determinista de flujos io.BytesIO y objetos pdfplumber.
+    - Llamada a page.flush_cache() por cada página para liberar de inmediato objetos visuales y tokens.
+    - Registro detallado de tiempo de análisis, bytes procesados y resultados.
     """
-    Extrae texto plano y tablas estructuradas usando pdfplumber (primario)
-    con respaldo en pypdf si pdfplumber no está disponible.
-    """
+    validate_pdf_bytes(file_bytes)
+    t0 = time.time()
+    page_limit = max_pages if max_pages is not None else settings.MAX_DATASHEET_PDF_PAGES
+
     pages_text: List[str] = []
     all_tables: List[List[List[str]]] = []
+    total_pages = 0
+    pages_processed = 0
 
     if pdfplumber is not None:
+        stream = io.BytesIO(file_bytes)
         try:
-            with pdfplumber.open(io.BytesIO(file_bytes)) as pdf:
-                for page in pdf.pages:
+            with pdfplumber.open(stream) as pdf:
+                total_pages = len(pdf.pages)
+                pages_to_scan = pdf.pages[:page_limit]
+                pages_processed = len(pages_to_scan)
+
+                for page in pages_to_scan:
                     try:
                         txt = page.extract_text() or ""
-                        pages_text.append(txt)
-                    except Exception:
-                        pass
+                        if txt:
+                            pages_text.append(txt)
+                    except Exception as exc:
+                        logger.debug("Error al extraer texto en página: %s", exc)
+
                     try:
                         tables = page.extract_tables() or []
                         for t in tables:
@@ -73,18 +116,44 @@ def extract_pdf_text_and_tables(file_bytes: bytes) -> Tuple[str, List[List[List[
                                     )
                             if cleaned_rows:
                                 all_tables.append(cleaned_rows)
+                    except Exception as exc:
+                        logger.debug("Error al extraer tablas en página: %s", exc)
+
+                    # CRUCIAL: Liberar la caché interna de objetos de la página para no acumular RAM
+                    try:
+                        page.flush_cache()
                     except Exception:
                         pass
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("Fallo al procesar con pdfplumber (%s). Intentando respaldo pypdf...", exc)
+        finally:
+            stream.close()
 
     if not any(pages_text) and PdfReader is not None:
-        reader = PdfReader(io.BytesIO(file_bytes))
-        for page in reader.pages:
-            try:
-                pages_text.append(page.extract_text() or "")
-            except Exception:
-                pages_text.append("")
+        stream = io.BytesIO(file_bytes)
+        try:
+            reader = PdfReader(stream)
+            if reader.is_encrypted:
+                try:
+                    reader.decrypt("")
+                except Exception:
+                    raise ValueError("El archivo PDF está protegido con contraseña o cifrado no soportado.")
+
+            total_pages = len(reader.pages)
+            pages_to_scan = reader.pages[:page_limit]
+            pages_processed = len(pages_to_scan)
+
+            for page in pages_to_scan:
+                try:
+                    txt = page.extract_text() or ""
+                    if txt:
+                        pages_text.append(txt)
+                except Exception:
+                    pass
+        except Exception as exc:
+            logger.warning("Fallo de lectura con pypdf: %s", exc)
+        finally:
+            stream.close()
 
     # Concatenar también el contenido de las tablas al texto para mejorar búsquedas por regex
     table_lines = []
@@ -95,6 +164,16 @@ def extract_pdf_text_and_tables(file_bytes: bytes) -> Tuple[str, List[List[List[
     full_text = "\n".join(pages_text)
     if table_lines:
         full_text = full_text + "\n" + "\n".join(table_lines)
+
+    elapsed_ms = (time.time() - t0) * 1000.0
+    logger.info(
+        "PDF procesado exitosamente: %.1f KB, %d/%d págs en %.1f ms (%d tablas extraídas)",
+        len(file_bytes) / 1024.0,
+        pages_processed,
+        total_pages,
+        elapsed_ms,
+        len(all_tables),
+    )
 
     return full_text, all_tables
 

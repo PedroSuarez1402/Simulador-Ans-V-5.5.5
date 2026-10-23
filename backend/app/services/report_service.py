@@ -382,9 +382,14 @@ def render_profile_chart_png(
     if not puntos or len(puntos) < 2:
         draw.rectangle([left_m, top_m, left_m + plot_w, top_m + plot_h], outline=(40, 40, 40, 255), width=3)
         draw.text((left_m + 60, top_m + plot_h // 2), "Sin datos de perfil topográfico", fill=(80, 80, 80, 255), font=font_title)
-        out = io.BytesIO()
-        img.convert("RGB").save(out, format="PNG", dpi=(300, 300))
-        return out.getvalue()
+        rgb_conv = img.convert("RGB")
+        img.close()
+        try:
+            with io.BytesIO() as out:
+                rgb_conv.save(out, format="PNG", dpi=(300, 300), optimize=True)
+                return out.getvalue()
+        finally:
+            rgb_conv.close()
 
     dists = [float(p.distancia_km) for p in puntos]
     terr = [float(p.elevacion_terreno_m) for p in puntos]
@@ -595,19 +600,31 @@ def render_profile_chart_png(
     # Títulos rotados 90° para los ejes Y izquierdo y derecho: "Height Above Sea Level (meters)"
     y_title = "Height Above Sea Level (meters)"
     txt_img = Image.new("RGBA", (plot_h, 40), (255, 255, 255, 0))
-    txt_draw = ImageDraw.Draw(txt_img)
-    bbox_yt = txt_draw.textbbox((0, 0), y_title, font=font_label)
-    ytw = bbox_yt[2] - bbox_yt[0]
-    txt_draw.text(((plot_h - ytw) // 2, 4), y_title, fill=(15, 15, 15, 255), font=font_label)
+    try:
+        txt_draw = ImageDraw.Draw(txt_img)
+        bbox_yt = txt_draw.textbbox((0, 0), y_title, font=font_label)
+        ytw = bbox_yt[2] - bbox_yt[0]
+        txt_draw.text(((plot_h - ytw) // 2, 4), y_title, fill=(15, 15, 15, 255), font=font_label)
 
-    left_rot = txt_img.rotate(90, expand=True)
-    right_rot = txt_img.rotate(270, expand=True)
-    img.paste(left_rot, (32, top_m), left_rot)
-    img.paste(right_rot, (width - 72, top_m), right_rot)
+        left_rot = txt_img.rotate(90, expand=True)
+        right_rot = txt_img.rotate(270, expand=True)
+        try:
+            img.paste(left_rot, (32, top_m), left_rot)
+            img.paste(right_rot, (width - 72, top_m), right_rot)
+        finally:
+            left_rot.close()
+            right_rot.close()
+    finally:
+        txt_img.close()
 
-    out = io.BytesIO()
-    img.convert("RGB").save(out, format="PNG", dpi=(300, 300))
-    return out.getvalue()
+    rgb_conv = img.convert("RGB")
+    img.close()
+    try:
+        with io.BytesIO() as out:
+            rgb_conv.save(out, format="PNG", dpi=(300, 300), optimize=True)
+            return out.getvalue()
+    finally:
+        rgb_conv.close()
 
 
 class _NumberedLinkPlannerCanvas:
@@ -951,7 +968,8 @@ def generate_installation_report_pdf(
         height_a_m=request.height_a_m,
         height_b_m=request.height_b_m,
     )
-    rl_img = RLImage(io.BytesIO(png_bytes), width=6.85 * inch, height=2.62 * inch)
+    chart_buf = io.BytesIO(png_bytes)
+    rl_img = RLImage(chart_buf, width=6.85 * inch, height=2.62 * inch)
 
     profile_box = Table(
         [
@@ -1372,5 +1390,12 @@ def generate_installation_report_pdf(
 
         canvas.restoreState()
 
-    doc.build(story, onFirstPage=_draw_page_decorations, onLaterPages=_draw_page_decorations)
-    return buffer.getvalue()
+    try:
+        doc.build(story, onFirstPage=_draw_page_decorations, onLaterPages=_draw_page_decorations)
+        return buffer.getvalue()
+    finally:
+        buffer.close()
+        try:
+            chart_buf.close()
+        except Exception:
+            pass

@@ -613,8 +613,10 @@ def generate_link_kmz_bytes(
     )
 
     kmz_buffer = io.BytesIO()
-    with zipfile.ZipFile(kmz_buffer, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:
-        zf.writestr("doc.kml", kml_content.encode("utf-8"))
-        zf.writestr("files/profile_chart.png", png_bytes)
-
-    return kmz_buffer.getvalue()
+    try:
+        with zipfile.ZipFile(kmz_buffer, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr("doc.kml", kml_content.encode("utf-8"))
+            zf.writestr("files/profile_chart.png", png_bytes)
+        return kmz_buffer.getvalue()
+    finally:
+        kmz_buffer.close()
