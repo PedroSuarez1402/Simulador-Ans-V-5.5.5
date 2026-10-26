@@ -12,6 +12,11 @@ import {
   AlertTriangle,
   XCircle,
   X,
+  Plus,
+  Trash2,
+  Link2,
+  GitCommit,
+  Layers,
 } from 'lucide-react';
 
 export const LinkHeader: React.FC = () => {
@@ -20,6 +25,15 @@ export const LinkHeader: React.FC = () => {
     siteB,
     setSiteA,
     setSiteB,
+    sites,
+    activeHopIndex,
+    addSite,
+    removeSite,
+    setActiveHopIndex,
+    chainBudget,
+    chainProfile,
+    recalculateChain,
+    loadingChain,
     freqGhz,
     factorK,
     samples,
@@ -65,6 +79,9 @@ export const LinkHeader: React.FC = () => {
   const azimuthAB = profile?.azimut_ab_deg;
   const azimuthBA = profile?.azimut_ba_deg;
   const clearanceStatus = profile?.resumen_despeje?.estado_linea_vista;
+
+  const originLetter = String.fromCharCode(65 + activeHopIndex);
+  const destLetter = String.fromCharCode(65 + activeHopIndex + 1);
 
   return (
     <div className="w-full bg-slate-900 border-b border-slate-800 shadow-md">
@@ -149,21 +166,123 @@ export const LinkHeader: React.FC = () => {
         </div>
       </div>
 
+      {/* BARRA DE NAVEGACIÓN Y GESTIÓN MULTI-SALTO (A -> B -> C ...) */}
+      <div className="max-w-7xl mx-auto px-4 pt-2.5 pb-1 flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/60">
+        <div className="flex items-center gap-1.5 flex-wrap">
+          <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1 mr-1">
+            <Link2 className="w-3.5 h-3.5 text-sky-400" />
+            <span>Saltos:</span>
+          </span>
+          {sites.slice(0, sites.length - 1).map((_, idx) => {
+            const fromName = sites[idx]?.name || `Sitio ${idx + 1}`;
+            const toName = sites[idx + 1]?.name || `Sitio ${idx + 2}`;
+            const isActive = idx === activeHopIndex;
+            return (
+              <button
+                key={idx}
+                type="button"
+                onClick={() => setActiveHopIndex(idx)}
+                className={`flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold cursor-pointer transition-all border ${
+                  isActive
+                    ? 'bg-sky-600 text-white border-sky-400 shadow-md ring-1 ring-sky-400/50'
+                    : 'bg-slate-950/80 text-slate-300 border-slate-800 hover:border-slate-700 hover:text-white'
+                }`}
+              >
+                <span
+                  className={`w-4 h-4 rounded-full text-[10px] flex items-center justify-center font-bold ${
+                    isActive ? 'bg-white text-sky-700' : 'bg-slate-800 text-slate-300'
+                  }`}
+                >
+                  {idx + 1}
+                </span>
+                <span>
+                  {fromName} ➔ {toName}
+                </span>
+              </button>
+            );
+          })}
+
+          <button
+            type="button"
+            onClick={() => addSite()}
+            className="flex items-center gap-1 px-2.5 py-1 bg-emerald-950/80 hover:bg-emerald-900 text-emerald-300 border border-emerald-800/80 hover:border-emerald-600 rounded-lg text-xs font-semibold cursor-pointer transition-all shadow-sm"
+            title="Añadir un nuevo punto consecutivo a la cadena (Salto consecutivo)"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Añadir Salto ({String.fromCharCode(65 + sites.length)})</span>
+          </button>
+
+          {sites.length > 2 && (
+            <button
+              type="button"
+              onClick={() => removeSite(activeHopIndex + 1)}
+              className="flex items-center gap-1 px-2 py-1 bg-rose-950/60 hover:bg-rose-900 text-rose-300 border border-rose-800/60 rounded-lg text-xs cursor-pointer transition-all"
+              title="Eliminar el extremo destino de este salto y compactar la cadena"
+            >
+              <Trash2 className="w-3 h-3" />
+              <span>Quitar Salto {activeHopIndex + 1}</span>
+            </button>
+          )}
+        </div>
+
+        {/* Resumen Global E2E si hay más de 1 salto */}
+        {sites.length > 2 && (
+          <div className="flex items-center gap-3 text-xs flex-wrap bg-slate-950/90 px-3 py-1 rounded-lg border border-slate-800">
+            <div className="flex items-center gap-1 text-slate-300 font-mono">
+              <span className="text-slate-500 font-sans">Cadena Total:</span>
+              <strong className="text-sky-300">
+                {sites.length - 1} saltos ({sites.length} sitios)
+              </strong>
+            </div>
+            {chainProfile?.distancia_total_cadena_km !== undefined && (
+              <div className="flex items-center gap-1 font-mono text-slate-300">
+                <span className="text-slate-500 font-sans">Dist. Acum:</span>
+                <strong className="text-white">{chainProfile.distancia_total_cadena_km.toFixed(2)} km</strong>
+              </div>
+            )}
+            {chainBudget && (
+              <>
+                <div className="flex items-center gap-1 font-mono text-slate-300">
+                  <span className="text-slate-500 font-sans">Disp. E2E:</span>
+                  <strong className={chainBudget.cumple_99_99_global ? 'text-emerald-400' : 'text-amber-400'}>
+                    {chainBudget.disponibilidad_acumulada_pct.toFixed(4)}%
+                  </strong>
+                </div>
+                <div className="flex items-center gap-1 font-mono text-slate-300">
+                  <span className="text-slate-500 font-sans">Cuello Botella:</span>
+                  <strong className="text-sky-400">{chainBudget.capacidad_cuello_botella_mbps} Mbps</strong>
+                </div>
+              </>
+            )}
+            <button
+              type="button"
+              onClick={() => recalculateChain()}
+              disabled={loadingChain}
+              className="text-[11px] text-sky-400 hover:text-sky-300 cursor-pointer flex items-center gap-1 font-semibold"
+              title="Recalcular métricas de toda la cadena multi-salto"
+            >
+              <RefreshCw className={`w-3 h-3 ${loadingChain ? 'animate-spin' : ''}`} />
+              <span>E2E</span>
+            </button>
+          </div>
+        )}
+      </div>
+
       {/* Inputs de Sitios A y B */}
       <div className="max-w-7xl mx-auto px-4 py-3">
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          {/* SITIO A */}
+          {/* SITIO A / ORIGEN */}
           <div className="bg-slate-950/70 border border-sky-900/50 rounded-xl p-3 flex flex-col gap-2">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <span className="w-5 h-5 rounded-full bg-sky-600 text-white text-[11px] font-bold flex items-center justify-center">
-                  A
+                  {originLetter}
                 </span>
                 <input
                   type="text"
                   value={siteA.name}
                   onChange={(e) => setSiteA({ name: e.target.value })}
-                  placeholder="Nombre Sitio A"
+                  placeholder={`Nombre Sitio ${originLetter}`}
                   className="bg-transparent font-semibold text-sky-200 text-xs focus:outline-none border-b border-transparent hover:border-slate-700 focus:border-sky-500"
                 />
               </div>
@@ -232,18 +351,18 @@ export const LinkHeader: React.FC = () => {
             </div>
           </div>
 
-          {/* SITIO B */}
+          {/* SITIO B / DESTINO */}
           <div className="bg-slate-950/70 border border-red-900/50 rounded-xl p-3 flex flex-col gap-2">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <span className="w-5 h-5 rounded-full bg-red-600 text-white text-[11px] font-bold flex items-center justify-center">
-                  B
+                  {destLetter}
                 </span>
                 <input
                   type="text"
                   value={siteB.name}
                   onChange={(e) => setSiteB({ name: e.target.value })}
-                  placeholder="Nombre Sitio B"
+                  placeholder={`Nombre Sitio ${destLetter}`}
                   className="bg-transparent font-semibold text-red-200 text-xs focus:outline-none border-b border-transparent hover:border-slate-700 focus:border-red-500"
                 />
               </div>

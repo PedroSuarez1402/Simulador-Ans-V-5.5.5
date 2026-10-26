@@ -1,9 +1,8 @@
-"""Gestión de conexión y sesiones de base de datos con SQLModel / SQLAlchemy.
+"""Gestión de conexión y sesiones de base de datos MySQL con SQLModel / SQLAlchemy.
 
-Soporta SQLite (desarrollo/pruebas) y MySQL/PostgreSQL (producción) con:
+Configurado exclusivamente para MySQL (Laragon / Entorno de Producción) con:
 - Normalización automática de dialectos (mysql:// -> mysql+pymysql://).
-- Pool de conexiones configurable (pool_size, max_overflow, pool_recycle, pool_pre_ping).
-- Argumentos de concurrencia seguros para SQLite (check_same_thread=False).
+- Pool de conexiones configurable de alto rendimiento (pool_size, max_overflow, pool_recycle, pool_pre_ping).
 """
 
 from typing import Any, Dict, Generator, Tuple
@@ -12,7 +11,7 @@ from app.core.config import settings
 
 
 def get_engine_args() -> Tuple[str, Dict[str, Any]]:
-    """Calcula la URL y los argumentos de conexión apropiados para el dialecto configurado."""
+    """Calcula la URL y los argumentos de conexión optimizados para MySQL."""
     db_url = settings.get_database_url()
 
     # Normalizar esquemas MySQL genéricos para usar pymysql si no se especifica driver
@@ -21,16 +20,11 @@ def get_engine_args() -> Tuple[str, Dict[str, Any]]:
 
     engine_kwargs: Dict[str, Any] = {
         "echo": False,
+        "pool_size": settings.DB_POOL_SIZE,
+        "max_overflow": settings.DB_MAX_OVERFLOW,
+        "pool_recycle": settings.DB_POOL_RECYCLE,
+        "pool_pre_ping": settings.DB_POOL_PRE_PING,
     }
-
-    if db_url.startswith("sqlite"):
-        engine_kwargs["connect_args"] = {"check_same_thread": False}
-    else:
-        # Configuración de pool para producción (MySQL / PostgreSQL)
-        engine_kwargs["pool_size"] = settings.DB_POOL_SIZE
-        engine_kwargs["max_overflow"] = settings.DB_MAX_OVERFLOW
-        engine_kwargs["pool_recycle"] = settings.DB_POOL_RECYCLE
-        engine_kwargs["pool_pre_ping"] = settings.DB_POOL_PRE_PING
 
     return db_url, engine_kwargs
 

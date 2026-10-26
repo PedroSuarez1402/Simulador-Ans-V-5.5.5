@@ -4,8 +4,8 @@ import L from 'leaflet';
 import { useLinkStore } from '../store/useLinkStore';
 import { MapPin, Navigation, MousePointer, Mouse, Sparkles } from 'lucide-react';
 
-// Generador de iconos HTML nítidos para Sitio A (Azul) y Sitio B (Rojo)
-const createPinIcon = (label: 'A' | 'B', color: string) => {
+// Generador de iconos HTML nítidos para sitios con letras A, B, C, D...
+const createPinIcon = (label: string, color: string) => {
   return L.divIcon({
     className: 'custom-pin-icon',
     html: `
@@ -37,8 +37,11 @@ const createPinIcon = (label: 'A' | 'B', color: string) => {
   });
 };
 
-const iconA = createPinIcon('A', '#0284c7');
-const iconB = createPinIcon('B', '#dc2626');
+const getSiteColor = (idx: number, total: number): string => {
+  if (idx === 0) return '#0284c7'; // Azul (Origen A)
+  if (idx === total - 1) return '#dc2626'; // Rojo (Destino final)
+  return '#f59e0b'; // Ámbar/Naranja (Repetidor intermedio)
+};
 
 // Componente para forzar recálculo del tamaño del contenedor Leaflet (evita mapas grises o a medias)
 function LeafletResizer() {
@@ -135,7 +138,18 @@ function MouseWheelPlacer({
 }
 
 export const SiteMap: React.FC = () => {
-  const { siteA, siteB, setSiteA, setSiteB, profile, recalculateProfile } = useLinkStore();
+  const {
+    siteA,
+    siteB,
+    setSiteA,
+    setSiteB,
+    sites,
+    activeHopIndex,
+    setActiveHopIndex,
+    updateSite,
+    profile,
+    recalculateProfile,
+  } = useLinkStore();
 
   const debounceTimer = useRef<number | null>(null);
 
@@ -158,11 +172,11 @@ export const SiteMap: React.FC = () => {
     (site: 'A' | 'B', coords: { lat: number; lon: number }) => {
       if (site === 'A') {
         setSiteA({ lat: coords.lat, lon: coords.lon });
-        setWheelToast(`Sitio A colocado en ${coords.lat}, ${coords.lon}`);
+        setWheelToast(`Sitio Origen colocado en ${coords.lat}, ${coords.lon}`);
         setNextSite('B'); // El próximo clic con rueda colocará B
       } else {
         setSiteB({ lat: coords.lat, lon: coords.lon });
-        setWheelToast(`Sitio B colocado en ${coords.lat}, ${coords.lon}`);
+        setWheelToast(`Sitio Destino colocado en ${coords.lat}, ${coords.lon}`);
         setNextSite('A'); // El próximo clic con rueda colocará A
       }
 
@@ -174,47 +188,13 @@ export const SiteMap: React.FC = () => {
     [setSiteA, setSiteB, triggerDebouncedRecalculate]
   );
 
-  const posA: [number, number] = [siteA.lat, siteA.lon];
-  const posB: [number, number] = [siteB.lat, siteB.lon];
+  const allPositions = useMemo(() => {
+    return sites.map((s) => [s.lat, s.lon] as [number, number]);
+  }, [sites]);
 
   const bounds = useMemo(() => {
-    return L.latLngBounds([posA, posB]);
-  }, [siteA.lat, siteA.lon, siteB.lat, siteB.lon]);
-
-  // Arrastre interactivo de marcadores
-  const handlersA = useMemo(
-    () => ({
-      dragend(e: any) {
-        const marker = e.target;
-        if (marker != null) {
-          const latlng = marker.getLatLng();
-          setSiteA({
-            lat: Number(latlng.lat.toFixed(6)),
-            lon: Number(latlng.lng.toFixed(6)),
-          });
-          triggerDebouncedRecalculate();
-        }
-      },
-    }),
-    [setSiteA, triggerDebouncedRecalculate]
-  );
-
-  const handlersB = useMemo(
-    () => ({
-      dragend(e: any) {
-        const marker = e.target;
-        if (marker != null) {
-          const latlng = marker.getLatLng();
-          setSiteB({
-            lat: Number(latlng.lat.toFixed(6)),
-            lon: Number(latlng.lng.toFixed(6)),
-          });
-          triggerDebouncedRecalculate();
-        }
-      },
-    }),
-    [setSiteB, triggerDebouncedRecalculate]
-  );
+    return L.latLngBounds(allPositions);
+  }, [allPositions]);
 
   return (
     <div className="relative w-full h-[440px] min-h-[440px] rounded-xl overflow-hidden border border-slate-800 bg-slate-950 shadow-xl flex flex-col">
@@ -339,56 +319,81 @@ export const SiteMap: React.FC = () => {
             onPlacePoint={handlePlaceWithWheel}
           />
 
-          {/* Marcador Sitio A */}
-          <Marker
-            position={posA}
-            icon={iconA}
-            draggable={true}
-            eventHandlers={handlersA}
-          >
-            <Popup>
-              <div className="text-slate-900 text-xs p-1">
-                <strong className="text-sky-700 font-bold block">{siteA.name}</strong>
-                <div>Lat: {siteA.lat.toFixed(6)}°</div>
-                <div>Lon: {siteA.lon.toFixed(6)}°</div>
-                <div>Torre: {siteA.height_m} m</div>
-                <div className="text-[10px] text-slate-500 italic mt-1">
-                  * Arrastra este pin o pulsa la rueda del ratón en el mapa
-                </div>
-              </div>
-            </Popup>
-          </Marker>
+          {/* Marcadores de Todos los Sitios en la Cadena (A, B, C, D...) */}
+          {sites.map((s, idx) => {
+            const letter = String.fromCharCode(65 + idx);
+            const color = getSiteColor(idx, sites.length);
+            const icon = createPinIcon(letter, color);
+            const isFirst = idx === 0;
+            const isLast = idx === sites.length - 1;
+            const roleLabel = isFirst
+              ? 'Extremo Inicial (Origen)'
+              : isLast
+              ? 'Extremo Final (Destino)'
+              : `Repetidor Intermedio ${letter}`;
 
-          {/* Marcador Sitio B */}
-          <Marker
-            position={posB}
-            icon={iconB}
-            draggable={true}
-            eventHandlers={handlersB}
-          >
-            <Popup>
-              <div className="text-slate-900 text-xs p-1">
-                <strong className="text-red-600 font-bold block">{siteB.name}</strong>
-                <div>Lat: {siteB.lat.toFixed(6)}°</div>
-                <div>Lon: {siteB.lon.toFixed(6)}°</div>
-                <div>Torre: {siteB.height_m} m</div>
-                <div className="text-[10px] text-slate-500 italic mt-1">
-                  * Arrastra este pin o pulsa la rueda del ratón en el mapa
-                </div>
-              </div>
-            </Popup>
-          </Marker>
+            return (
+              <Marker
+                key={`${idx}_${s.name}`}
+                position={[s.lat, s.lon]}
+                icon={icon}
+                draggable={true}
+                eventHandlers={{
+                  dragend: (e: any) => {
+                    const latlng = e.target?.getLatLng();
+                    if (latlng) {
+                      updateSite(idx, {
+                        lat: Number(latlng.lat.toFixed(6)),
+                        lon: Number(latlng.lng.toFixed(6)),
+                      });
+                      triggerDebouncedRecalculate();
+                    }
+                  },
+                }}
+              >
+                <Popup>
+                  <div className="text-slate-900 text-xs p-1">
+                    <strong style={{ color }} className="font-bold block text-sm">
+                      {letter}: {s.name}
+                    </strong>
+                    <span className="text-[10px] text-slate-500 uppercase font-semibold block">
+                      {roleLabel}
+                    </span>
+                    <div className="mt-1 font-mono text-[11px]">Lat: {s.lat.toFixed(6)}°</div>
+                    <div className="font-mono text-[11px]">Lon: {s.lon.toFixed(6)}°</div>
+                    <div className="text-[11px]">
+                      Altura Torre: <strong>{s.height_m} m</strong>
+                    </div>
+                    <div className="text-[10px] text-slate-500 italic mt-1">
+                      * Arrastra este pin para ajustar ubicación en el mapa
+                    </div>
+                  </div>
+                </Popup>
+              </Marker>
+            );
+          })}
 
-          {/* Línea LOS en el mapa */}
-          <Polyline
-            positions={[posA, posB]}
-            pathOptions={{
-              color: '#dc2626',
-              weight: 3,
-              opacity: 0.9,
-              dashArray: '6, 6',
-            }}
-          />
+          {/* Líneas LOS para Cada Salto Consecutivo */}
+          {sites.slice(0, sites.length - 1).map((_, hopIdx) => {
+            const p1: [number, number] = [sites[hopIdx].lat, sites[hopIdx].lon];
+            const p2: [number, number] = [sites[hopIdx + 1].lat, sites[hopIdx + 1].lon];
+            const isActive = hopIdx === activeHopIndex;
+            return (
+              <Polyline
+                key={`hop_line_${hopIdx}`}
+                positions={[p1, p2]}
+                pathOptions={{
+                  color: isActive ? '#0284c7' : '#10b981',
+                  weight: isActive ? 5 : 3,
+                  opacity: isActive ? 1.0 : 0.75,
+                  dashArray: isActive ? undefined : '6, 6',
+                }}
+                eventHandlers={{
+                  click: () => setActiveHopIndex(hopIdx),
+                }}
+              />
+            );
+          })}
         </MapContainer>
       </div>
     </div>

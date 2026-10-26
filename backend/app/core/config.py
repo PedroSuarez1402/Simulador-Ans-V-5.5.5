@@ -16,10 +16,8 @@ class Settings(BaseSettings):
     VERSION: str = "1.0.0"
     API_V1_STR: str = "/api/v1"
 
-    # Base de Datos (SQLite local por defecto, configurable a PostgreSQL en producción)
-    # Ejemplo local: "sqlite:///./saf_link_planner.db"
-    # Ejemplo PostgreSQL: "postgresql+psycopg2://usuario:password@localhost:5432/saf_link_planner"
-    DATABASE_URL: str = "sqlite:///./saf_link_planner.db"
+    # Base de Datos (MySQL para producción y desarrollo en Laragon)
+    DATABASE_URL: str = "mysql+pymysql://root:Dios2024@localhost:3306/anslinks_v2"
 
     # Orígenes permitidos para CORS (Frontend en React / Vite / Vue)
     CORS_ORIGINS: List[str] = [
@@ -61,16 +59,10 @@ class Settings(BaseSettings):
     )
 
     def get_database_url(self) -> str:
-        """Devuelve la URL de conexión activa normalizando rutas relativas de SQLite."""
+        """Devuelve la URL de conexión activa normalizando esquemas MySQL."""
         url = self.DATABASE_URL
-        if url.startswith("sqlite:///./") or url.startswith("sqlite:///"):
-            from pathlib import Path
-            backend_dir = Path(__file__).resolve().parent.parent.parent
-            prefix = "sqlite:///./" if url.startswith("sqlite:///./") else "sqlite:///"
-            rel_file = url[len(prefix):]
-            if not Path(rel_file).is_absolute():
-                abs_path = (backend_dir / rel_file).resolve().as_posix()
-                return f"sqlite:///{abs_path}"
+        if url.startswith("mysql://"):
+            return "mysql+pymysql://" + url[len("mysql://"):]
         return url
 
 

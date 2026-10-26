@@ -11,15 +11,32 @@ from app.core.config import settings
 from app.core.database import get_session
 from app.models.antenna import Antenna
 from app.models.radio import Radio
-from app.schemas.report import BOMItemSchema, DefaultBOMRequest, InstallationReportRequest
+from app.schemas.report import (
+    BOMItemSchema,
+    ChainDefaultBOMRequest,
+    ChainInstallationReportRequest,
+    DefaultBOMRequest,
+    InstallationReportRequest,
+)
 from app.schemas.rf import RFBudgetRequest
 from app.services.geo_service import haversine_distance
-from app.services.kmz_service import generate_link_kmz_bytes
-from app.services.report_service import generate_default_bom, generate_installation_report_pdf
+from app.services.kmz_service import export_chain_kmz_3d, generate_link_kmz_bytes
+from app.services.report_service import (
+    generate_chain_bom,
+    generate_chain_installation_report_pdf,
+    generate_default_bom,
+    generate_installation_report_pdf,
+)
 
 router = APIRouter()
 
-# Semáforo de control de concurrencia para generación pesada de documentos e imágenes
+# Semáforo de control de concurrencia para generación pesada de documentos e imágenes.
+# NOTA DE ARQUITECTURA:
+# - Este límite es por proceso de trabajo (worker de Uvicorn/FastAPI).
+# - Los endpoints de generación de PDF y KMZ están definidos intencionalmente como funciones
+#   síncronas ('def' en lugar de 'async def'). Esto instruye a FastAPI a ejecutarlos dentro del
+#   pool de hilos de Starlette (anyio.to_thread.run_sync), evitando que el bloqueo de acquire()
+#   y el cálculo CPU/Pillow bloqueen el bucle de eventos principal (asyncio event loop).
 _REPORT_SEMAPHORE = threading.BoundedSemaphore(settings.MAX_CONCURRENT_REPORT_JOBS)
 
 
@@ -219,4 +236,88 @@ def create_link_kmz_3d(
         media_type="application/vnd.google-earth.kmz",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
+
+
+# =============================================================================
+# ENDPOINTS PARA REPORTES Y BOM DE ENLACES ENCADENADOS (MULTI-SALTO)
+# =============================================================================
+
+@router.post(
+    "/chain-bom",
+    response_model=List[BOMItemSchema],
+    status_code=status.HTTP_200_OK,
+    summary="Generar BOM consolidado para cadena multi-salto",
+    description="Calcula la lista de materiales consolidada para toda la cadena, considerando repetidores intermedios.",
+)
+def get_chain_bom(
+    request: ChainDefaultBOMRequest,
+    session: Session = Depends(get_session),
+) -> List[BOMItemSchema]:
+    """Genera la lista de materiales para una cadena de saltos."""
+    return generate_chain_bom(request.hops, session=session)
+
+
+@router.post(
+    "/chain-pdf",
+    status_code=status.HTTP_200_OK,
+    summary="Generar Reporte Ejecutivo de Instalación PDF para Cadena Multi-Salto",
+    description="Construye un documento PDF corporativo multi-página con el resumen general, perfiles y BOM consolidado.",
+)
+def create_chain_installation_report_pdf(
+    request: ChainInstallationReportRequest,
+    session: Session = Depends(get_session),
+) -> Response:
+    """Genera el reporte PDF consolidado para la red de enlaces encadenados."""
+    acquired = _REPORT_SEMAPHORE.acquire(timeout=20.0)
+    if not acquired:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Servidor ocupado generando otros reportes técnicos. Por favor reintente en unos segundos.",
+        )
+    try:
+        pdf_bytes = generate_chain_installation_report_pdf(request, session=session)
+    finally:
+        _REPORT_SEMAPHORE.release()
+
+    safe_title = re.sub(r"[^A-Za-z0-9_-]+", "_", request.project_name).strip("_") or "Proyecto_MultiSalto"
+    filename = f"Reporte_Cadena_{safe_title}.pdf"
+
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'inline; filename="{filename}"'},
+    )
+
+
+@router.post(
+    "/chain-kmz",
+    status_code=status.HTTP_200_OK,
+    summary="Exportar Cadena Multi-Salto Completa a KMZ 3D para Google Earth",
+    description="Empaqueta todas las torres, líneas de vista y tubos de Fresnel 3D de la cadena completa.",
+)
+def export_chain_kmz(
+    request: ChainInstallationReportRequest,
+    session: Session = Depends(get_session),
+) -> Response:
+    """Exporta el modelo 3D de la cadena completa a archivo KMZ."""
+    acquired = _REPORT_SEMAPHORE.acquire(timeout=20.0)
+    if not acquired:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Servidor ocupado generando otros modelos KMZ 3D. Por favor reintente en unos segundos.",
+        )
+    try:
+        kmz_bytes = export_chain_kmz_3d(request, session=session)
+    finally:
+        _REPORT_SEMAPHORE.release()
+
+    safe_title = re.sub(r"[^A-Za-z0-9_-]+", "_", request.project_name).strip("_") or "Cadena_MultiSalto"
+    filename = f"Red_3D_{safe_title}.kmz"
+
+    return Response(
+        content=kmz_bytes,
+        media_type="application/vnd.google-earth.kmz",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
 

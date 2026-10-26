@@ -2,11 +2,19 @@
 
 import math
 from typing import Any, Dict, List, Optional
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlmodel import Session
 from app.core.database import get_session
 from app.models.radio import Radio
-from app.schemas.rf import MCSModeResult, RFBudgetRequest, RFBudgetResponse
+from app.schemas.rf import (
+    ChainRFBudgetRequest,
+    ChainRFBudgetResponse,
+    HopRFBudgetInput,
+    HopRFBudgetResult,
+    MCSModeResult,
+    RFBudgetRequest,
+    RFBudgetResponse,
+)
 from app.services.geo_service import free_space_path_loss
 
 router = APIRouter()
@@ -280,4 +288,99 @@ def compute_rf_budget(
         recomendaciones=recomendaciones,
         tabla_mcs=tabla_mcs,
     )
+
+
+@router.post(
+    "/chain-budget",
+    response_model=ChainRFBudgetResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Calcular balance RF y disponibilidad acumulada para cadena multi-salto",
+    description=(
+        "Evalúa cada salto individual y calcula la disponibilidad en serie extremo a extremo (producto "
+        "de disponibilidades), tiempo fuera de servicio anual total y throughput cuello de botella."
+    ),
+)
+def compute_chain_rf_budget(
+    request: ChainRFBudgetRequest,
+    session: Session = Depends(get_session),
+) -> ChainRFBudgetResponse:
+    """Calcula el balance RF compuesto y disponibilidad acumulada para una cadena multi-salto."""
+    if not request.hops:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="La cadena debe contener al menos un salto para calcular presupuesto RF.",
+        )
+
+    hop_results: List[HopRFBudgetResult] = []
+    total_dist_km = 0.0
+    cum_avail_fraction = 1.0
+    total_downtime_min = 0.0
+    min_capacity_mbps = float("inf")
+    all_comply = True
+
+    for h_in in request.hops:
+        single_req = RFBudgetRequest(
+            distancia_km=h_in.distancia_km,
+            frecuencia_ghz=h_in.frecuencia_ghz,
+            potencia_tx_dbm=h_in.potencia_tx_dbm,
+            ganancia_antena_a_dbi=h_in.ganancia_antena_a_dbi,
+            ganancia_antena_b_dbi=h_in.ganancia_antena_b_dbi,
+            perdidas_adicionales_db=h_in.perdidas_adicionales_db,
+            sensibilidad_rx_dbm=h_in.sensibilidad_rx_dbm,
+            margen_disponibilidad_min_db=h_in.margen_disponibilidad_min_db,
+            ancho_canal_mhz=h_in.ancho_canal_mhz,
+            factor_k=h_in.factor_k,
+            k_geo=h_in.k_geo,
+            radio_id=h_in.radio_id,
+            sensibilidad_rx_map=h_in.sensibilidad_rx_map,
+            throughput_radio_gbps=h_in.throughput_radio_gbps,
+        )
+
+        b_res = compute_rf_budget(single_req, session=session)
+        total_dist_km += b_res.distancia_km
+        cum_avail_fraction *= (b_res.disponibilidad_estimada_pct / 100.0)
+        total_downtime_min += b_res.tiempo_fuera_servicio_min_anual
+        if b_res.capacidad_util_mbps < min_capacity_mbps:
+            min_capacity_mbps = b_res.capacidad_util_mbps
+        if not b_res.cumple_99_99:
+            all_comply = False
+
+        hop_results.append(
+            HopRFBudgetResult(
+                hop_index=h_in.hop_index,
+                site_from_name=h_in.site_from_name,
+                site_to_name=h_in.site_to_name,
+                budget=b_res,
+            )
+        )
+
+    cum_avail_pct = round(cum_avail_fraction * 100.0, 4)
+    cumple_global = all_comply and (cum_avail_pct >= 99.99)
+    eff_cap = round(min_capacity_mbps, 1) if min_capacity_mbps != float("inf") else 0.0
+
+    if cumple_global:
+        eval_global = (
+            f"CADENA MULTI-SALTO CERTIFICADA (99.99% ITU-R): {len(request.hops)} saltos consecutivos "
+            f"con distancia acumulada de {total_dist_km:.2f} km. Disponibilidad compuesta extremo a extremo: "
+            f"{cum_avail_pct:.4f}% ({total_downtime_min:.1f} min/año fuera de servicio). "
+            f"Capacidad útil garantizada (cuello de botella): {eff_cap} Mbps."
+        )
+    else:
+        eval_global = (
+            f"CADENA MULTI-SALTO DEGRADADA: Disponibilidad compuesta {cum_avail_pct:.4f}% "
+            f"({total_downtime_min:.1f} min/año fuera de servicio). Capacidad cuello de botella: {eff_cap} Mbps. "
+            f"Se requiere reforzar margen de desvanecimiento en saltos críticos para alcanzar 99.99% E2E."
+        )
+
+    return ChainRFBudgetResponse(
+        total_hops=len(request.hops),
+        distancia_total_km=round(total_dist_km, 3),
+        disponibilidad_acumulada_pct=cum_avail_pct,
+        tiempo_fuera_servicio_total_min_anual=round(total_downtime_min, 1),
+        capacidad_cuello_botella_mbps=eff_cap,
+        cumple_99_99_global=cumple_global,
+        evaluacion_global=eval_global,
+        hops=hop_results,
+    )
+
 

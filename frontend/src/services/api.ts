@@ -1,5 +1,17 @@
 import axios from 'axios';
-import { Antenna, BOMItem, ProfilePoint, ProfileResponse, Radio, RFBudgetResponse } from '../types';
+import {
+  Antenna,
+  BOMItem,
+  ChainHopReportConfig,
+  ChainProfileResponse,
+  ChainRFBudgetResponse,
+  HopRFBudgetInput,
+  ProfilePoint,
+  ProfileResponse,
+  Radio,
+  RFBudgetResponse,
+  SiteConfig,
+} from '../types';
 
 const api = axios.create({
   baseURL: '/api/v1',
@@ -238,4 +250,68 @@ export async function downloadLinkKmz3D(params: {
   });
   return res.data;
 }
+
+// =============================================================================
+// SERVICIOS PARA ENLACES ENCADENADOS MULTI-SALTO (A -> B -> C ...)
+// =============================================================================
+
+export async function computeChainProfile(params: {
+  sites: SiteConfig[];
+  frecuencia_ghz: number;
+  factor_k: number;
+  samples_per_hop: number;
+  provider?: string;
+  suavizado?: boolean;
+}): Promise<ChainProfileResponse> {
+  const res = await api.post<ChainProfileResponse>('/elevation/chain-profile', params);
+  return res.data;
+}
+
+export async function computeChainRFBudget(params: {
+  hops: HopRFBudgetInput[];
+}): Promise<ChainRFBudgetResponse> {
+  const res = await api.post<ChainRFBudgetResponse>('/rf/chain-budget', params);
+  return res.data;
+}
+
+export async function fetchChainBOM(params: {
+  hops: ChainHopReportConfig[];
+}): Promise<BOMItem[]> {
+  const res = await api.post<BOMItem[]>('/report/chain-bom', params);
+  return res.data;
+}
+
+export async function downloadChainInstallationReportPdf(params: {
+  project_name: string;
+  client_name: string;
+  engineer_name: string;
+  organization: string;
+  phone: string;
+  email: string;
+  report_date?: string;
+  hops: ChainHopReportConfig[];
+  bom_items?: BOMItem[];
+}): Promise<Blob> {
+  const res = await api.post('/report/chain-pdf', params, {
+    responseType: 'blob',
+  });
+  return res.data;
+}
+
+export async function downloadChainKmz3D(params: {
+  project_name: string;
+  client_name: string;
+  engineer_name: string;
+  organization: string;
+  phone: string;
+  email: string;
+  report_date?: string;
+  hops: ChainHopReportConfig[];
+}): Promise<Blob> {
+  const res = await api.post('/report/chain-kmz', params, {
+    responseType: 'blob',
+  });
+  return res.data;
+}
+
 

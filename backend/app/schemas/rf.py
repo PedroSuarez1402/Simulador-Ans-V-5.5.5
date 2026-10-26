@@ -78,3 +78,58 @@ class RFBudgetResponse(BaseModel):
     recomendaciones: List[str]
     tabla_mcs: List[MCSModeResult] = Field(default_factory=list)
 
+
+# =============================================================================
+# ESQUEMAS PARA PRESUPUESTO RF DE ENLACES ENCADENADOS (MULTI-SALTO)
+# =============================================================================
+
+class HopRFBudgetInput(BaseModel):
+    """Parámetros RF para un salto individual dentro de una cadena multi-salto."""
+
+    hop_index: int = Field(..., description="Índice del salto (0 = A->B, 1 = B->C, ...)")
+    site_from_name: str = Field(default="Sitio A", description="Nombre del sitio origen del salto")
+    site_to_name: str = Field(default="Sitio B", description="Nombre del sitio destino del salto")
+    distancia_km: float = Field(..., gt=0.0, description="Distancia geodésica del salto en km")
+    frecuencia_ghz: float = Field(default=5.8, gt=0.1)
+    potencia_tx_dbm: float = Field(default=24.0)
+    ganancia_antena_a_dbi: float = Field(default=30.0, ge=0.0)
+    ganancia_antena_b_dbi: float = Field(default=30.0, ge=0.0)
+    perdidas_adicionales_db: float = Field(default=2.0, ge=0.0)
+    sensibilidad_rx_dbm: float = Field(default=-85.0)
+    margen_disponibilidad_min_db: float = Field(default=28.0, ge=0.0)
+    ancho_canal_mhz: int = Field(default=80, gt=0)
+    factor_k: float = Field(default=1.333, gt=0.1)
+    k_geo: float = Field(default=3.6e-7, gt=0.0)
+    radio_id: Optional[int] = None
+    sensibilidad_rx_map: Optional[Dict[str, Any]] = None
+    throughput_radio_gbps: Optional[float] = None
+
+
+class HopRFBudgetResult(BaseModel):
+    """Resultado del presupuesto RF de un salto individual en la cadena."""
+
+    hop_index: int
+    site_from_name: str
+    site_to_name: str
+    budget: RFBudgetResponse
+
+
+class ChainRFBudgetRequest(BaseModel):
+    """Solicitud de evaluación del balance RF y disponibilidad para una cadena completa de saltos."""
+
+    hops: List[HopRFBudgetInput] = Field(..., min_length=1, description="Lista ordenada de saltos consecutivos")
+
+
+class ChainRFBudgetResponse(BaseModel):
+    """Resultado analítico global de la cadena de radioenlaces encadenados."""
+
+    total_hops: int
+    distancia_total_km: float
+    disponibilidad_acumulada_pct: float
+    tiempo_fuera_servicio_total_min_anual: float
+    capacidad_cuello_botella_mbps: float
+    cumple_99_99_global: bool
+    evaluacion_global: str
+    hops: List[HopRFBudgetResult]
+
+

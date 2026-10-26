@@ -1,7 +1,7 @@
-# 📡 ANSLINKS v2.0 — Simulador Profesional de Radioenlaces Punto a Punto (PTP)
+# 📡 ANSLINKS v2.0 — Simulador Profesional de Radioenlaces Punto a Punto (PTP) y Multihop
 **ANSCOMUNICACIONES S.A.S.**
 
-ANSLINKS es una plataforma de ingeniería de telecomunicaciones para la simulación, dimensionamiento y planificación de radioenlaces de microondas Punto a Punto (PTP). Permite calcular perfiles topográficos de alta resolución, zonas de Fresnel, obstrucciones por vegetación (dosel arbóreo satelital) y edificaciones 2.5D, presupuesto de potencia (Link Budget), disponibilidad técnica anual según **ITU-R P.530-17**, generación de **Lista de Materiales (BOM)** y exportación de **Reportes Ejecutivos de Instalación en PDF** (estilo Cambium LINKPlanner).
+ANSLINKS es una plataforma de ingeniería de telecomunicaciones para la simulación, dimensionamiento y planificación de radioenlaces de microondas Punto a Punto (PTP) y enlaces encadenados **Multihop (A → B → C...)**. Permite calcular perfiles topográficos de alta resolución, zonas de Fresnel, obstrucciones por vegetación (dosel arbóreo satelital) y edificaciones 2.5D, presupuesto de potencia (Link Budget), disponibilidad técnica anual según **ITU-R P.530-17**, generación de **Lista de Materiales (BOM)**, exportación de **Modelos 3D en KMZ para Google Earth Pro** y **Reportes Ejecutivos de Instalación en PDF** (estilo Cambium LINKPlanner).
 
 ---
 
@@ -11,7 +11,7 @@ ANSLINKS es una plataforma de ingeniería de telecomunicaciones para la simulaci
 2. [Requisitos del Servidor / Entorno](#-2-requisitos-del-servidor--entorno)
 3. [Instalación Paso a Paso](#-3-instalación-paso-a-paso)
 4. [Configuración de las APIs y Variables de Entorno](#-4-configuración-de-las-apis-y-variables-de-entorno)
-5. [Instalación y Configuración de la Base de Datos](#-5-instalación-y-configuración-de-la-base-de-datos)
+5. [Instalación y Configuración de la Base de Datos MySQL](#-5-instalación-y-configuración-de-la-base-de-datos-mysql)
 6. [Cómo Ejecutar el Proyecto (Pruebas y Servidor)](#-6-cómo-ejecutar-el-proyecto-pruebas-y-servidor)
 7. [Despliegue en Servidor de Producción (Linux + Nginx + Systemd)](#-7-despliegue-en-servidor-de-producción-linux--nginx--systemd)
 8. [Verificación de Estado y Solución de Problemas](#-8-verificación-de-estado-y-solución-de-problemas)
@@ -24,14 +24,14 @@ ANSLINKS es una plataforma de ingeniería de telecomunicaciones para la simulaci
 El sistema está construido bajo una arquitectura moderna **Full-Stack desacoplada**:
 
 * **`backend/` (API REST con FastAPI + Python)**:
-  * Motor matemático de geodesia (Haversine, azimut verdadero/magnético, inclinación/tilt, curvatura terrestre $K$).
+  * Motor matemático de geodesia (Haversine, azimut verdadero/magnético, inclinación/tilt, curvatura terrestre $K$) con soporte para saltos individuales y cadenas multihop.
   * Cálculo de pérdidas en espacio libre (FSPL), margen de desvanecimiento (Fade Margin) y disponibilidad multipaso/lluvia bajo estándar **ITU-R P.530-17**.
-  * Integración con APIs geoespaciales de elevación, vegetación satelital y estructuras.
-  * ORM **SQLModel / SQLAlchemy** con control de migraciones mediante **Alembic** (compatible con **SQLite** y **PostgreSQL**).
-  * Generador de reportes ejecutivos PDF en alta resolución (`ReportLab` + `Pillow`) e ingesta inteligente de datasheets de equipos RF desde archivos PDF (`pdfplumber`) y Excel/CSV (`openpyxl`).
+  * Integración con APIs geoespaciales de elevación, vegetación satelital y estructuras con caché acotado LRU + TTL en memoria.
+  * ORM **SQLModel / SQLAlchemy** conectado exclusivamente a **MySQL** (`pymysql`) con pool de conexiones de alto rendimiento (`pool_size`, `max_overflow`, `pool_recycle`, `pool_pre_ping`) y migraciones con **Alembic**.
+  * Generador de reportes ejecutivos PDF en alta resolución (`ReportLab` + `Pillow`), exportador 3D georreferenciado **KMZ** (`kmz_service.py`) e ingesta inteligente de datasheets de equipos RF desde archivos PDF (`pdfplumber`) y Excel/CSV (`openpyxl`).
 * **`frontend/` (SPA Interactiva con React + TypeScript + Vite)**:
-  * Interfaz gráfica reactiva con estado global en **Zustand** (recálculo geométrico en 0 ms al ajustar alturas de torre, factor $K$ o vegetación).
-  * Cartografía interactiva 2D con **Leaflet** (colocación rápida de sitios con clic de rueda central del ratón o arrastre de pines).
+  * Interfaz gráfica reactiva con estado global en **Zustand** (recálculo geométrico en 0 ms al ajustar alturas de torre, factor $K$, vegetación o saltos encadenados).
+  * Cartografía interactiva 2D con **Leaflet** (colocación rápida de sitios A, B, C, D... con clic de rueda central del ratón o arrastre de pines).
   * Gráfico de perfil topográfico interactivo con **Plotly.js** y editor puntual/masivo de obstáculos, árboles y edificios.
   * Módulo **Biblioteca RF** para administrar radios y antenas, cargar hojas de datos PDF o importar lotes masivos por Excel/CSV.
 * **`legacy_streamlit/` (Versión Monolítica de Respaldo)**:
@@ -41,23 +41,23 @@ El sistema está construido bajo una arquitectura moderna **Full-Stack desacopla
 
 ## 📋 2. Requisitos del Servidor / Entorno
 
-Antes de subir o instalar el proyecto en el servidor de pruebas, asegúrate de contar con:
+Antes de subir o instalar el proyecto en el servidor, asegúrate de contar con:
 
-* **Sistema Operativo**: Linux (Ubuntu 22.04 / 24.04 LTS, Debian 12 recomendados para servidor) o Windows 10/11 / Windows Server.
-* **Python**: Versión **3.10 o superior** (`3.10`, `3.11` o `3.12`) con `pip` y `venv`.
+* **Sistema Operativo**: Linux (Ubuntu 22.04 / 24.04 LTS, Debian 12 recomendados para servidor) o Windows 10/11 / Windows Server (Laragon).
+* **Python**: Versión **3.10 o superior** (`3.10`, `3.11`, `3.12` o superior) con `pip` y `venv`.
 * **Node.js**: Versión **18.x LTS o 20.x LTS+** (incluyendo `npm`).
 * **Git**: Para clonar y actualizar el repositorio.
 * **Base de Datos**:
-  * **Para pruebas rápidas**: **SQLite 3** (viene incluido por defecto en Python; no requiere instalar ningún motor externo).
-  * **Para producción (opcional)**: **PostgreSQL 14+**.
+  * **Motor Requerido**: **MySQL 8.0+ / MariaDB 10.6+** (en Laragon para Windows o `mysql-server` en Linux). Driver de Python incluido en `requirements.txt`: `pymysql`.
 * **Conexión a Internet saliente en el servidor**: Necesaria para que el backend consulte las APIs de elevación topográfica, OpenStreetMap y Google Earth Engine.
 * **Puertos de red**:
+  * `3306` (Motor MySQL local)
   * `8000` (API Backend FastAPI)
   * `5173` (Servidor Frontend Vite en modo prueba) o `80` / `443` (si usas Nginx/Apache en producción).
 
 > 💡 **Comandos rápidos para instalar prerrequisitos en Ubuntu / Debian:**
 > ```bash
-> sudo apt update && sudo apt install -y git python3 python3-venv python3-pip nodejs npm
+> sudo apt update && sudo apt install -y git python3 python3-venv python3-pip nodejs npm mysql-server
 > ```
 
 ---
@@ -143,8 +143,25 @@ PROJECT_NAME="Simulador de Radioenlaces PTP API"
 VERSION="1.0.0"
 API_V1_STR="/api/v1"
 
-# Base de Datos (SQLite por defecto para pruebas rápidas)
-DATABASE_URL="sqlite:///./saf_link_planner.db"
+# Base de Datos (MySQL - Laragon / Producción)
+DATABASE_URL="mysql+pymysql://root:Dios2024@localhost:3306/anslinks_v2"
+
+# Parámetros del Pool de Conexiones MySQL
+DB_POOL_SIZE=5
+DB_MAX_OVERFLOW=10
+DB_POOL_RECYCLE=1800
+DB_POOL_PRE_PING=true
+
+# Optimización de Memoria y Cachés LRU + TTL
+CANOPY_CACHE_MAX_SIZE=500
+CANOPY_CACHE_TTL_SECONDS=86400
+BUILDINGS_CACHE_MAX_SIZE=500
+BUILDINGS_CACHE_TTL_SECONDS=86400
+
+# Concurrencia y Límites de Carga
+MAX_CONCURRENT_REPORT_JOBS=3
+MAX_DATASHEET_UPLOAD_SIZE_MB=25
+MAX_DATASHEET_PDF_PAGES=20
 
 # Orígenes CORS permitidos (Agrega aquí la IP o dominio de tu servidor)
 CORS_ORIGINS=["http://localhost:3000","http://localhost:5173","http://127.0.0.1:5173","*"]
@@ -161,7 +178,7 @@ GOOGLE_MAPS_API_KEY=""
 
 | Servicio / API | ¿Para qué sirve en ANSLINKS? | ¿Requiere API Key? | Cómo configurarla |
 | :--- | :--- | :---: | :--- |
-| **1. Open-Meteo Elevation API** *(Copernicus DEM 30m)* | Obtiene el perfil topográfico del terreno entre Sitio A y Sitio B de forma predeterminada si no hay clave de Google Maps. | **No (Gratuita)** | Viene lista por defecto en `OPEN_METEO_ELEVATION_URL="https://api.open-meteo.com/v1/elevation"`. |
+| **1. Open-Meteo Elevation API** *(Copernicus DEM 30m)* | Obtiene el perfil topográfico del terreno entre sitios de forma predeterminada si no hay clave de Google Maps. | **No (Gratuita)** | Viene lista por defecto en `OPEN_METEO_ELEVATION_URL="https://api.open-meteo.com/v1/elevation"`. |
 | **2. Open-Elevation API** | Proveedor de respaldo (fallback automático) en caso de que Open-Meteo alcance límite de peticiones (HTTP 429). | **No (Gratuita)** | Integrada automáticamente en `elevation_service.py`. No requiere configuración. |
 | **3. Google Maps Elevation API** *(Opcional - Alta Precisión)* | Proveedor prioritario de elevación topográfica de alta resolución (fidelidad idéntica a Cambium LINKPlanner). | **Sí (Opcional)** | 1. En [Google Cloud Console](https://console.cloud.google.com/), habilita **Maps Elevation API**.<br>2. Crea una API Key y colócala en `backend/.env` en `GOOGLE_MAPS_API_KEY="AIzaSy..."` (o guárdala en `data/google_maps_api_key.txt`).<br>*Si se deja vacía, el sistema usa Open-Meteo automáticamente.* |
 | **4. Google Earth Engine (GEE)** *(ETH Canopy 10m + Google Open Buildings 2.5D)* | Detecta automáticamente la altura real de los árboles (dosel vegetal ETH Zurich 10m / GEDI) y la altura de edificaciones 2.5D a lo largo del enlace. | **Sí (Proyecto GCP / GEE gratuito para investigación/pruebas)** | 1. Registra un proyecto en [Google Earth Engine](https://code.earthengine.google.com/).<br>2. Pon el ID de tu proyecto en `EE_PROJECT="tu-proyecto-gee"` dentro de `backend/.env`.<br>3. En la terminal del servidor (con `.venv` activo), ejecuta:<br>`earthengine authenticate`<br>*(En un servidor sin interfaz gráfica usa `earthengine authenticate --auth_mode=notebook` y pega el token).*<br>*Si no se configura GEE, el perfil seguirá funcionando sin errores y podrás agregar/editar árboles y edificios manualmente.* |
@@ -170,50 +187,67 @@ GOOGLE_MAPS_API_KEY=""
 
 ---
 
-## 🗄️ 5. Instalación y Configuración de la Base de Datos
+## 🗄️ 5. Instalación y Configuración de la Base de Datos MySQL
 
-El backend utiliza **SQLModel (SQLAlchemy)** y **Alembic** para gestionar tres tablas principales:
+El backend utiliza exclusivamente **MySQL** a través de **SQLModel (SQLAlchemy)**, el driver **`pymysql`** y **Alembic** para gestionar tres tablas principales:
 * `radios`: Catálogo técnico de radios (frecuencias, potencia TX, anchos de canal, mapa de sensibilidad RX por modulación).
 * `antennas`: Catálogo técnico de antenas (ganancias, apertura de haz, diámetro, aislamiento, VSWR).
-* `projects`: Proyectos de enlaces guardados.
-
-Puedes elegir entre **SQLite** (ideal para tu prueba en servidor, sin instalar nada extra) o **PostgreSQL**.
+* `projects`: Proyectos de enlaces guardados (enlaces punto a punto y cadenas multihop).
 
 ---
 
-### Opción A: Usar SQLite (Recomendado para subir y probar rápido)
+### Opción A: Configuración de MySQL en Windows (Laragon)
 
-1. Verifica que en `backend/.env` esté activa la línea:
-   ```env
-   DATABASE_URL="sqlite:///./saf_link_planner.db"
-   ```
-   *(El archivo `saf_link_planner.db` se creará o actualizará automáticamente dentro de la carpeta `backend/`).*
-
----
-
-### Opción B: Usar PostgreSQL (Opcional para entornos de producción)
-
-Si prefieres conectar el servidor a una base de datos PostgreSQL:
-
-1. Instala el driver de PostgreSQL en el entorno virtual de Python:
-   ```bash
-   pip install psycopg2-binary
-   ```
-2. Crea la base de datos y el usuario en PostgreSQL:
+1. Inicia **Laragon** y asegúrate de que el servicio **MySQL** esté activo en el puerto `3306`.
+2. Abre la consola de MySQL o HeidiSQL en Laragon y crea la base de datos `anslinks_v2` (si aún no existe):
    ```sql
-   CREATE USER anslinks_user WITH PASSWORD 'tu_password_seguro';
-   CREATE DATABASE saf_link_planner OWNER anslinks_user;
+   CREATE DATABASE IF NOT EXISTS anslinks_v2 CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
    ```
-3. Actualiza `DATABASE_URL` en `backend/.env`:
+3. Verifica en `backend/.env` la cadena de conexión y los parámetros del pool de conexiones:
    ```env
-   DATABASE_URL="postgresql+psycopg2://anslinks_user:tu_password_seguro@localhost:5432/saf_link_planner"
+   DATABASE_URL="mysql+pymysql://root:Dios2024@localhost:3306/anslinks_v2"
+   DB_POOL_SIZE=5
+   DB_MAX_OVERFLOW=10
+   DB_POOL_RECYCLE=1800
+   DB_POOL_PRE_PING=true
    ```
 
 ---
 
-### Paso 5.1. Ejecutar las Migraciones (Crear las tablas en la Base de Datos)
+### Opción B: Configuración de MySQL en Servidor Linux (Ubuntu / Debian)
 
-Con tu entorno virtual `.venv` activado, entra a la carpeta `backend/` y ejecuta Alembic para crear todas las tablas e índices:
+1. Asegúrate de que el servicio MySQL esté activo en el servidor:
+   ```bash
+   sudo systemctl enable mysql
+   sudo systemctl start mysql
+   ```
+2. Entra al monitor de MySQL y crea la base de datos `anslinks_v2` junto con el usuario y permisos:
+   ```bash
+   sudo mysql -u root -p
+   ```
+   Dentro de la consola SQL ejecuta:
+   ```sql
+   CREATE DATABASE IF NOT EXISTS anslinks_v2 CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+   ALTER USER 'root'@'localhost' IDENTIFIED WITH mysql_native_password BY 'Dios2024';
+   GRANT ALL PRIVILEGES ON anslinks_v2.* TO 'root'@'localhost';
+   FLUSH PRIVILEGES;
+   EXIT;
+   ```
+   *(Opcionalmente puedes crear un usuario dedicado y ajustar el usuario/contraseña en `DATABASE_URL` dentro de `backend/.env`).*
+3. Verifica que en `backend/.env` esté configurada la conexión hacia MySQL:
+   ```env
+   DATABASE_URL="mysql+pymysql://root:Dios2024@localhost:3306/anslinks_v2"
+   DB_POOL_SIZE=5
+   DB_MAX_OVERFLOW=10
+   DB_POOL_RECYCLE=1800
+   DB_POOL_PRE_PING=true
+   ```
+
+---
+
+### Paso 5.1. Ejecutar las Migraciones en MySQL (Crear las tablas)
+
+Con tu entorno virtual `.venv` activado, entra a la carpeta `backend/` y ejecuta Alembic para crear todas las tablas e índices en `anslinks_v2`:
 
 ```bash
 cd backend
@@ -221,7 +255,7 @@ alembic upgrade head
 cd ..
 ```
 
-> ✅ **Resultado esperado**: Alembic aplicará las migraciones (`d3e3f70d4f87` -> `a466e4d844c1`) creando las tablas `antennas`, `radios` y `projects`.
+> ✅ **Resultado esperado**: Alembic aplicará las migraciones (`d3e3f70d4f87` -> `a466e4d844c1`) creando las tablas `antennas`, `radios` y `projects` en tu base de datos MySQL `anslinks_v2`.
 
 ---
 
@@ -427,11 +461,8 @@ Una vez iniciado el backend, puedes ejecutar estas pruebas rápidas desde la ter
   * Asegúrate de haber iniciado Vite y Uvicorn con `--host 0.0.0.0` (si usas `127.0.0.1` solo aceptará conexiones locales dentro del mismo servidor).
 * **La lista de Radios y Antenas aparece vacía**:
   * Asegúrate de haber corrido `alembic upgrade head` dentro de `backend/` y que exista la carpeta `legacy_streamlit/data/` con `radios.json` y `antennas.json`. Luego ejecuta `curl -X POST http://127.0.0.1:8000/api/v1/catalog/seed`.
-* **Error de permisos al escribir en SQLite (`readonly database`) en Linux**:
-  * Asegúrate de que el usuario que ejecuta Uvicorn sea dueño de la carpeta `backend/` y del archivo `backend/saf_link_planner.db`:
-    ```bash
-    sudo chown -R $USER:$USER /ruta/a/Simulador-Ans-V-5.5.5/backend
-    ```
+* **Error de conexión a MySQL**:
+  * Verifica que MySQL esté corriendo en Laragon (puerto 3306) y que las credenciales en `backend/.env` coincidan con tu usuario y contraseña de MySQL.
 
 ---
 
@@ -454,8 +485,9 @@ Simulador-Ans-V-5.5.5/
 │       ├── services/                 # Motores de cálculo:
 │       │   ├── geo_service.py        # Geodesia, Fresnel, curvatura K y FSPL
 │       │   ├── elevation_service.py  # Google Elevation API, Open-Meteo y Open-Elevation
-│       │   ├── canopy_service.py     # Árboles GEE (ETH/GEDI), edificios 2.5D y OSM Overpass
-│       │   ├── report_service.py     # Generador de Reporte Ejecutivo PDF (300 DPI) y BOM
+│       │   ├── canopy_service.py     # Árboles GEE (ETH/GEDI), edificios 2.5D y OSM Overpass (Caché LRU+TTL)
+│       │   ├── report_service.py     # Generador de Reporte Ejecutivo PDF y BOM (PTP y Multihop)
+│       │   ├── kmz_service.py        # Exportador 3D georreferenciado KMZ para Google Earth Pro
 │       │   └── datasheet_service.py  # Lector inteligente de PDFs y plantillas Excel/CSV
 │       └── api/v1/                   # Endpoints REST (/elevation, /canopy, /rf, /report, /catalog)
 │

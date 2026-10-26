@@ -92,3 +92,52 @@ class CanopyProfileResponse(BaseModel):
     total_intrusiones_fresnel: int
     estado_general: str
 
+
+# =============================================================================
+# ESQUEMAS PARA ENLACES ENCADENADOS (MULTI-SALTO A -> B -> C ...)
+# =============================================================================
+
+class SiteNodeSchema(BaseModel):
+    """Representa un sitio geográfico dentro de una cadena multi-salto."""
+
+    name: str = Field(default="Sitio", max_length=120, description="Nombre descriptivo del sitio")
+    lat: float = Field(..., ge=-90.0, le=90.0, description="Latitud en grados decimales")
+    lon: float = Field(..., ge=-180.0, le=180.0, description="Longitud en grados decimales")
+    height_m: float = Field(default=20.0, ge=0.0, description="Altura de antena sobre terreno (m AGL)")
+
+
+class ChainHopProfileResponse(BaseModel):
+    """Resultado del perfil topográfico para un salto individual dentro de la cadena."""
+
+    hop_index: int = Field(..., description="Índice secuencial del salto (0 = A->B, 1 = B->C, ...)")
+    site_from: SiteNodeSchema
+    site_to: SiteNodeSchema
+    profile: ProfileResponse
+
+
+class ChainProfileRequest(BaseModel):
+    """Solicitud de cálculo de perfil topográfico para una cadena consecutiva de sitios (A -> B -> C ...)."""
+
+    sites: List[SiteNodeSchema] = Field(
+        ...,
+        min_length=2,
+        description="Lista ordenada de al menos 2 sitios consecutivos",
+    )
+    frecuencia_ghz: float = Field(default=5.80, gt=0.1, description="Frecuencia central de portadora en GHz")
+    factor_k: float = Field(default=1.333, gt=0.1, description="Factor de refracción atmosférica K")
+    samples_per_hop: int = Field(default=100, ge=10, le=512, description="Muestras de elevación por salto")
+    provider: str = Field(default="Auto", description="Proveedor DEM ('Auto', 'Google', 'Open-Meteo')")
+    suavizado: bool = Field(default=True, description="Aplicar filtro de suavizado a la grilla DEM")
+
+
+class ChainProfileResponse(BaseModel):
+    """Respuesta consolidada para la cadena de enlaces consecutivos."""
+
+    total_sites: int
+    total_hops: int
+    distancia_total_cadena_km: float
+    hops: List[ChainHopProfileResponse]
+    despeje_minimo_global_m: float
+    estado_global: str
+
+

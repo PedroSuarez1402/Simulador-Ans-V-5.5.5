@@ -140,3 +140,94 @@ export interface BOMItem {
   description: string;
   category?: string | null;
 }
+
+// =============================================================================
+// MODELOS PARA ENLACES ENCADENADOS MULTI-SALTO (A -> B -> C ...)
+// =============================================================================
+
+export interface SiteNode {
+  id: string;
+  name: string;
+  lat: number;
+  lon: number;
+  height_m: number;
+}
+
+export interface ChainHopProfile {
+  hop_index: number;
+  site_from: SiteConfig;
+  site_to: SiteConfig;
+  profile: ProfileResponse;
+}
+
+export interface ChainProfileResponse {
+  total_sites: number;
+  total_hops: number;
+  distancia_total_cadena_km: number;
+  hops: ChainHopProfile[];
+  despeje_minimo_global_m: number;
+  estado_global: string;
+}
+
+export interface HopRFBudgetInput {
+  hop_index: number;
+  site_from_name: string;
+  site_to_name: string;
+  distancia_km: number;
+  frecuencia_ghz: number;
+  potencia_tx_dbm: number;
+  ganancia_antena_a_dbi: number;
+  ganancia_antena_b_dbi: number;
+  perdidas_adicionales_db: number;
+  sensibilidad_rx_dbm: number;
+  margen_disponibilidad_min_db: number;
+  ancho_canal_mhz: number;
+  factor_k: number;
+  radio_id?: number | null;
+  sensibilidad_rx_map?: Record<string, any> | null;
+  throughput_radio_gbps?: number | null;
+}
+
+export interface HopRFBudgetResult {
+  hop_index: number;
+  site_from_name: string;
+  site_to_name: string;
+  budget: RFBudgetResponse;
+}
+
+export interface ChainRFBudgetResponse {
+  total_hops: number;
+  distancia_total_km: number;
+  disponibilidad_acumulada_pct: number;
+  tiempo_fuera_servicio_total_min_anual: number;
+  capacidad_cuello_botella_mbps: number;
+  cumple_99_99_global: boolean;
+  evaluacion_global: string;
+  hops: HopRFBudgetResult[];
+}
+
+export interface ChainHopReportConfig {
+  hop_index: number;
+  site_from_name: string;
+  lat_a: number;
+  lon_a: number;
+  height_a_m: number;
+  site_to_name: string;
+  lat_b: number;
+  lon_b: number;
+  height_b_m: number;
+  radio_a_id?: number | null;
+  radio_b_id?: number | null;
+  antenna_a_id?: number | null;
+  antenna_b_id?: number | null;
+  symmetric: boolean;
+  frecuencia_ghz: number;
+  ancho_canal_mhz: number;
+  potencia_tx_dbm: number;
+  perdidas_adicionales_db: number;
+  factor_k: number;
+  capacidad_requerida_mbps: number;
+  margen_disponibilidad_min_db: number;
+  puntos: ProfilePoint[];
+}
+

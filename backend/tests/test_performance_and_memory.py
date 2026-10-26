@@ -4,7 +4,7 @@ Cubre:
 1. BoundedTTLCache (límite de tamaño maxsize, política de desalojo LRU, TTL, concurrencia multihilo).
 2. Generación determinista de imágenes y reportes PDF/KMZ (sin fugas de buffers BytesIO o lienzos Pillow).
 3. Ingesta y validación de datasheets PDF (límites de tamaño, firma %PDF-, flushing de caché de páginas).
-4. Persistencia y configuración desacoplada del motor de base de datos (SQLite/MySQL).
+4. Persistencia y conexión optimizada al motor de base de datos MySQL.
 5. Preservación estricta de cálculos y fórmulas de telecomunicaciones RF.
 """
 
@@ -327,22 +327,25 @@ def test_validate_pdf_bytes_rules():
 
 
 # =============================================================================
-# 4. PRUEBAS DE BASE DE DATOS Y NORMALIZACIÓN DE MOTOR
+# 4. PRUEBAS DE BASE DE DATOS Y NORMALIZACIÓN DE MOTOR MYSQL
 # =============================================================================
 
 def test_database_engine_args_normalization():
-    """Verifica que get_engine_args aplique los argumentos de pool adecuados según el dialecto."""
+    """Verifica que get_engine_args configure exclusivamente el motor MySQL con su connection pooling."""
     active_url, kwargs = get_engine_args()
 
-    # Si la URL activa es SQLite
-    if active_url.startswith("sqlite"):
-        assert "connect_args" in kwargs
-        assert kwargs["connect_args"].get("check_same_thread") is False
-    else:
-        # En MySQL / PostgreSQL debe configurar el pool
-        assert "pool_size" in kwargs
-        assert "pool_recycle" in kwargs
-        assert kwargs["pool_recycle"] >= 300
+    # Debe ser dialecto MySQL con driver pymysql
+    assert active_url.startswith("mysql+pymysql://")
+    assert "anslinks_v2" in active_url
+
+    # En MySQL debe configurar el pool de alto rendimiento
+    assert "pool_size" in kwargs
+    assert kwargs["pool_size"] >= 5
+    assert "max_overflow" in kwargs
+    assert kwargs["max_overflow"] >= 10
+    assert "pool_recycle" in kwargs
+    assert kwargs["pool_recycle"] >= 300
+    assert kwargs.get("pool_pre_ping") is True
 
 
 # =============================================================================

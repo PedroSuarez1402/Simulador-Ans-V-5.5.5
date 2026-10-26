@@ -69,16 +69,34 @@ async def parse_datasheet_pdf(
     session: Session = Depends(get_session),
 ) -> Dict[str, Any]:
     """Analiza un PDF de radio o antena y retorna las referencias detectadas."""
-    content = await file.read()
-    if not content:
-        raise HTTPException(status_code=400, detail="El archivo PDF subido está vacío (0 bytes).")
-
     max_bytes = settings.MAX_DATASHEET_UPLOAD_SIZE_MB * 1024 * 1024
-    if len(content) > max_bytes:
+    chunk_size = 64 * 1024
+    chunks = []
+    total_read = 0
+
+    try:
+        while True:
+            chunk = await file.read(chunk_size)
+            if not chunk:
+                break
+            total_read += len(chunk)
+            if total_read > max_bytes:
+                raise HTTPException(
+                    status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                    detail=f"El archivo excede el tamaño máximo permitido de {settings.MAX_DATASHEET_UPLOAD_SIZE_MB} MB.",
+                )
+            chunks.append(chunk)
+    finally:
+        await file.close()
+
+    if total_read == 0:
         raise HTTPException(
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-            detail=f"El archivo excede el tamaño máximo permitido de {settings.MAX_DATASHEET_UPLOAD_SIZE_MB} MB ({len(content) / 1024 / 1024:.2f} MB).",
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="El archivo PDF subido está vacío (0 bytes).",
         )
+
+    content = b"".join(chunks)
+    del chunks
 
     if b"%PDF-" not in content[:1024]:
         raise HTTPException(
@@ -169,9 +187,34 @@ async def import_bulk_catalog(
     """Importa masivamente radios o antenas desde Excel/CSV."""
     if kind not in ("radios", "antennas"):
         raise HTTPException(status_code=400, detail="El tipo debe ser 'radios' o 'antennas'.")
-    content = await file.read()
-    if not content:
-        raise HTTPException(status_code=400, detail="El archivo subido está vacío.")
+    max_bytes = settings.MAX_DATASHEET_UPLOAD_SIZE_MB * 1024 * 1024
+    chunk_size = 64 * 1024
+    chunks = []
+    total_read = 0
+
+    try:
+        while True:
+            chunk = await file.read(chunk_size)
+            if not chunk:
+                break
+            total_read += len(chunk)
+            if total_read > max_bytes:
+                raise HTTPException(
+                    status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                    detail=f"El archivo excede el tamaño máximo permitido de {settings.MAX_DATASHEET_UPLOAD_SIZE_MB} MB.",
+                )
+            chunks.append(chunk)
+    finally:
+        await file.close()
+
+    if total_read == 0:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="El archivo subido está vacío (0 bytes).",
+        )
+
+    content = b"".join(chunks)
+    del chunks
     filename = file.filename or f"lote_{kind}.xlsx"
 
     try:

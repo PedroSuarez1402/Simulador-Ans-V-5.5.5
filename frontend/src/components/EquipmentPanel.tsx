@@ -37,6 +37,11 @@ export const EquipmentPanel: React.FC = () => {
     setLinkParams,
     budget,
     budgetError,
+    sites,
+    activeHopIndex,
+    chainBudget,
+    siteA,
+    siteB,
   } = useLinkStore();
 
   const [showMcsModal, setShowMcsModal] = useState(false);
@@ -84,11 +89,18 @@ export const EquipmentPanel: React.FC = () => {
       <div className="flex flex-col gap-3.5">
         {/* Encabezado */}
         <div className="flex flex-wrap items-center justify-between pb-2 border-b border-slate-800 gap-2">
-          <div className="flex items-center gap-2">
-            <Zap className="w-4 h-4 text-amber-400" />
-            <h3 className="font-bold text-slate-100 text-xs tracking-wider uppercase">
-              📡 Equipo de Radio y Presupuesto RF (ITU-R 99.99%)
-            </h3>
+          <div className="flex items-center gap-2 flex-wrap">
+            <div className="flex items-center gap-2">
+              <Zap className="w-4 h-4 text-amber-400" />
+              <h3 className="font-bold text-slate-100 text-xs tracking-wider uppercase">
+                📡 Equipo de Radio y Presupuesto RF
+              </h3>
+            </div>
+            {sites.length > 2 && (
+              <span className="text-[10px] font-bold text-sky-400 bg-sky-950 px-2 py-0.5 rounded border border-sky-800">
+                Salto {activeHopIndex + 1}: {siteA.name} ➔ {siteB.name}
+              </span>
+            )}
           </div>
 
           <div className="flex items-center gap-2">
@@ -499,6 +511,49 @@ export const EquipmentPanel: React.FC = () => {
                 <p className="opacity-85 text-[10px] leading-relaxed">{budget.evaluacion_viabilidad}</p>
               </div>
             </div>
+
+            {/* Rendimiento Consolidado de la Cadena Multi-Salto */}
+            {sites.length > 2 && chainBudget && (
+              <div className="bg-slate-950/90 border border-sky-900/60 rounded-xl p-3 flex flex-col gap-2 shadow-inner">
+                <div className="flex items-center justify-between pb-1.5 border-b border-slate-800">
+                  <div className="flex items-center gap-1.5 text-xs font-bold text-sky-300">
+                    <span>⛓️ Rendimiento Extremo a Extremo de la Cadena ({sites.length - 1} Saltos)</span>
+                  </div>
+                  <span
+                    className={`text-[10px] font-bold font-mono px-2 py-0.5 rounded border ${
+                      chainBudget.cumple_99_99_global
+                        ? 'bg-emerald-950 text-emerald-400 border-emerald-700'
+                        : 'bg-amber-950 text-amber-400 border-amber-700'
+                    }`}
+                  >
+                    {chainBudget.cumple_99_99_global ? '✓ 99.99% E2E OK' : '⚠ Degradado E2E'}
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 gap-2 text-center text-xs">
+                  <div className="bg-slate-900/80 p-2 rounded border border-slate-800">
+                    <span className="text-[10px] text-slate-400 block">Disp. Compuesta</span>
+                    <strong className="text-emerald-400 font-mono">
+                      {chainBudget.disponibilidad_acumulada_pct.toFixed(4)}%
+                    </strong>
+                  </div>
+                  <div className="bg-slate-900/80 p-2 rounded border border-slate-800">
+                    <span className="text-[10px] text-slate-400 block">Cuello de Botella</span>
+                    <strong className="text-sky-400 font-mono">
+                      {chainBudget.capacidad_cuello_botella_mbps} Mbps
+                    </strong>
+                  </div>
+                  <div className="bg-slate-900/80 p-2 rounded border border-slate-800">
+                    <span className="text-[10px] text-slate-400 block">Outage E2E Total</span>
+                    <strong className="text-amber-400 font-mono">
+                      {chainBudget.tiempo_fuera_servicio_total_min_anual.toFixed(1)} min/año
+                    </strong>
+                  </div>
+                </div>
+                <p className="text-[10px] text-slate-400 italic">
+                  {chainBudget.evaluacion_global}
+                </p>
+              </div>
+            )}
           </div>
         )}
 

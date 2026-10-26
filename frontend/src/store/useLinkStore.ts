@@ -1,6 +1,8 @@
 import { create } from 'zustand';
 import {
   Antenna,
+  ChainProfileResponse,
+  ChainRFBudgetResponse,
   ExclusionZone,
   ManualObstacle,
   ProfileResponse,
@@ -10,6 +12,8 @@ import {
 } from '../types';
 import {
   computeCanopyProfile,
+  computeChainProfile,
+  computeChainRFBudget,
   computeElevationProfile,
   computeRFBudget,
   fetchAntennas,
@@ -18,9 +22,17 @@ import {
 } from '../services/api';
 
 interface LinkState {
-  // Sitios A y B
+  // Sitios A y B (compatibilidad directa con salto activo)
   siteA: SiteConfig;
   siteB: SiteConfig;
+
+  // Cadena de Sitios Consecutivos (Multi-Salto A -> B -> C ...)
+  sites: SiteConfig[];
+  activeHopIndex: number;
+  chainProfile: ChainProfileResponse | null;
+  chainBudget: ChainRFBudgetResponse | null;
+  loadingChain: boolean;
+  chainError: string | null;
 
   // Parámetros de Propagación
   freqGhz: number;
@@ -66,6 +78,11 @@ interface LinkState {
   // Acciones
   setSiteA: (updates: Partial<SiteConfig>) => void;
   setSiteB: (updates: Partial<SiteConfig>) => void;
+  addSite: (customSite?: Partial<SiteConfig>) => void;
+  removeSite: (index: number) => void;
+  updateSite: (index: number, updates: Partial<SiteConfig>) => void;
+  setActiveHopIndex: (index: number) => void;
+  recalculateChain: () => Promise<void>;
   setEeProject: (project: string) => void;
   setSelectedSampleIndex: (idx: number | null) => void;
   setPointTreeHeight: (sampleIndex: number, heightM: number) => void;
@@ -293,6 +310,17 @@ export const useLinkStore = create<LinkState>((set, get) => ({
     height_m: 30.0,
   },
 
+  // Cadena de Sitios Consecutivos (Multi-Salto A -> B -> C ...)
+  sites: [
+    { name: 'ALPINA', lat: 4.91714, lon: -73.94213, height_m: 24.0 },
+    { name: 'NODO ZIPAQUIRÁ', lat: 5.03668, lon: -73.98858, height_m: 30.0 },
+  ],
+  activeHopIndex: 0,
+  chainProfile: null,
+  chainBudget: null,
+  loadingChain: false,
+  chainError: null,
+
   freqGhz: 6.14,
   factorK: 1.333,
   samples: 256,
@@ -333,6 +361,10 @@ export const useLinkStore = create<LinkState>((set, get) => ({
   setSiteA: (updates) => {
     set((state) => {
       const nextSiteA = { ...state.siteA, ...updates };
+      const nextSites = [...state.sites];
+      if (nextSites[state.activeHopIndex]) {
+        nextSites[state.activeHopIndex] = nextSiteA;
+      }
       let nextProfile = state.profile;
       if (
         updates.height_m !== undefined &&
@@ -349,7 +381,7 @@ export const useLinkStore = create<LinkState>((set, get) => ({
           state.obstacles
         );
       }
-      return { siteA: nextSiteA, profile: nextProfile };
+      return { siteA: nextSiteA, sites: nextSites, profile: nextProfile };
     });
     if (updates.height_m !== undefined) {
       get().recalculateBudget();
@@ -360,6 +392,10 @@ export const useLinkStore = create<LinkState>((set, get) => ({
   setSiteB: (updates) => {
     set((state) => {
       const nextSiteB = { ...state.siteB, ...updates };
+      const nextSites = [...state.sites];
+      if (nextSites[state.activeHopIndex + 1]) {
+        nextSites[state.activeHopIndex + 1] = nextSiteB;
+      }
       let nextProfile = state.profile;
       if (
         updates.height_m !== undefined &&
@@ -376,10 +412,154 @@ export const useLinkStore = create<LinkState>((set, get) => ({
           state.obstacles
         );
       }
-      return { siteB: nextSiteB, profile: nextProfile };
+      return { siteB: nextSiteB, sites: nextSites, profile: nextProfile };
     });
     if (updates.height_m !== undefined) {
       get().recalculateBudget();
+    }
+  },
+
+  // Añadir un nuevo sitio consecutivo a la cadena (e.g. Sitio C, Sitio D...)
+  addSite: (customSite) => {
+    const state = get();
+    const count = state.sites.length;
+    const charCode = 65 + count; // 'C' for 2, 'D' for 3, etc.
+    const defaultLetter = charCode <= 90 ? String.fromCharCode(charCode) : `${count + 1}`;
+    const lastSite = state.sites[state.sites.length - 1];
+
+    const newSite: SiteConfig = {
+      name: customSite?.name || `SITIO ${defaultLetter}`,
+      lat: customSite?.lat ?? Number((lastSite.lat + 0.05).toFixed(6)),
+      lon: customSite?.lon ?? Number((lastSite.lon - 0.04).toFixed(6)),
+      height_m: customSite?.height_m ?? 25.0,
+    };
+
+    const nextSites = [...state.sites, newSite];
+    const newHopIdx = nextSites.length - 2;
+
+    set({
+      sites: nextSites,
+      activeHopIndex: newHopIdx,
+      siteA: nextSites[newHopIdx],
+      siteB: nextSites[newHopIdx + 1],
+      profile: null,
+      budget: null,
+    });
+
+    get().recalculateProfile();
+    get().recalculateChain();
+  },
+
+  // Eliminar un sitio de la cadena
+  removeSite: (index) => {
+    const state = get();
+    if (state.sites.length <= 2) return; // Mínimo 2 sitios
+
+    const nextSites = state.sites.filter((_, idx) => idx !== index);
+    const nextHopIdx = Math.min(state.activeHopIndex, nextSites.length - 2);
+
+    set({
+      sites: nextSites,
+      activeHopIndex: nextHopIdx,
+      siteA: nextSites[nextHopIdx],
+      siteB: nextSites[nextHopIdx + 1],
+      profile: null,
+      budget: null,
+    });
+
+    get().recalculateProfile();
+    get().recalculateChain();
+  },
+
+  // Actualizar cualquier sitio específico por índice
+  updateSite: (index, updates) => {
+    set((state) => {
+      const nextSites = [...state.sites];
+      if (!nextSites[index]) return state;
+      nextSites[index] = { ...nextSites[index], ...updates };
+
+      let nextSiteA = state.siteA;
+      let nextSiteB = state.siteB;
+      if (index === state.activeHopIndex) {
+        nextSiteA = nextSites[index];
+      }
+      if (index === state.activeHopIndex + 1) {
+        nextSiteB = nextSites[index];
+      }
+
+      return {
+        sites: nextSites,
+        siteA: nextSiteA,
+        siteB: nextSiteB,
+      };
+    });
+  },
+
+  // Cambiar de salto activo en inspección
+  setActiveHopIndex: (index) => {
+    const state = get();
+    if (index < 0 || index >= state.sites.length - 1) return;
+    if (index === state.activeHopIndex) return;
+
+    const nextSiteA = state.sites[index];
+    const nextSiteB = state.sites[index + 1];
+
+    set({
+      activeHopIndex: index,
+      siteA: nextSiteA,
+      siteB: nextSiteB,
+      profile: null,
+      budget: null,
+      profileError: null,
+    });
+
+    get().recalculateProfile();
+  },
+
+  // Recalcular métricas consolidadas de la cadena completa (DEM + ITU-R P0)
+  recalculateChain: async () => {
+    const state = get();
+    if (state.sites.length < 2) return;
+
+    set({ loadingChain: true, chainError: null });
+    try {
+      const chainProf = await computeChainProfile({
+        sites: state.sites,
+        frecuencia_ghz: state.freqGhz,
+        factor_k: state.factorK,
+        samples_per_hop: 100,
+      });
+
+      const hopInputs = chainProf.hops.map((h) => ({
+        hop_index: h.hop_index,
+        site_from_name: h.site_from.name,
+        site_to_name: h.site_to.name,
+        distancia_km: h.profile.distancia_total_km,
+        frecuencia_ghz: state.freqGhz,
+        potencia_tx_dbm: state.txPowerDbm,
+        ganancia_antena_a_dbi: 30.0,
+        ganancia_antena_b_dbi: 30.0,
+        perdidas_adicionales_db: state.additionalLossesDb,
+        sensibilidad_rx_dbm: state.rxSensitivityDbm,
+        margen_disponibilidad_min_db: state.minFadeMarginDb,
+        ancho_canal_mhz: state.channelMhz,
+        factor_k: state.factorK,
+        radio_id: state.selectedRadioAId,
+      }));
+
+      const chainBudg = await computeChainRFBudget({ hops: hopInputs });
+
+      set({
+        chainProfile: chainProf,
+        chainBudget: chainBudg,
+        loadingChain: false,
+      });
+    } catch (err: any) {
+      console.error('Error calculando cadena multi-salto:', err);
+      set({
+        loadingChain: false,
+        chainError: err?.response?.data?.detail || 'Error calculando cadena multi-salto.',
+      });
     }
   },
 

@@ -7,7 +7,8 @@ import { EquipmentPanel } from './components/EquipmentPanel';
 import { ObstacleEditor } from './components/ObstacleEditor';
 import { CatalogManager } from './components/CatalogManager';
 import { ReportModal } from './components/ReportModal';
-import { downloadLinkKmz3D } from './services/api';
+import { downloadChainKmz3D, downloadLinkKmz3D } from './services/api';
+import { ChainHopReportConfig } from './types';
 import {
   ExternalLink,
   Database,
@@ -37,6 +38,8 @@ export const App: React.FC = () => {
     factorK,
     requiredCapacityMbps,
     minFadeMarginDb,
+    sites,
+    activeHopIndex,
   } = useLinkStore();
 
   // Modo de visualización superior: 'split' | 'profile' | 'map' | 'catalog'
@@ -47,44 +50,87 @@ export const App: React.FC = () => {
   const handleQuickExportKmz = async () => {
     setDownloadingKmz(true);
     try {
-      const kmzBlob = await downloadLinkKmz3D({
-        project_name: `TICKET 3755 - Enlace ${siteA.name} a ${siteB.name}`,
-        client_name: 'CIRION / Proyecto Corporativo',
-        engineer_name: 'Ing. José Alejandro Díaz Guevara',
-        organization: 'ANSCOMUNICACIONES S.A.S',
-        phone: '3186687434',
-        email: 'soportediseno2@anscomunicaciones.com.co',
-        site_a_name: siteA.name,
-        lat_a: siteA.lat,
-        lon_a: siteA.lon,
-        height_a_m: siteA.height_m,
-        site_b_name: siteB.name,
-        lat_b: siteB.lat,
-        lon_b: siteB.lon,
-        height_b_m: siteB.height_m,
-        radio_a_id: selectedRadioAId,
-        radio_b_id: selectedRadioBId,
-        antenna_a_id: selectedAntennaAId,
-        antenna_b_id: selectedAntennaBId,
-        symmetric: symmetricEquipment,
-        frecuencia_ghz: freqGhz,
-        ancho_canal_mhz: channelMhz,
-        potencia_tx_dbm: txPowerDbm,
-        perdidas_adicionales_db: additionalLossesDb,
-        factor_k: factorK,
-        capacidad_requerida_mbps: requiredCapacityMbps,
-        margen_disponibilidad_min_db: minFadeMarginDb,
-        puntos: profile?.puntos || [],
-      });
+      let kmzBlob: Blob;
+      let filename = 'Enlace_3D.kmz';
+
+      if (sites.length > 2) {
+        const hopsPayload: ChainHopReportConfig[] = sites.slice(0, sites.length - 1).map((_, i) => ({
+          hop_index: i,
+          site_from_name: sites[i].name,
+          lat_a: sites[i].lat,
+          lon_a: sites[i].lon,
+          height_a_m: sites[i].height_m,
+          site_to_name: sites[i + 1].name,
+          lat_b: sites[i + 1].lat,
+          lon_b: sites[i + 1].lon,
+          height_b_m: sites[i + 1].height_m,
+          radio_a_id: selectedRadioAId,
+          radio_b_id: selectedRadioBId,
+          antenna_a_id: selectedAntennaAId,
+          antenna_b_id: selectedAntennaBId,
+          symmetric: symmetricEquipment,
+          frecuencia_ghz: freqGhz,
+          ancho_canal_mhz: channelMhz,
+          potencia_tx_dbm: txPowerDbm,
+          perdidas_adicionales_db: additionalLossesDb,
+          factor_k: factorK,
+          capacidad_requerida_mbps: requiredCapacityMbps,
+          margen_disponibilidad_min_db: minFadeMarginDb,
+          puntos: i === activeHopIndex && profile ? profile.puntos : [],
+        }));
+
+        kmzBlob = await downloadChainKmz3D({
+          project_name: `TICKET 3755 - Red Multi-Salto (${sites.length - 1} Saltos)`,
+          client_name: 'CIRION / Proyecto Corporativo',
+          engineer_name: 'Ing. José Alejandro Díaz Guevara',
+          organization: 'ANSCOMUNICACIONES S.A.S',
+          phone: '3186687434',
+          email: 'soportediseno2@anscomunicaciones.com.co',
+          hops: hopsPayload,
+        });
+        filename = `Red_3D_MultiSalto_${sites.length - 1}_Saltos.kmz`;
+      } else {
+        kmzBlob = await downloadLinkKmz3D({
+          project_name: `TICKET 3755 - Enlace ${siteA.name} a ${siteB.name}`,
+          client_name: 'CIRION / Proyecto Corporativo',
+          engineer_name: 'Ing. José Alejandro Díaz Guevara',
+          organization: 'ANSCOMUNICACIONES S.A.S',
+          phone: '3186687434',
+          email: 'soportediseno2@anscomunicaciones.com.co',
+          site_a_name: siteA.name,
+          lat_a: siteA.lat,
+          lon_a: siteA.lon,
+          height_a_m: siteA.height_m,
+          site_b_name: siteB.name,
+          lat_b: siteB.lat,
+          lon_b: siteB.lon,
+          height_b_m: siteB.height_m,
+          radio_a_id: selectedRadioAId,
+          radio_b_id: selectedRadioBId,
+          antenna_a_id: selectedAntennaAId,
+          antenna_b_id: selectedAntennaBId,
+          symmetric: symmetricEquipment,
+          frecuencia_ghz: freqGhz,
+          ancho_canal_mhz: channelMhz,
+          potencia_tx_dbm: txPowerDbm,
+          perdidas_adicionales_db: additionalLossesDb,
+          factor_k: factorK,
+          capacidad_requerida_mbps: requiredCapacityMbps,
+          margen_disponibilidad_min_db: minFadeMarginDb,
+          puntos: profile?.puntos || [],
+        });
+
+        const safeA = siteA.name.replace(/[^A-Za-z0-9_-]+/g, '_');
+        const safeB = siteB.name.replace(/[^A-Za-z0-9_-]+/g, '_');
+        filename = `Enlace_3D_${safeA}_a_${safeB}.kmz`;
+      }
 
       const url = window.URL.createObjectURL(
         new Blob([kmzBlob], { type: 'application/vnd.google-earth.kmz' })
       );
       const link = document.createElement('a');
-      const safeA = siteA.name.replace(/[^A-Za-z0-9_-]+/g, '_');
-      const safeB = siteB.name.replace(/[^A-Za-z0-9_-]+/g, '_');
       link.href = url;
-      link.setAttribute('download', `Enlace_3D_${safeA}_a_${safeB}.kmz`);
+      link.setAttribute('download', filename);
       document.body.appendChild(link);
       link.click();
       link.remove();

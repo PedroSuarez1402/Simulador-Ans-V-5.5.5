@@ -22,17 +22,16 @@ __pycache__/
 # ==========================================
 .env
 .env.*
+!**/.env.example
 *.key
 *.pem
 **/google_maps_api_key.txt
 !**/google_maps_api_key.example.txt
 
 # ==========================================
-# Bases de Datos Locales
+# Archivos de Base de Datos Temporales
 # ==========================================
 *.db
-*.sqlite
-*.sqlite3
 
 # ==========================================
 # Proyectos y Archivos de Usuario Generados

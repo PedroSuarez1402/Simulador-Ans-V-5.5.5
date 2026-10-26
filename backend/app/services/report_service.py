@@ -39,7 +39,13 @@ from app.core.constants import DEFAULT_K_FACTOR, EARTH_RADIUS_KM
 from app.models.antenna import Antenna
 from app.models.radio import Radio
 from app.schemas.profile import ProfilePoint
-from app.schemas.report import BOMItemSchema, InstallationReportRequest
+from app.schemas.report import (
+    BOMItemSchema,
+    ChainDefaultBOMRequest,
+    ChainHopReportConfig,
+    ChainInstallationReportRequest,
+    InstallationReportRequest,
+)
 from app.schemas.rf import MCSModeResult
 from app.services.geo_service import calculate_bearing, free_space_path_loss, haversine_distance
 
@@ -692,6 +698,60 @@ def _build_kv_table(
         )
     )
     return tbl
+
+
+def _build_bom_table(bom_list: List[BOMItemSchema]) -> Table:
+    """Construye la tabla formateada de Bill of Materials (BOM) estilo LINKPlanner."""
+    styles = getSampleStyleSheet()
+    note_style = ParagraphStyle(
+        "BOMNote",
+        parent=styles["Normal"],
+        fontName="Helvetica",
+        fontSize=8.5,
+        leading=11.5,
+        textColor=colors.HexColor("#111827"),
+    )
+    bom_header_style = ParagraphStyle(
+        "BOMTitle", parent=styles["Normal"], fontName="Helvetica-Bold", fontSize=9, alignment=TA_CENTER
+    )
+    bom_col_hdr = ParagraphStyle(
+        "BOMColHdr", parent=styles["Normal"], fontName="Helvetica-Bold", fontSize=8.5, textColor=colors.HexColor("#111827")
+    )
+    bom_cell = ParagraphStyle("BOMCell", parent=note_style, fontSize=8.2, leading=10.5)
+
+    bom_table_data: List[List[Any]] = [
+        [Paragraph("Bill of Materials (Lista de Materiales para Logística y Compras)", bom_header_style), "", ""],
+        [Paragraph("Part Number", bom_col_hdr), Paragraph("Qty", bom_col_hdr), Paragraph("Description", bom_col_hdr)],
+    ]
+    for item in bom_list:
+        bom_table_data.append(
+            [
+                Paragraph(f"<b>{item.part_number}</b>", bom_cell),
+                Paragraph(str(item.quantity), bom_cell),
+                Paragraph(item.description, bom_cell),
+            ]
+        )
+
+    bom_tbl = Table(bom_table_data, colWidths=[1.55 * inch, 0.65 * inch, 4.70 * inch], repeatRows=2)
+    bom_tbl.setStyle(
+        TableStyle(
+            [
+                ("SPAN", (0, 0), (2, 0)),
+                ("BACKGROUND", (0, 0), (2, 0), colors.HexColor("#e5e7eb")),
+                ("LINEABOVE", (0, 0), (2, 0), 1.1, colors.HexColor("#1f2937")),
+                ("LINEBELOW", (0, 0), (2, 0), 0.8, colors.HexColor("#1f2937")),
+                ("LINEBELOW", (0, 1), (2, 1), 0.9, colors.HexColor("#1f2937")),
+                ("LINEBELOW", (0, 2), (2, -2), 0.4, colors.HexColor("#9ca3af")),
+                ("LINEBELOW", (0, -1), (2, -1), 1.1, colors.HexColor("#1f2937")),
+                ("TOPPADDING", (0, 0), (-1, -1), 3.5),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 3.5),
+                ("LEFTPADDING", (0, 0), (-1, -1), 6),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ]
+        )
+    )
+    return bom_tbl
 
 
 def generate_installation_report_pdf(
@@ -1399,3 +1459,247 @@ def generate_installation_report_pdf(
             chart_buf.close()
         except Exception:
             pass
+
+
+def generate_chain_bom(
+    hops: List[ChainHopReportConfig],
+    session: Any,
+) -> List[BOMItemSchema]:
+    """Genera la Lista de Materiales (BOM) consolidada para una cadena multi-salto.
+
+    Toma en consideración que los sitios repetidores intermedios alojan 2 radios y 2 antenas
+    (uno apuntando al salto previo y otro al siguiente), agrupando y sumando cantidades por part_number.
+    """
+    items_by_pn: Dict[str, BOMItemSchema] = {}
+
+    for h in hops:
+        radio_a = session.get(Radio, h.radio_a_id) if h.radio_a_id else None
+        radio_b = session.get(Radio, h.radio_b_id) if h.radio_b_id else None
+        ant_a = session.get(Antenna, h.antenna_a_id) if h.antenna_a_id else None
+        ant_b = session.get(Antenna, h.antenna_b_id) if h.antenna_b_id else None
+
+        hop_bom = generate_default_bom(
+            radio_a=radio_a,
+            radio_b=radio_b,
+            antenna_a=ant_a,
+            antenna_b=ant_b,
+            symmetric=h.symmetric,
+            height_a_m=h.height_a_m,
+            height_b_m=h.height_b_m,
+        )
+
+        for item in hop_bom:
+            if item.part_number in items_by_pn:
+                items_by_pn[item.part_number].quantity += item.quantity
+            else:
+                items_by_pn[item.part_number] = BOMItemSchema(
+                    part_number=item.part_number,
+                    quantity=item.quantity,
+                    description=item.description,
+                    category=item.category,
+                )
+
+    return list(items_by_pn.values())
+
+
+def generate_chain_installation_report_pdf(
+    request: ChainInstallationReportRequest,
+    session: Any,
+) -> bytes:
+    """Genera el Reporte Ejecutivo de Instalación en PDF para una cadena multi-salto completa."""
+    buffer = io.BytesIO()
+    doc = SimpleDocTemplate(
+        buffer,
+        pagesize=letter,
+        leftMargin=0.55 * inch,
+        rightMargin=0.55 * inch,
+        topMargin=0.65 * inch,
+        bottomMargin=0.65 * inch,
+    )
+    styles = getSampleStyleSheet()
+
+    title_style = ParagraphStyle(
+        "ChainTitle",
+        parent=styles["Normal"],
+        fontName="Helvetica-Bold",
+        fontSize=15,
+        leading=18,
+        textColor=colors.HexColor("#0f274a"),
+        alignment=TA_CENTER,
+    )
+    subtitle_style = ParagraphStyle(
+        "ChainSubtitle",
+        parent=styles["Normal"],
+        fontName="Helvetica",
+        fontSize=9.5,
+        leading=13,
+        textColor=colors.HexColor("#374151"),
+        alignment=TA_CENTER,
+    )
+    section_heading = ParagraphStyle(
+        "ChainHeading",
+        parent=styles["Normal"],
+        fontName="Helvetica-Bold",
+        fontSize=11,
+        leading=14,
+        textColor=colors.HexColor("#0f274a"),
+        spaceBefore=8,
+        spaceAfter=4,
+    )
+
+    story: List[Any] = []
+    report_date = request.report_date or datetime.now().strftime("%d-%b-%Y")
+
+    # 1. ENCABEZADO Y PORTADA MULTI-SALTO
+    story.append(Paragraph(f"<b>{request.project_name.upper()}</b>", title_style))
+    story.append(Spacer(1, 0.08 * inch))
+    story.append(
+        Paragraph(
+            f"<b>REPORTE TÉCNICO EJECUTIVO DE ENLACE MULTI-SALTO ({len(request.hops)} SALTOS CONSECUTIVOS)</b><br/>"
+            f"Cliente: <b>{request.client_name}</b> &bull; Diseño: <b>{request.engineer_name}</b> ({request.organization}) &bull; Fecha: {report_date}",
+            subtitle_style,
+        )
+    )
+    story.append(Spacer(1, 0.18 * inch))
+
+    # Tabla resumen de saltos
+    chain_summary_data = [
+        [
+            Paragraph("<b>Salto</b>", styles["Normal"]),
+            Paragraph("<b>Trayecto</b>", styles["Normal"]),
+            Paragraph("<b>Distancia</b>", styles["Normal"]),
+            Paragraph("<b>Azimut</b>", styles["Normal"]),
+            Paragraph("<b>Frec / Canal</b>", styles["Normal"]),
+            Paragraph("<b>Potencia TX</b>", styles["Normal"]),
+            Paragraph("<b>Despeje Mín</b>", styles["Normal"]),
+        ]
+    ]
+
+    total_dist_km = 0.0
+    for h in request.hops:
+        d_km = haversine_distance(h.lat_a, h.lon_a, h.lat_b, h.lon_b)
+        total_dist_km += d_km
+        az_ab, _ = calculate_bearing(h.lat_a, h.lon_a, h.lat_b, h.lon_b)
+        min_clr = "N/D"
+        if h.puntos:
+            min_clr = f"{min(p.margen_despeje_m for p in h.puntos if p.margen_despeje_m is not None):.1f} m"
+
+        chain_summary_data.append(
+            [
+                f"Salto {h.hop_index + 1}",
+                f"{h.site_from_name} ➔ {h.site_to_name}",
+                f"{d_km:.2f} km",
+                f"{az_ab:.1f}°",
+                f"{h.frecuencia_ghz:.2f} GHz / {h.ancho_canal_mhz} MHz",
+                f"{h.potencia_tx_dbm:.1f} dBm",
+                min_clr,
+            ]
+        )
+
+    chain_table = Table(chain_summary_data, colWidths=[0.8 * inch, 2.0 * inch, 0.8 * inch, 0.7 * inch, 1.3 * inch, 0.9 * inch, 0.9 * inch])
+    chain_table.setStyle(
+        TableStyle(
+            [
+                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#163a70")),
+                ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+                ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+                ("FONTSIZE", (0, 0), (-1, -1), 8),
+                ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+                ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#d1d5db")),
+                ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.HexColor("#ffffff"), colors.HexColor("#f8fafc")]),
+                ("TOPPADDING", (0, 0), (-1, -1), 4),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+            ]
+        )
+    )
+    story.append(Paragraph("<b>Resumen Ejecutivo de la Red Multi-Salto</b>", section_heading))
+    story.append(chain_table)
+    story.append(Spacer(1, 0.15 * inch))
+
+    # Métricas Globales de la Cadena
+    metrics_kv = [
+        ("Distancia Acumulada de la Cadena", f"{total_dist_km:.3f} km"),
+        ("Número Total de Saltos", f"{len(request.hops)} vanos"),
+        ("Número Total de Sitios", f"{len(request.hops) + 1} emplazamientos"),
+        ("Organización Responsable", request.organization),
+        ("Contacto de Ingeniería", f"{request.phone} | {request.email}"),
+    ]
+    story.append(_build_kv_table("Métricas de Rendimiento Global de la Cadena", metrics_kv))
+    story.append(PageBreak())
+
+    # 2. PÁGINAS POR SALTO INDIVIDUAL
+    chart_buffers_to_close = []
+    for h in request.hops:
+        story.append(
+            Paragraph(
+                f"<b>Salto {h.hop_index + 1}: {h.site_from_name} ➔ {h.site_to_name}</b>",
+                section_heading,
+            )
+        )
+        story.append(Spacer(1, 0.08 * inch))
+
+        if h.puntos:
+            png_bytes = render_profile_chart_png(
+                puntos=h.puntos,
+                site_a_name=h.site_from_name,
+                site_b_name=h.site_to_name,
+                height_a_m=h.height_a_m,
+                height_b_m=h.height_b_m,
+            )
+            c_buf = io.BytesIO(png_bytes)
+            chart_buffers_to_close.append(c_buf)
+            img = RLImage(c_buf, width=6.85 * inch, height=2.4 * inch)
+            story.append(img)
+            story.append(Spacer(1, 0.12 * inch))
+
+        hop_d_km = haversine_distance(h.lat_a, h.lon_a, h.lat_b, h.lon_b)
+        hop_az_ab, hop_az_ba = calculate_bearing(h.lat_a, h.lon_a, h.lat_b, h.lon_b)
+        hop_fspl = free_space_path_loss(hop_d_km, h.frecuencia_ghz)
+
+        hop_kv = [
+            ("Distancia del Vano", f"{hop_d_km:.3f} km"),
+            ("Azimut A ➔ B", f"{hop_az_ab:.1f}°"),
+            ("Azimut B ➔ A", f"{hop_az_ba:.1f}°"),
+            ("Pérdidas de Espacio Libre (FSPL)", f"{hop_fspl:.2f} dB"),
+            ("Frecuencia / Canal", f"{h.frecuencia_ghz:.2f} GHz / {h.ancho_canal_mhz} MHz"),
+            ("Potencia TX / Pérdidas Extra", f"{h.potencia_tx_dbm:.1f} dBm / {h.perdidas_adicionales_db:.1f} dB"),
+            ("Sitio Origen (A)", f"{h.site_from_name} ({format_dms(h.lat_a, True)}, {format_dms(h.lon_a, False)}) - Torre: {h.height_a_m:.1f}m"),
+            ("Sitio Destino (B)", f"{h.site_to_name} ({format_dms(h.lat_b, True)}, {format_dms(h.lon_b, False)}) - Torre: {h.height_b_m:.1f}m"),
+        ]
+        story.append(_build_kv_table(f"Parámetros Técnicos - Salto {h.hop_index + 1}", hop_kv))
+        story.append(PageBreak())
+
+    # 3. LISTA DE MATERIALES (BOM) CONSOLIDADA
+    bom_items = request.bom_items or generate_chain_bom(request.hops, session=session)
+    story.append(Paragraph("<b>Lista Consolidada de Materiales (BOM) - Cadena Completa</b>", section_heading))
+    story.append(Spacer(1, 0.05 * inch))
+    story.append(_build_bom_table(bom_items))
+
+    def _draw_chain_page_decorations(canvas: Any, current_doc: Any) -> None:
+        canvas.saveState()
+        w, h = letter
+        p_num = current_doc.page
+        canvas.setFont("Helvetica-Bold", 9.5)
+        canvas.setFillColor(colors.HexColor("#163a70"))
+        canvas.drawString(0.6 * inch, h - 0.45 * inch, request.organization)
+        canvas.setFont("Helvetica", 8.5)
+        canvas.setFillColor(colors.HexColor("#111827"))
+        canvas.drawRightString(w - 0.6 * inch, h - 0.45 * inch, f"Proyecto: {request.project_name[:50]}")
+
+        canvas.setFont("Helvetica", 7.8)
+        canvas.setFillColor(colors.HexColor("#374151"))
+        canvas.drawString(0.6 * inch, 0.40 * inch, f"Fecha: {report_date} | ANSLINKS v2.0 Multi-Salto PTP")
+        canvas.drawRightString(w - 0.6 * inch, 0.40 * inch, f"Página {p_num}")
+        canvas.restoreState()
+
+    try:
+        doc.build(story, onFirstPage=_draw_chain_page_decorations, onLaterPages=_draw_chain_page_decorations)
+        return buffer.getvalue()
+    finally:
+        buffer.close()
+        for cb in chart_buffers_to_close:
+            try:
+                cb.close()
+            except Exception:
+                pass
+

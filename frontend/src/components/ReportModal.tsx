@@ -1,7 +1,14 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useLinkStore } from '../store/useLinkStore';
-import { downloadInstallationReportPdf, downloadLinkKmz3D, fetchDefaultBOM } from '../services/api';
-import { BOMItem } from '../types';
+import {
+  downloadChainInstallationReportPdf,
+  downloadChainKmz3D,
+  downloadInstallationReportPdf,
+  downloadLinkKmz3D,
+  fetchChainBOM,
+  fetchDefaultBOM,
+} from '../services/api';
+import { BOMItem, ChainHopReportConfig } from '../types';
 import {
   FileText,
   Download,
@@ -14,6 +21,7 @@ import {
   PackageCheck,
   CheckCircle2,
   AlertTriangle,
+  Link2,
 } from 'lucide-react';
 
 interface ReportModalProps {
@@ -55,6 +63,8 @@ export const ReportModal: React.FC<ReportModalProps> = ({ isOpen, onClose }) => 
   const {
     siteA,
     siteB,
+    sites,
+    activeHopIndex,
     profile,
     budget,
     selectedRadioAId,
@@ -71,6 +81,7 @@ export const ReportModal: React.FC<ReportModalProps> = ({ isOpen, onClose }) => 
     minFadeMarginDb,
   } = useLinkStore();
 
+  const [reportScope, setReportScope] = useState<'single' | 'chain'>('single');
   const [projectName, setProjectName] = useState(
     `TICKET 3755 CIRION UM - ${siteA.name} a ${siteB.name}`
   );
@@ -93,24 +104,61 @@ export const ReportModal: React.FC<ReportModalProps> = ({ isOpen, onClose }) => 
   const [generatingKmz, setGeneratingKmz] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Actualizar nombre de proyecto por defecto si cambian los sitios
+  // Actualizar nombre de proyecto por defecto según alcance de la red
   useEffect(() => {
-    setProjectName(`TICKET 3755 - Enlace ${siteA.name} a ${siteB.name}`);
-  }, [siteA.name, siteB.name]);
+    if (sites.length > 2) {
+      setReportScope('chain');
+      setProjectName(
+        `TICKET 3755 - Red Multi-Salto ${sites[0].name} a ${sites[sites.length - 1].name} (${sites.length - 1} Saltos)`
+      );
+    } else {
+      setReportScope('single');
+      setProjectName(`TICKET 3755 - Enlace ${siteA.name} a ${siteB.name}`);
+    }
+  }, [sites.length, siteA.name, siteB.name]);
 
   const loadDefaultBom = async () => {
     setLoadingBom(true);
     try {
-      const items = await fetchDefaultBOM({
-        radio_a_id: selectedRadioAId,
-        radio_b_id: selectedRadioBId,
-        antenna_a_id: selectedAntennaAId,
-        antenna_b_id: selectedAntennaBId,
-        symmetric: symmetricEquipment,
-        height_a_m: siteA.height_m,
-        height_b_m: siteB.height_m,
-      });
-      setBomItems(items);
+      if (reportScope === 'chain' && sites.length > 2) {
+        const hopsPayload: ChainHopReportConfig[] = sites.slice(0, sites.length - 1).map((_, i) => ({
+          hop_index: i,
+          site_from_name: sites[i].name,
+          lat_a: sites[i].lat,
+          lon_a: sites[i].lon,
+          height_a_m: sites[i].height_m,
+          site_to_name: sites[i + 1].name,
+          lat_b: sites[i + 1].lat,
+          lon_b: sites[i + 1].lon,
+          height_b_m: sites[i + 1].height_m,
+          radio_a_id: selectedRadioAId,
+          radio_b_id: selectedRadioBId,
+          antenna_a_id: selectedAntennaAId,
+          antenna_b_id: selectedAntennaBId,
+          symmetric: symmetricEquipment,
+          frecuencia_ghz: freqGhz,
+          ancho_canal_mhz: channelMhz,
+          potencia_tx_dbm: txPowerDbm,
+          perdidas_adicionales_db: additionalLossesDb,
+          factor_k: factorK,
+          capacidad_requerida_mbps: requiredCapacityMbps,
+          margen_disponibilidad_min_db: minFadeMarginDb,
+          puntos: [],
+        }));
+        const items = await fetchChainBOM({ hops: hopsPayload });
+        setBomItems(items);
+      } else {
+        const items = await fetchDefaultBOM({
+          radio_a_id: selectedRadioAId,
+          radio_b_id: selectedRadioBId,
+          antenna_a_id: selectedAntennaAId,
+          antenna_b_id: selectedAntennaBId,
+          symmetric: symmetricEquipment,
+          height_a_m: siteA.height_m,
+          height_b_m: siteB.height_m,
+        });
+        setBomItems(items);
+      }
     } catch (err) {
       console.error('Error cargando BOM por defecto:', err);
     } finally {
@@ -122,7 +170,7 @@ export const ReportModal: React.FC<ReportModalProps> = ({ isOpen, onClose }) => 
     if (isOpen) {
       loadDefaultBom();
     }
-  }, [isOpen, selectedRadioAId, selectedAntennaAId, symmetricEquipment]);
+  }, [isOpen, reportScope, selectedRadioAId, selectedAntennaAId, symmetricEquipment]);
 
   const geoPreview = useMemo(() => {
     const pts = profile?.puntos || [];
@@ -172,44 +220,88 @@ export const ReportModal: React.FC<ReportModalProps> = ({ isOpen, onClose }) => 
     setGeneratingPdf(true);
     setErrorMsg(null);
     try {
-      const pdfBlob = await downloadInstallationReportPdf({
-        project_name: projectName,
-        client_name: clientName,
-        engineer_name: engineerName,
-        organization,
-        phone,
-        email,
-        report_date: reportDate,
-        site_a_name: siteA.name,
-        lat_a: siteA.lat,
-        lon_a: siteA.lon,
-        height_a_m: siteA.height_m,
-        site_b_name: siteB.name,
-        lat_b: siteB.lat,
-        lon_b: siteB.lon,
-        height_b_m: siteB.height_m,
-        radio_a_id: selectedRadioAId,
-        radio_b_id: selectedRadioBId,
-        antenna_a_id: selectedAntennaAId,
-        antenna_b_id: selectedAntennaBId,
-        symmetric: symmetricEquipment,
-        frecuencia_ghz: freqGhz,
-        ancho_canal_mhz: channelMhz,
-        potencia_tx_dbm: txPowerDbm,
-        perdidas_adicionales_db: additionalLossesDb,
-        factor_k: factorK,
-        capacidad_requerida_mbps: requiredCapacityMbps,
-        margen_disponibilidad_min_db: minFadeMarginDb,
-        puntos: profile?.puntos || [],
-        bom_items: bomItems,
-      });
+      let pdfBlob: Blob;
+      let filename = 'Reporte_Instalacion.pdf';
+
+      if (reportScope === 'chain' && sites.length > 2) {
+        const hopsPayload: ChainHopReportConfig[] = sites.slice(0, sites.length - 1).map((_, i) => ({
+          hop_index: i,
+          site_from_name: sites[i].name,
+          lat_a: sites[i].lat,
+          lon_a: sites[i].lon,
+          height_a_m: sites[i].height_m,
+          site_to_name: sites[i + 1].name,
+          lat_b: sites[i + 1].lat,
+          lon_b: sites[i + 1].lon,
+          height_b_m: sites[i + 1].height_m,
+          radio_a_id: selectedRadioAId,
+          radio_b_id: selectedRadioBId,
+          antenna_a_id: selectedAntennaAId,
+          antenna_b_id: selectedAntennaBId,
+          symmetric: symmetricEquipment,
+          frecuencia_ghz: freqGhz,
+          ancho_canal_mhz: channelMhz,
+          potencia_tx_dbm: txPowerDbm,
+          perdidas_adicionales_db: additionalLossesDb,
+          factor_k: factorK,
+          capacidad_requerida_mbps: requiredCapacityMbps,
+          margen_disponibilidad_min_db: minFadeMarginDb,
+          puntos: i === activeHopIndex && profile ? profile.puntos : [],
+        }));
+
+        pdfBlob = await downloadChainInstallationReportPdf({
+          project_name: projectName,
+          client_name: clientName,
+          engineer_name: engineerName,
+          organization,
+          phone,
+          email,
+          report_date: reportDate,
+          hops: hopsPayload,
+          bom_items: bomItems,
+        });
+        filename = `Reporte_Cadena_MultiSalto_${sites.length - 1}_Saltos.pdf`;
+      } else {
+        pdfBlob = await downloadInstallationReportPdf({
+          project_name: projectName,
+          client_name: clientName,
+          engineer_name: engineerName,
+          organization,
+          phone,
+          email,
+          report_date: reportDate,
+          site_a_name: siteA.name,
+          lat_a: siteA.lat,
+          lon_a: siteA.lon,
+          height_a_m: siteA.height_m,
+          site_b_name: siteB.name,
+          lat_b: siteB.lat,
+          lon_b: siteB.lon,
+          height_b_m: siteB.height_m,
+          radio_a_id: selectedRadioAId,
+          radio_b_id: selectedRadioBId,
+          antenna_a_id: selectedAntennaAId,
+          antenna_b_id: selectedAntennaBId,
+          symmetric: symmetricEquipment,
+          frecuencia_ghz: freqGhz,
+          ancho_canal_mhz: channelMhz,
+          potencia_tx_dbm: txPowerDbm,
+          perdidas_adicionales_db: additionalLossesDb,
+          factor_k: factorK,
+          capacidad_requerida_mbps: requiredCapacityMbps,
+          margen_disponibilidad_min_db: minFadeMarginDb,
+          puntos: profile?.puntos || [],
+          bom_items: bomItems,
+        });
+        const safeA = siteA.name.replace(/[^A-Za-z0-9_-]+/g, '_');
+        const safeB = siteB.name.replace(/[^A-Za-z0-9_-]+/g, '_');
+        filename = `Reporte_Instalacion_${safeA}_a_${safeB}.pdf`;
+      }
 
       const url = window.URL.createObjectURL(new Blob([pdfBlob], { type: 'application/pdf' }));
       const link = document.createElement('a');
-      const safeA = siteA.name.replace(/[^A-Za-z0-9_-]+/g, '_');
-      const safeB = siteB.name.replace(/[^A-Za-z0-9_-]+/g, '_');
       link.href = url;
-      link.setAttribute('download', `Reporte_Instalacion_${safeA}_a_${safeB}.pdf`);
+      link.setAttribute('download', filename);
       document.body.appendChild(link);
       link.click();
       link.remove();
@@ -226,45 +318,88 @@ export const ReportModal: React.FC<ReportModalProps> = ({ isOpen, onClose }) => 
     setGeneratingKmz(true);
     setErrorMsg(null);
     try {
-      const kmzBlob = await downloadLinkKmz3D({
-        project_name: projectName,
-        client_name: clientName,
-        engineer_name: engineerName,
-        organization,
-        phone,
-        email,
-        report_date: reportDate,
-        site_a_name: siteA.name,
-        lat_a: siteA.lat,
-        lon_a: siteA.lon,
-        height_a_m: siteA.height_m,
-        site_b_name: siteB.name,
-        lat_b: siteB.lat,
-        lon_b: siteB.lon,
-        height_b_m: siteB.height_m,
-        radio_a_id: selectedRadioAId,
-        radio_b_id: selectedRadioBId,
-        antenna_a_id: selectedAntennaAId,
-        antenna_b_id: selectedAntennaBId,
-        symmetric: symmetricEquipment,
-        frecuencia_ghz: freqGhz,
-        ancho_canal_mhz: channelMhz,
-        potencia_tx_dbm: txPowerDbm,
-        perdidas_adicionales_db: additionalLossesDb,
-        factor_k: factorK,
-        capacidad_requerida_mbps: requiredCapacityMbps,
-        margen_disponibilidad_min_db: minFadeMarginDb,
-        puntos: profile?.puntos || [],
-      });
+      let kmzBlob: Blob;
+      let filename = 'Enlace_3D.kmz';
+
+      if (reportScope === 'chain' && sites.length > 2) {
+        const hopsPayload: ChainHopReportConfig[] = sites.slice(0, sites.length - 1).map((_, i) => ({
+          hop_index: i,
+          site_from_name: sites[i].name,
+          lat_a: sites[i].lat,
+          lon_a: sites[i].lon,
+          height_a_m: sites[i].height_m,
+          site_to_name: sites[i + 1].name,
+          lat_b: sites[i + 1].lat,
+          lon_b: sites[i + 1].lon,
+          height_b_m: sites[i + 1].height_m,
+          radio_a_id: selectedRadioAId,
+          radio_b_id: selectedRadioBId,
+          antenna_a_id: selectedAntennaAId,
+          antenna_b_id: selectedAntennaBId,
+          symmetric: symmetricEquipment,
+          frecuencia_ghz: freqGhz,
+          ancho_canal_mhz: channelMhz,
+          potencia_tx_dbm: txPowerDbm,
+          perdidas_adicionales_db: additionalLossesDb,
+          factor_k: factorK,
+          capacidad_requerida_mbps: requiredCapacityMbps,
+          margen_disponibilidad_min_db: minFadeMarginDb,
+          puntos: i === activeHopIndex && profile ? profile.puntos : [],
+        }));
+
+        kmzBlob = await downloadChainKmz3D({
+          project_name: projectName,
+          client_name: clientName,
+          engineer_name: engineerName,
+          organization,
+          phone,
+          email,
+          report_date: reportDate,
+          hops: hopsPayload,
+        });
+        filename = `Red_3D_MultiSalto_${sites.length - 1}_Saltos.kmz`;
+      } else {
+        kmzBlob = await downloadLinkKmz3D({
+          project_name: projectName,
+          client_name: clientName,
+          engineer_name: engineerName,
+          organization,
+          phone,
+          email,
+          report_date: reportDate,
+          site_a_name: siteA.name,
+          lat_a: siteA.lat,
+          lon_a: siteA.lon,
+          height_a_m: siteA.height_m,
+          site_b_name: siteB.name,
+          lat_b: siteB.lat,
+          lon_b: siteB.lon,
+          height_b_m: siteB.height_m,
+          radio_a_id: selectedRadioAId,
+          radio_b_id: selectedRadioBId,
+          antenna_a_id: selectedAntennaAId,
+          antenna_b_id: selectedAntennaBId,
+          symmetric: symmetricEquipment,
+          frecuencia_ghz: freqGhz,
+          ancho_canal_mhz: channelMhz,
+          potencia_tx_dbm: txPowerDbm,
+          perdidas_adicionales_db: additionalLossesDb,
+          factor_k: factorK,
+          capacidad_requerida_mbps: requiredCapacityMbps,
+          margen_disponibilidad_min_db: minFadeMarginDb,
+          puntos: profile?.puntos || [],
+        });
+        const safeA = siteA.name.replace(/[^A-Za-z0-9_-]+/g, '_');
+        const safeB = siteB.name.replace(/[^A-Za-z0-9_-]+/g, '_');
+        filename = `Enlace_3D_${safeA}_a_${safeB}.kmz`;
+      }
 
       const url = window.URL.createObjectURL(
         new Blob([kmzBlob], { type: 'application/vnd.google-earth.kmz' })
       );
       const link = document.createElement('a');
-      const safeA = siteA.name.replace(/[^A-Za-z0-9_-]+/g, '_');
-      const safeB = siteB.name.replace(/[^A-Za-z0-9_-]+/g, '_');
       link.href = url;
-      link.setAttribute('download', `Enlace_3D_${safeA}_a_${safeB}.kmz`);
+      link.setAttribute('download', filename);
       document.body.appendChild(link);
       link.click();
       link.remove();
@@ -316,6 +451,45 @@ export const ReportModal: React.FC<ReportModalProps> = ({ isOpen, onClose }) => 
 
         {/* Contenido Principal Desplazable */}
         <div className="flex-1 overflow-y-auto p-5 space-y-5">
+          {/* Selector de Alcance del Reporte: Salto Activo vs Toda la Cadena Multi-Salto */}
+          {sites.length > 2 && (
+            <div className="bg-sky-950/40 border border-sky-800/80 rounded-xl p-3 flex flex-wrap items-center justify-between gap-3 shadow-md">
+              <div className="flex items-center gap-2.5">
+                <Link2 className="w-4 h-4 text-sky-400" />
+                <span className="text-xs font-bold text-sky-300">Alcance de Generación:</span>
+                <div className="flex bg-slate-900 p-0.5 rounded-lg border border-slate-700 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setReportScope('chain')}
+                    className={`px-3 py-1 rounded cursor-pointer transition-colors ${
+                      reportScope === 'chain'
+                        ? 'bg-sky-600 text-white font-bold shadow'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    Toda la Cadena ({sites.length - 1} Saltos)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setReportScope('single')}
+                    className={`px-3 py-1 rounded cursor-pointer transition-colors ${
+                      reportScope === 'single'
+                        ? 'bg-sky-600 text-white font-bold shadow'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    Solo Salto Activo ({siteA.name} ➔ {siteB.name})
+                  </button>
+                </div>
+              </div>
+              <span className="text-[11px] text-slate-400 hidden md:inline">
+                {reportScope === 'chain'
+                  ? 'Genera resumen E2E, perfiles individuales de todos los saltos y BOM consolidado con repetidores'
+                  : 'Genera el informe técnico de ingeniería para este vano específico'}
+              </span>
+            </div>
+          )}
+
           {/* 1. Datos del Cliente, Proyecto e Ingeniero */}
           <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-4 space-y-3">
             <h3 className="text-xs font-bold uppercase tracking-wider text-sky-400 flex items-center gap-2">

@@ -20,7 +20,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from app.models.antenna import Antenna
 from app.models.radio import Radio
 from app.schemas.profile import ProfilePoint
-from app.schemas.report import InstallationReportRequest
+from app.schemas.report import ChainInstallationReportRequest, InstallationReportRequest
 from app.services.geo_service import (
     calculate_bearing,
     free_space_path_loss,
@@ -620,3 +620,153 @@ def generate_link_kmz_bytes(
         return kmz_buffer.getvalue()
     finally:
         kmz_buffer.close()
+
+
+def export_chain_kmz_3d(
+    request: ChainInstallationReportRequest,
+    session: Any,
+) -> bytes:
+    """Exporta una cadena multi-salto completa a un archivo KMZ 3D para Google Earth Pro / Web."""
+    safe_proj = html.escape(request.project_name)
+    safe_org = html.escape(request.organization)
+    safe_eng = html.escape(request.engineer_name)
+
+    hop_folders: List[str] = []
+    site_placemarks: List[str] = []
+
+    # Registrar torres únicas para todos los sitios de la cadena
+    seen_sites: Dict[str, Tuple[float, float, float]] = {}
+    for h in request.hops:
+        seen_sites[h.site_from_name] = (h.lat_a, h.lon_a, h.height_a_m)
+        seen_sites[h.site_to_name] = (h.lat_b, h.lon_b, h.height_b_m)
+
+    for s_name, (s_lat, s_lon, s_h) in seen_sites.items():
+        s_safe = html.escape(s_name)
+        site_placemarks.append(
+            f"""
+      <Placemark>
+        <name>🗼 {s_safe}</name>
+        <description><![CDATA[
+          <h3>Sitio: {s_safe}</h3>
+          <p><b>Coordenadas:</b> {format_dms(s_lat, True)}, {format_dms(s_lon, False)} ({s_lat:.6f}, {s_lon:.6f})</p>
+          <p><b>Altura Torre:</b> {s_h:.1f} m AGL</p>
+        ]]></description>
+        <styleUrl>#sn_tower</styleUrl>
+        <Point>
+          <extrude>1</extrude>
+          <altitudeMode>relativeToGround</altitudeMode>
+          <coordinates>{s_lon:.6f},{s_lat:.6f},{s_h:.1f}</coordinates>
+        </Point>
+      </Placemark>
+            """
+        )
+
+    # Construir geometrías 3D por cada salto
+    chart_files: Dict[str, bytes] = {}
+    for h in request.hops:
+        h_title = f"Salto {h.hop_index + 1}: {h.site_from_name} ➔ {h.site_to_name}"
+        az_ab, _ = calculate_bearing(h.lat_a, h.lon_a, h.lat_b, h.lon_b)
+        puntos = h.puntos or []
+
+        if puntos:
+            los_coords_str = " ".join(f"{p.lon:.6f},{p.lat:.6f},{p.cota_los_m:.2f}" for p in puntos)
+            fresnel_60 = _build_fresnel_3d_tube_polygons(
+                puntos=puntos, azimuth_ab_deg=az_ab, freq_ghz=h.frecuencia_ghz, ratio=0.60, num_sides=8
+            )
+            fresnel_100 = _build_fresnel_3d_tube_polygons(
+                puntos=puntos, azimuth_ab_deg=az_ab, freq_ghz=h.frecuencia_ghz, ratio=1.00, num_sides=8
+            )
+
+            # Imagen del perfil para este salto
+            p_png = render_profile_chart_png(
+                puntos=puntos,
+                site_a_name=h.site_from_name,
+                site_b_name=h.site_to_name,
+                height_a_m=h.height_a_m,
+                height_b_m=h.height_b_m,
+            )
+            chart_files[f"files/profile_hop_{h.hop_index + 1}.png"] = p_png
+        else:
+            los_coords_str = f"{h.lon_a:.6f},{h.lat_a:.6f},{h.height_a_m:.2f} {h.lon_b:.6f},{h.lat_b:.6f},{h.height_b_m:.2f}"
+            fresnel_60 = ""
+            fresnel_100 = ""
+
+        hop_folder = f"""
+    <Folder>
+      <name>{html.escape(h_title)}</name>
+      <open>1</open>
+      <Placemark>
+        <name>⚡ Haz LOS: {html.escape(h_title)}</name>
+        <styleUrl>#sn_los</styleUrl>
+        <LineString>
+          <extrude>0</extrude>
+          <tessellate>1</tessellate>
+          <altitudeMode>absolute</altitudeMode>
+          <coordinates>{los_coords_str}</coordinates>
+        </LineString>
+      </Placemark>
+      {fresnel_60}
+      {fresnel_100}
+    </Folder>
+        """
+        hop_folders.append(hop_folder)
+
+    kml_content = f"""<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2">
+  <Document>
+    <name>{safe_proj} - Cadena Multi-Salto</name>
+    <description><![CDATA[
+      <h2>{safe_proj}</h2>
+      <p><b>Organización:</b> {safe_org}</p>
+      <p><b>Ingeniero:</b> {safe_eng}</p>
+      <p><b>Total de Saltos:</b> {len(request.hops)}</p>
+    ]]></description>
+
+    <Style id="sn_tower">
+      <IconStyle>
+        <scale>1.2</scale>
+        <Icon><href>http://maps.google.com/mapfiles/kml/shapes/placemark_circle.png</href></Icon>
+      </IconStyle>
+      <LineStyle><color>ff00ffff</color><width>3</width></LineStyle>
+    </Style>
+
+    <Style id="sn_los">
+      <LineStyle><color>ff3ac838</color><width>4.0</width></LineStyle>
+    </Style>
+
+    <Style id="sn_fresnel_60">
+      <LineStyle><color>6000d7ff</color><width>1.2</width></LineStyle>
+      <PolyStyle><color>3000d7ff</color><fill>1</fill><outline>1</outline></PolyStyle>
+    </Style>
+
+    <Style id="sn_fresnel_100">
+      <LineStyle><color>400080ff</color><width>1.0</width></LineStyle>
+      <PolyStyle><color>150080ff</color><fill>1</fill><outline>1</outline></PolyStyle>
+    </Style>
+
+    <Folder>
+      <name>🗼 Emplazamientos y Torres ({len(seen_sites)})</name>
+      <open>1</open>
+      {"".join(site_placemarks)}
+    </Folder>
+
+    <Folder>
+      <name>🔗 Saltos Consecutivos ({len(request.hops)})</name>
+      <open>1</open>
+      {"".join(hop_folders)}
+    </Folder>
+
+  </Document>
+</kml>
+"""
+
+    kmz_buffer = io.BytesIO()
+    try:
+        with zipfile.ZipFile(kmz_buffer, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr("doc.kml", kml_content.encode("utf-8"))
+            for path_name, p_bytes in chart_files.items():
+                zf.writestr(path_name, p_bytes)
+        return kmz_buffer.getvalue()
+    finally:
+        kmz_buffer.close()
+

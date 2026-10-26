@@ -2,7 +2,7 @@ import React, { useMemo } from 'react';
 import createPlotlyComponent from 'react-plotly.js/factory';
 import Plotly from 'plotly.js-dist-min';
 import { useLinkStore } from '../store/useLinkStore';
-import { Activity, AlertTriangle, CheckCircle, ShieldAlert } from 'lucide-react';
+import { Activity, AlertTriangle, CheckCircle, ChevronLeft, ChevronRight, ShieldAlert } from 'lucide-react';
 
 const Plot = createPlotlyComponent(Plotly);
 
@@ -11,7 +11,18 @@ interface ProfileChartProps {
 }
 
 export const ProfileChart: React.FC<ProfileChartProps> = ({ onPointClick }) => {
-  const { profile, siteA, siteB, loadingProfile, profileError, obstacles, setSelectedSampleIndex } = useLinkStore();
+  const {
+    profile,
+    siteA,
+    siteB,
+    sites,
+    activeHopIndex,
+    setActiveHopIndex,
+    loadingProfile,
+    profileError,
+    obstacles,
+    setSelectedSampleIndex,
+  } = useLinkStore();
 
   const points = profile?.puntos || [];
   const distanceKm = profile?.distancia_total_km || 0;
@@ -478,18 +489,54 @@ export const ProfileChart: React.FC<ProfileChartProps> = ({ onPointClick }) => {
 
   return (
     <div className="w-full bg-slate-900 border border-slate-800 rounded-xl p-4 shadow-xl flex flex-col gap-3">
-      {/* Header con indicadores de despeje */}
+      {/* Header con indicadores de despeje y navegación de saltos */}
       <div className="flex flex-wrap items-center justify-between gap-3 pb-2 border-b border-slate-800">
-        <div className="flex items-center gap-2">
-          <Activity className="w-4 h-4 text-sky-400" />
-          <div>
-            <h3 className="font-bold text-slate-100 text-xs tracking-wider uppercase">
-              Perfil Topográfico y Despeje de Fresnel
-            </h3>
-            <span className="text-[10px] text-slate-400 block">
-              Terreno + Arborización ETH 10m (Verde) + Edificaciones Google 2.5D / OSM (Rojo) + LOS + Fresnel 60%
-            </span>
+        <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2">
+            <Activity className="w-4 h-4 text-sky-400" />
+            <div>
+              <div className="flex items-center gap-2">
+                <h3 className="font-bold text-slate-100 text-xs tracking-wider uppercase">
+                  Perfil Topográfico {sites.length > 2 ? `— Salto ${activeHopIndex + 1} de ${sites.length - 1}` : ''}
+                </h3>
+                {sites.length > 2 && (
+                  <span className="text-[11px] font-mono text-sky-400 bg-sky-950/80 px-2 py-0.5 rounded border border-sky-800/80">
+                    {siteA.name} ➔ {siteB.name}
+                  </span>
+                )}
+              </div>
+              <span className="text-[10px] text-slate-400 block">
+                Terreno + Arborización ETH 10m (Verde) + Edificaciones Google 2.5D / OSM (Rojo) + LOS + Fresnel 60%
+              </span>
+            </div>
           </div>
+
+          {/* Botones de navegación rápida entre saltos */}
+          {sites.length > 2 && (
+            <div className="flex items-center gap-1 bg-slate-950 p-0.5 rounded border border-slate-800">
+              <button
+                type="button"
+                disabled={activeHopIndex === 0}
+                onClick={() => setActiveHopIndex(activeHopIndex - 1)}
+                className="p-1 rounded text-slate-400 hover:text-white disabled:opacity-30 disabled:cursor-not-allowed hover:bg-slate-800 transition-colors"
+                title="Salto Anterior"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <span className="text-[10px] font-bold text-slate-400 px-1 font-mono">
+                {activeHopIndex + 1}/{sites.length - 1}
+              </span>
+              <button
+                type="button"
+                disabled={activeHopIndex >= sites.length - 2}
+                onClick={() => setActiveHopIndex(activeHopIndex + 1)}
+                className="p-1 rounded text-slate-400 hover:text-white disabled:opacity-30 disabled:cursor-not-allowed hover:bg-slate-800 transition-colors"
+                title="Salto Siguiente"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+          )}
         </div>
 
         {stats && (

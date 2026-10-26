@@ -106,3 +106,61 @@ class InstallationReportRequest(BaseModel):
 
     # 6. Tabla MCS opcional (si no se envía, el backend la recalcula)
     tabla_mcs: Optional[List[MCSModeResult]] = None
+
+
+# =============================================================================
+# ESQUEMAS PARA REPORTE EJECUTIVO Y BOM DE ENLACES ENCADENADOS (MULTI-SALTO)
+# =============================================================================
+
+class ChainHopReportConfig(BaseModel):
+    """Configuración e información técnica de un tramo individual dentro de una cadena multi-salto."""
+
+    hop_index: int = Field(..., description="Índice del tramo (0 = A->B, 1 = B->C, ...)")
+    site_from_name: str = Field(..., description="Nombre del sitio origen del tramo")
+    lat_a: float = Field(..., ge=-90.0, le=90.0)
+    lon_a: float = Field(..., ge=-180.0, le=180.0)
+    height_a_m: float = Field(..., ge=0.0)
+
+    site_to_name: str = Field(..., description="Nombre del sitio destino del tramo")
+    lat_b: float = Field(..., ge=-90.0, le=90.0)
+    lon_b: float = Field(..., ge=-180.0, le=180.0)
+    height_b_m: float = Field(..., ge=0.0)
+
+    radio_a_id: Optional[int] = None
+    radio_b_id: Optional[int] = None
+    antenna_a_id: Optional[int] = None
+    antenna_b_id: Optional[int] = None
+    symmetric: bool = True
+
+    frecuencia_ghz: float = Field(default=5.8, gt=0.0)
+    ancho_canal_mhz: int = Field(default=20, gt=0)
+    potencia_tx_dbm: float = Field(default=24.0)
+    perdidas_adicionales_db: float = Field(default=1.0, ge=0.0)
+    factor_k: float = Field(default=1.333, gt=0.0)
+    capacidad_requerida_mbps: float = Field(default=100.0, ge=0.0)
+    margen_disponibilidad_min_db: float = Field(default=28.0, ge=0.0)
+
+    puntos: List[ProfilePoint] = Field(default_factory=list)
+    tabla_mcs: Optional[List[MCSModeResult]] = None
+
+
+class ChainDefaultBOMRequest(BaseModel):
+    """Solicitud de autogeneración de Lista de Materiales (BOM) consolidada para una cadena multi-salto."""
+
+    hops: List[ChainHopReportConfig] = Field(..., min_length=1)
+
+
+class ChainInstallationReportRequest(BaseModel):
+    """Solicitud completa para la generación del Reporte Ejecutivo PDF multi-salto."""
+
+    project_name: str = Field(default="PROYECTO ENLACE MULTI-SALTO ENCADENADO")
+    client_name: str = Field(default="CLIENTE CORPORATIVO")
+    engineer_name: str = Field(default="Ing. José Alejandro Díaz Guevara")
+    organization: str = Field(default="ANSCOMUNICACIONES S.A.S")
+    phone: str = Field(default="3186687434")
+    email: str = Field(default="soportediseno2@anscomunicaciones.com.co")
+    report_date: Optional[str] = None
+
+    hops: List[ChainHopReportConfig] = Field(..., min_length=1)
+    bom_items: Optional[List[BOMItemSchema]] = None
+

@@ -43,6 +43,15 @@ def ee_initialize(project_id: Optional[str] = None) -> tuple[bool, str]:
         return False, f"Fallo al autenticar Earth Engine: {exc}"
 
 
+def _clone_cached_data(data: Any) -> Any:
+    """Clonación defensiva eficiente sin la sobrecarga de deepcopy."""
+    if isinstance(data, list):
+        return [float(x) if isinstance(x, (int, float)) else x for x in data]
+    if isinstance(data, tuple):
+        return tuple(_clone_cached_data(x) for x in data)
+    return copy.deepcopy(data)
+
+
 class BoundedTTLCache:
     """Caché LRU en memoria con expiración temporal (TTL) y límite máximo acotado.
 
@@ -50,8 +59,8 @@ class BoundedTTLCache:
     - Límite máximo de elementos configurable para prevenir fugas de RAM.
     - Política de desalojo LRU (Least Recently Used) basada en OrderedDict.
     - Expiración determinista por tiempo de vida (TTL).
-    - Protección contra condiciones de carrera mediante threading.Lock.
-    - Copias defensivas para evitar mutaciones externas en memoria.
+    - Protección contra condiciones de carrera mediante threading.Lock sin retención de bloqueos durante clonaciones.
+    - Copias defensivas eficientes para evitar mutaciones externas en memoria.
     - Métricas de diagnóstico en tiempo real (hits, misses, evictions, expirations).
     """
 
@@ -79,13 +88,17 @@ class BoundedTTLCache:
                 return default
             self._store.move_to_end(key)
             self._hits += 1
-            return copy.deepcopy(val)
+
+        # Clonar fuera del bloqueo crítico para maximizar rendimiento multihilo
+        return _clone_cached_data(val)
 
     def set(self, key: str, val: Any) -> None:
+        # Clonar defensivamente antes de adquirir el bloqueo
+        cloned = _clone_cached_data(val)
         with self._lock:
             if key in self._store:
                 self._store.move_to_end(key)
-            self._store[key] = (time.time(), copy.deepcopy(val))
+            self._store[key] = (time.time(), cloned)
             if len(self._store) > self.maxsize:
                 self._store.popitem(last=False)
                 self._evictions += 1
@@ -121,9 +134,14 @@ class BoundedTTLCache:
                 return True
             return False
 
-    def clear(self) -> None:
+    def clear(self, reset_stats: bool = False) -> None:
         with self._lock:
             self._store.clear()
+            if reset_stats:
+                self._hits = 0
+                self._misses = 0
+                self._evictions = 0
+                self._expirations = 0
 
     def get_stats(self) -> Dict[str, Any]:
         with self._lock:
@@ -154,6 +172,12 @@ _BUILDINGS_CACHE = BoundedTTLCache(
 )
 
 
+def invalidate_canopy_and_buildings(cache_key: str) -> None:
+    """Invalida de forma atómica y coherente la clave en ambas cachés."""
+    _CANOPY_CACHE.invalidate(cache_key)
+    _BUILDINGS_CACHE.invalidate(cache_key)
+
+
 def get_canopy_cache_diagnostics() -> Dict[str, Any]:
     """Retorna métricas de diagnóstico sobre el uso y estado de las cachés en memoria."""
     return {
@@ -162,10 +186,10 @@ def get_canopy_cache_diagnostics() -> Dict[str, Any]:
     }
 
 
-def clear_canopy_and_buildings_cache() -> None:
+def clear_canopy_and_buildings_cache(reset_stats: bool = False) -> None:
     """Limpia de forma controlada ambas cachés en memoria."""
-    _CANOPY_CACHE.clear()
-    _BUILDINGS_CACHE.clear()
+    _CANOPY_CACHE.clear(reset_stats=reset_stats)
+    _BUILDINGS_CACHE.clear(reset_stats=reset_stats)
 
 
 def _classify_structure_type(height_m: float, presence: float, osm_tag: Optional[str] = None) -> Optional[str]:
@@ -316,6 +340,10 @@ def sample_canopy_and_buildings_gee(
     if cached_canopy is not None and cached_buildings is not None:
         b_h, b_p, b_t = cached_buildings
         return list(cached_canopy), list(b_h), list(b_p), list(b_t)
+    elif cached_canopy is None and cached_buildings is not None:
+        _BUILDINGS_CACHE.invalidate(cache_key)
+    elif cached_canopy is not None and cached_buildings is None:
+        _CANOPY_CACHE.invalidate(cache_key)
 
     ok, msg = ee_initialize(proj)
     if not ok:
