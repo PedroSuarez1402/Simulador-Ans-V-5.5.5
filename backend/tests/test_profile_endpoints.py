@@ -2,7 +2,7 @@
 
 Incluye:
 - Pruebas unitarias de servicios con sesiones de base de datos aisladas.
-- Pruebas HTTP con TestClient para validación de contratos FastAPI.
+- Pruebas HTTP con TestClient para validación de contratos FastAPI (con token JWT corporativo).
 - Validación estructural profunda de documentos PDF (cabecera %PDF-, trailer %%EOF, catálogo de páginas).
 - Validación de respuestas ante archivos vacíos, inválidos o sobredimensionados.
 """
@@ -14,11 +14,11 @@ backend_dir = Path(__file__).resolve().parent.parent
 if str(backend_dir) not in sys.path:
     sys.path.insert(0, str(backend_dir))
 
-import pytest
 import io
 import zipfile
+import pytest
 from fastapi.testclient import TestClient
-from sqlmodel import Session
+from sqlmodel import Session, select
 
 from app.api.v1.endpoints.canopy import compute_canopy_profile
 from app.api.v1.endpoints.catalog import download_catalog_template
@@ -32,7 +32,9 @@ from app.api.v1.endpoints.report import (
 )
 from app.api.v1.endpoints.rf import compute_chain_rf_budget, compute_rf_budget
 from app.core.database import engine
+from app.core.security import create_access_token
 from app.main import app
+from app.models.user import User
 from app.schemas.profile import (
     CanopyProfileRequest,
     ChainProfileRequest,
@@ -55,6 +57,33 @@ def db_session():
     """Provee una sesión de base de datos aislada y garantiza su cierre al finalizar."""
     with Session(engine) as session:
         yield session
+
+
+@pytest.fixture
+def auth_headers(db_session):
+    """Crea un usuario corporativo temporal de prueba y retorna cabeceras Authorization Bearer."""
+    test_email = "pytest.profile.qa@anscomunicaciones.com.co"
+    existing = db_session.exec(select(User).where(User.email == test_email)).first()
+    if existing:
+        user = existing
+    else:
+        user = User(
+            email=test_email,
+            nombre="Ingeniero QA Pytest",
+            is_active=True,
+        )
+        db_session.add(user)
+        db_session.commit()
+        db_session.refresh(user)
+
+    token = create_access_token(user_id=user.id, email=user.email, auth_method="password")
+    yield {"Authorization": f"Bearer {token}"}
+
+    # Limpieza del usuario efímero de prueba
+    cleanup_target = db_session.get(User, user.id)
+    if cleanup_target:
+        db_session.delete(cleanup_target)
+        db_session.commit()
 
 
 # =============================================================================
@@ -230,11 +259,11 @@ def test_http_ping():
         assert response.json() == {"status": "ok", "message": "pong"}
 
 
-def test_http_cache_diagnostics_endpoints():
-    """Valida los endpoints HTTP de diagnóstico y purgado de caché de dosel."""
+def test_http_cache_diagnostics_endpoints(auth_headers):
+    """Valida los endpoints HTTP de diagnóstico y purgado de caché de dosel (autenticados)."""
     with TestClient(app) as client:
         # 1. Consultar estadísticas
-        res_stats = client.get("/api/v1/canopy/cache/stats")
+        res_stats = client.get("/api/v1/canopy/cache/stats", headers=auth_headers)
         assert res_stats.status_code == 200
         stats = res_stats.json()
         assert "canopy" in stats
@@ -243,23 +272,31 @@ def test_http_cache_diagnostics_endpoints():
         assert "maxsize" in stats["canopy"]
 
         # 2. Purgar caché
-        res_clear = client.post("/api/v1/canopy/cache/clear")
+        res_clear = client.post("/api/v1/canopy/cache/clear", headers=auth_headers)
         assert res_clear.status_code == 200
         assert res_clear.json()["status"] == "ok"
 
 
-def test_http_datasheet_upload_validation_responses():
+def test_http_datasheet_upload_validation_responses(auth_headers):
     """Verifica que el endpoint de subida de PDF responda con códigos HTTP correctos (400, 413)."""
     with TestClient(app) as client:
         # 1. Archivo vacío -> 400 Bad Request
         empty_files = {"file": ("empty.pdf", b"", "application/pdf")}
-        res_empty = client.post("/api/v1/catalog/parse-pdf?kind=radios", files=empty_files)
+        res_empty = client.post(
+            "/api/v1/catalog/parse-pdf?kind=radios",
+            files=empty_files,
+            headers=auth_headers,
+        )
         assert res_empty.status_code == 400
         assert "vacío" in res_empty.json()["detail"].lower()
 
         # 2. Archivo sin cabecera %PDF- -> 400 Bad Request
         bad_files = {"file": ("fake.pdf", b"NOT_A_VALID_PDF_DOCUMENT", "application/pdf")}
-        res_bad = client.post("/api/v1/catalog/parse-pdf?kind=radios", files=bad_files)
+        res_bad = client.post(
+            "/api/v1/catalog/parse-pdf?kind=radios",
+            files=bad_files,
+            headers=auth_headers,
+        )
         assert res_bad.status_code == 400
         assert "no es un pdf válido" in res_bad.json()["detail"].lower()
 
@@ -392,4 +429,3 @@ def test_chain_bom_and_report_endpoints(db_session):
         assert "Repetidor B" in kml_str
         assert "Salto 1" in kml_str
         assert "Salto 2" in kml_str
-

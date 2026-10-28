@@ -42,9 +42,60 @@ export interface Antenna {
 
 export interface SiteConfig {
   name: string;
+  lat: number | null;
+  lon: number | null;
+  height_m: number;
+}
+
+export interface ValidatedSiteConfig extends SiteConfig {
   lat: number;
   lon: number;
-  height_m: number;
+}
+
+export function hasValidSiteCoords(
+  site?: SiteConfig | null
+): site is ValidatedSiteConfig {
+  if (!site) return false;
+  return (
+    typeof site.lat === 'number' &&
+    Number.isFinite(site.lat) &&
+    site.lat >= -90 &&
+    site.lat <= 90 &&
+    typeof site.lon === 'number' &&
+    Number.isFinite(site.lon) &&
+    site.lon >= -180 &&
+    site.lon <= 180
+  );
+}
+
+export function areAllSitesValid(
+  sites: SiteConfig[]
+): sites is ValidatedSiteConfig[] {
+  return Array.isArray(sites) && sites.length >= 2 && sites.every(hasValidSiteCoords);
+}
+
+export interface AuthUser {
+  id: number;
+  email: string;
+  nombre: string;
+  foto_url?: string | null;
+  cargo?: string | null;
+  has_password: boolean;
+  auth_method: 'google' | 'password' | string;
+  ultimo_acceso?: string | null;
+}
+
+export interface AuthTokenResponse {
+  access_token: string;
+  token_type: string;
+  auth_method: string;
+  requires_password_setup: boolean;
+  user: AuthUser;
+}
+
+export interface AuthConfig {
+  google_enabled: boolean;
+  allowed_domains: string[];
 }
 
 export interface ProfilePoint {
@@ -155,8 +206,8 @@ export interface SiteNode {
 
 export interface ChainHopProfile {
   hop_index: number;
-  site_from: SiteConfig;
-  site_to: SiteConfig;
+  site_from: ValidatedSiteConfig;
+  site_to: ValidatedSiteConfig;
   profile: ProfileResponse;
 }
 
@@ -230,4 +281,3 @@ export interface ChainHopReportConfig {
   margen_disponibilidad_min_db: number;
   puntos: ProfilePoint[];
 }
-

@@ -1,6 +1,9 @@
 import axios from 'axios';
 import {
   Antenna,
+  AuthConfig,
+  AuthTokenResponse,
+  AuthUser,
   BOMItem,
   ChainHopReportConfig,
   ChainProfileResponse,
@@ -10,8 +13,10 @@ import {
   ProfileResponse,
   Radio,
   RFBudgetResponse,
-  SiteConfig,
+  ValidatedSiteConfig,
 } from '../types';
+
+export const AUTH_TOKEN_STORAGE_KEY = 'anslinks_auth_token_v2';
 
 const api = axios.create({
   baseURL: '/api/v1',
@@ -20,6 +25,75 @@ const api = axios.create({
   },
   timeout: 45000,
 });
+
+// Adjuntar automáticamente el token JWT interno firmado por ANSLINKS en cada consulta
+api.interceptors.request.use((config) => {
+  const token = localStorage.getItem(AUTH_TOKEN_STORAGE_KEY);
+  if (token) {
+    config.headers = config.headers || {};
+    config.headers.Authorization = `Bearer ${token}`;
+  }
+  return config;
+});
+
+// Detectar expiración o revocación de sesión (HTTP 401)
+api.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    const reqUrl: string = error?.config?.url || '';
+    if (
+      error?.response?.status === 401 &&
+      !reqUrl.includes('/auth/login') &&
+      !reqUrl.includes('/auth/config')
+    ) {
+      window.dispatchEvent(new CustomEvent('anslinks:unauthorized'));
+    }
+    return Promise.reject(error);
+  }
+);
+
+// =============================================================================
+// SERVICIOS DE AUTENTICACIÓN HÍBRIDA CORPORATIVA (GOOGLE OIDC + CONTRASEÑA)
+// =============================================================================
+
+export async function fetchAuthConfig(): Promise<AuthConfig> {
+  const res = await api.get<AuthConfig>('/auth/config');
+  return res.data;
+}
+
+export function getGoogleLoginRedirectUrl(): string {
+  const origin = encodeURIComponent(window.location.origin);
+  return `/api/v1/auth/google/login?origin=${origin}`;
+}
+
+export async function loginWithPassword(
+  email: string,
+  password: string
+): Promise<AuthTokenResponse> {
+  const res = await api.post<AuthTokenResponse>('/auth/login', {
+    email,
+    password,
+  });
+  return res.data;
+}
+
+export async function fetchCurrentUser(): Promise<AuthUser> {
+  const res = await api.get<AuthUser>('/auth/me');
+  return res.data;
+}
+
+export async function setAccountPassword(params: {
+  password: string;
+  confirm_password: string;
+  current_password?: string;
+}): Promise<AuthTokenResponse> {
+  const res = await api.post<AuthTokenResponse>('/auth/set-password', params);
+  return res.data;
+}
+
+// =============================================================================
+// SERVICIOS DE CATÁLOGO Y BIBLIOTECA RF
+// =============================================================================
 
 export async function fetchRadios(): Promise<Radio[]> {
   const res = await api.get<Radio[]>('/radios/');
@@ -101,9 +175,26 @@ export async function importBulkCatalog(
   return res.data;
 }
 
-export function getCatalogTemplateUrl(kind: 'radios' | 'antennas', fmt: 'xlsx' | 'csv' = 'xlsx'): string {
+export function getCatalogTemplateUrl(
+  kind: 'radios' | 'antennas',
+  fmt: 'xlsx' | 'csv' = 'xlsx'
+): string {
   return `/api/v1/catalog/template/${kind}?fmt=${fmt}`;
 }
+
+export async function downloadCatalogTemplate(
+  kind: 'radios' | 'antennas',
+  fmt: 'xlsx' | 'csv' = 'xlsx'
+): Promise<Blob> {
+  const res = await api.get(`/catalog/template/${kind}?fmt=${fmt}`, {
+    responseType: 'blob',
+  });
+  return res.data;
+}
+
+// =============================================================================
+// SERVICIOS DE SIMULACIÓN TOPOGRÁFICA, VEGETACIÓN Y PRESUPUESTO RF
+// =============================================================================
 
 export async function computeElevationProfile(params: {
   lat_a: number;
@@ -128,7 +219,13 @@ export async function computeCanopyProfile(params: {
   sobreescrituras?: Array<{ inicio_km: number; fin_km: number; altura_m: number; activo: boolean }>;
   sobreescrituras_puntuales?: Record<number, number>;
   sobreescrituras_edificios_puntuales?: Record<number, number>;
-  obstaculos_manuales?: Array<{ distancia_km: number; altura_m: number; ancho_m: number; nombre: string; activo?: boolean }>;
+  obstaculos_manuales?: Array<{
+    distancia_km: number;
+    altura_m: number;
+    ancho_m: number;
+    nombre: string;
+    activo?: boolean;
+  }>;
   ee_project?: string;
 }): Promise<{
   puntos: ProfilePoint[];
@@ -256,7 +353,7 @@ export async function downloadLinkKmz3D(params: {
 // =============================================================================
 
 export async function computeChainProfile(params: {
-  sites: SiteConfig[];
+  sites: ValidatedSiteConfig[];
   frecuencia_ghz: number;
   factor_k: number;
   samples_per_hop: number;
@@ -313,5 +410,3 @@ export async function downloadChainKmz3D(params: {
   });
   return res.data;
 }
-
-

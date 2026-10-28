@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useLinkStore } from '../store/useLinkStore';
+import { useAuthStore } from '../store/useAuthStore';
 import {
   downloadChainInstallationReportPdf,
   downloadChainKmz3D,
@@ -8,7 +9,12 @@ import {
   fetchChainBOM,
   fetchDefaultBOM,
 } from '../services/api';
-import { BOMItem, ChainHopReportConfig } from '../types';
+import {
+  areAllSitesValid,
+  BOMItem,
+  ChainHopReportConfig,
+  hasValidSiteCoords,
+} from '../types';
 import {
   FileText,
   Download,
@@ -29,7 +35,10 @@ interface ReportModalProps {
   onClose: () => void;
 }
 
-function toDMS(deg: number, isLat: boolean): string {
+function toDMS(deg: number | null | undefined, isLat: boolean): string {
+  if (deg === null || deg === undefined || !Number.isFinite(deg)) {
+    return '—';
+  }
   const hemi = isLat ? (deg >= 0 ? 'N' : 'S') : deg >= 0 ? 'E' : 'W';
   const abs = Math.abs(deg);
   const d = Math.floor(abs);
@@ -81,15 +90,26 @@ export const ReportModal: React.FC<ReportModalProps> = ({ isOpen, onClose }) => 
     minFadeMarginDb,
   } = useLinkStore();
 
+  const { user } = useAuthStore();
+
+  const originLetter = String.fromCharCode(65 + activeHopIndex);
+  const destLetter = String.fromCharCode(65 + activeHopIndex + 1);
+  const displaySiteAName = siteA.name.trim() || `Sitio ${originLetter}`;
+  const displaySiteBName = siteB.name.trim() || `Sitio ${destLetter}`;
+
   const [reportScope, setReportScope] = useState<'single' | 'chain'>('single');
   const [projectName, setProjectName] = useState(
-    `TICKET 3755 CIRION UM - ${siteA.name} a ${siteB.name}`
+    `Enlace ${displaySiteAName} a ${displaySiteBName}`
   );
-  const [clientName, setClientName] = useState('CIRION / Proyecto Corporativo');
-  const [engineerName, setEngineerName] = useState('Ing. José Alejandro Díaz Guevara');
+  const [clientName, setClientName] = useState('Proyecto Corporativo');
+  const [engineerName, setEngineerName] = useState(
+    user?.nombre || 'Ingeniería ANSCOMUNICACIONES'
+  );
   const [organization, setOrganization] = useState('ANSCOMUNICACIONES S.A.S');
   const [phone, setPhone] = useState('3186687434');
-  const [email, setEmail] = useState('soportediseno2@anscomunicaciones.com.co');
+  const [email, setEmail] = useState(
+    user?.email || 'soportediseno2@anscomunicaciones.com.co'
+  );
   const [reportDate, setReportDate] = useState(() =>
     new Date().toLocaleDateString('en-GB', {
       day: '2-digit',
@@ -104,47 +124,60 @@ export const ReportModal: React.FC<ReportModalProps> = ({ isOpen, onClose }) => 
   const [generatingKmz, setGeneratingKmz] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  // Sincronizar nombre y correo del usuario autenticado al abrir
+  useEffect(() => {
+    if (user?.nombre) setEngineerName(user.nombre);
+    if (user?.email) setEmail(user.email);
+  }, [user?.nombre, user?.email]);
+
   // Actualizar nombre de proyecto por defecto según alcance de la red
   useEffect(() => {
     if (sites.length > 2) {
       setReportScope('chain');
+      const firstLabel = sites[0]?.name.trim() || 'Sitio A';
+      const lastLabel =
+        sites[sites.length - 1]?.name.trim() ||
+        `Sitio ${String.fromCharCode(64 + sites.length)}`;
       setProjectName(
-        `TICKET 3755 - Red Multi-Salto ${sites[0].name} a ${sites[sites.length - 1].name} (${sites.length - 1} Saltos)`
+        `Red Multi-Salto ${firstLabel} a ${lastLabel} (${sites.length - 1} Saltos)`
       );
     } else {
       setReportScope('single');
-      setProjectName(`TICKET 3755 - Enlace ${siteA.name} a ${siteB.name}`);
+      setProjectName(`Enlace ${displaySiteAName} a ${displaySiteBName}`);
     }
-  }, [sites.length, siteA.name, siteB.name]);
+  }, [sites.length, displaySiteAName, displaySiteBName]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const loadDefaultBom = async () => {
     setLoadingBom(true);
     try {
-      if (reportScope === 'chain' && sites.length > 2) {
-        const hopsPayload: ChainHopReportConfig[] = sites.slice(0, sites.length - 1).map((_, i) => ({
-          hop_index: i,
-          site_from_name: sites[i].name,
-          lat_a: sites[i].lat,
-          lon_a: sites[i].lon,
-          height_a_m: sites[i].height_m,
-          site_to_name: sites[i + 1].name,
-          lat_b: sites[i + 1].lat,
-          lon_b: sites[i + 1].lon,
-          height_b_m: sites[i + 1].height_m,
-          radio_a_id: selectedRadioAId,
-          radio_b_id: selectedRadioBId,
-          antenna_a_id: selectedAntennaAId,
-          antenna_b_id: selectedAntennaBId,
-          symmetric: symmetricEquipment,
-          frecuencia_ghz: freqGhz,
-          ancho_canal_mhz: channelMhz,
-          potencia_tx_dbm: txPowerDbm,
-          perdidas_adicionales_db: additionalLossesDb,
-          factor_k: factorK,
-          capacidad_requerida_mbps: requiredCapacityMbps,
-          margen_disponibilidad_min_db: minFadeMarginDb,
-          puntos: [],
-        }));
+      if (reportScope === 'chain' && sites.length > 2 && areAllSitesValid(sites)) {
+        const hopsPayload: ChainHopReportConfig[] = sites
+          .slice(0, sites.length - 1)
+          .map((_, i) => ({
+            hop_index: i,
+            site_from_name: sites[i].name.trim() || `Sitio ${String.fromCharCode(65 + i)}`,
+            lat_a: sites[i].lat!,
+            lon_a: sites[i].lon!,
+            height_a_m: sites[i].height_m,
+            site_to_name:
+              sites[i + 1].name.trim() || `Sitio ${String.fromCharCode(66 + i)}`,
+            lat_b: sites[i + 1].lat!,
+            lon_b: sites[i + 1].lon!,
+            height_b_m: sites[i + 1].height_m,
+            radio_a_id: selectedRadioAId,
+            radio_b_id: selectedRadioBId,
+            antenna_a_id: selectedAntennaAId,
+            antenna_b_id: selectedAntennaBId,
+            symmetric: symmetricEquipment,
+            frecuencia_ghz: freqGhz,
+            ancho_canal_mhz: channelMhz,
+            potencia_tx_dbm: txPowerDbm,
+            perdidas_adicionales_db: additionalLossesDb,
+            factor_k: factorK,
+            capacidad_requerida_mbps: requiredCapacityMbps,
+            margen_disponibilidad_min_db: minFadeMarginDb,
+            puntos: [],
+          }));
         const items = await fetchChainBOM({ hops: hopsPayload });
         setBomItems(items);
       } else {
@@ -170,7 +203,7 @@ export const ReportModal: React.FC<ReportModalProps> = ({ isOpen, onClose }) => 
     if (isOpen) {
       loadDefaultBom();
     }
-  }, [isOpen, reportScope, selectedRadioAId, selectedAntennaAId, symmetricEquipment]);
+  }, [isOpen, reportScope, selectedRadioAId, selectedAntennaAId, symmetricEquipment]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const geoPreview = useMemo(() => {
     const pts = profile?.puntos || [];
@@ -217,37 +250,50 @@ export const ReportModal: React.FC<ReportModalProps> = ({ isOpen, onClose }) => 
   };
 
   const handleDownloadPdf = async () => {
-    setGeneratingPdf(true);
     setErrorMsg(null);
+    if (reportScope === 'chain' && sites.length > 2) {
+      if (!areAllSitesValid(sites)) {
+        setErrorMsg('Todos los sitios de la cadena deben tener coordenadas válidas.');
+        return;
+      }
+    } else if (!hasValidSiteCoords(siteA) || !hasValidSiteCoords(siteB)) {
+      setErrorMsg('Ambos sitios deben tener coordenadas válidas para generar el reporte.');
+      return;
+    }
+
+    setGeneratingPdf(true);
     try {
       let pdfBlob: Blob;
       let filename = 'Reporte_Instalacion.pdf';
 
-      if (reportScope === 'chain' && sites.length > 2) {
-        const hopsPayload: ChainHopReportConfig[] = sites.slice(0, sites.length - 1).map((_, i) => ({
-          hop_index: i,
-          site_from_name: sites[i].name,
-          lat_a: sites[i].lat,
-          lon_a: sites[i].lon,
-          height_a_m: sites[i].height_m,
-          site_to_name: sites[i + 1].name,
-          lat_b: sites[i + 1].lat,
-          lon_b: sites[i + 1].lon,
-          height_b_m: sites[i + 1].height_m,
-          radio_a_id: selectedRadioAId,
-          radio_b_id: selectedRadioBId,
-          antenna_a_id: selectedAntennaAId,
-          antenna_b_id: selectedAntennaBId,
-          symmetric: symmetricEquipment,
-          frecuencia_ghz: freqGhz,
-          ancho_canal_mhz: channelMhz,
-          potencia_tx_dbm: txPowerDbm,
-          perdidas_adicionales_db: additionalLossesDb,
-          factor_k: factorK,
-          capacidad_requerida_mbps: requiredCapacityMbps,
-          margen_disponibilidad_min_db: minFadeMarginDb,
-          puntos: i === activeHopIndex && profile ? profile.puntos : [],
-        }));
+      if (reportScope === 'chain' && sites.length > 2 && areAllSitesValid(sites)) {
+        const hopsPayload: ChainHopReportConfig[] = sites
+          .slice(0, sites.length - 1)
+          .map((_, i) => ({
+            hop_index: i,
+            site_from_name: sites[i].name.trim() || `Sitio ${String.fromCharCode(65 + i)}`,
+            lat_a: sites[i].lat,
+            lon_a: sites[i].lon,
+            height_a_m: sites[i].height_m,
+            site_to_name:
+              sites[i + 1].name.trim() || `Sitio ${String.fromCharCode(66 + i)}`,
+            lat_b: sites[i + 1].lat,
+            lon_b: sites[i + 1].lon,
+            height_b_m: sites[i + 1].height_m,
+            radio_a_id: selectedRadioAId,
+            radio_b_id: selectedRadioBId,
+            antenna_a_id: selectedAntennaAId,
+            antenna_b_id: selectedAntennaBId,
+            symmetric: symmetricEquipment,
+            frecuencia_ghz: freqGhz,
+            ancho_canal_mhz: channelMhz,
+            potencia_tx_dbm: txPowerDbm,
+            perdidas_adicionales_db: additionalLossesDb,
+            factor_k: factorK,
+            capacidad_requerida_mbps: requiredCapacityMbps,
+            margen_disponibilidad_min_db: minFadeMarginDb,
+            puntos: i === activeHopIndex && profile ? profile.puntos : [],
+          }));
 
         pdfBlob = await downloadChainInstallationReportPdf({
           project_name: projectName,
@@ -261,7 +307,7 @@ export const ReportModal: React.FC<ReportModalProps> = ({ isOpen, onClose }) => 
           bom_items: bomItems,
         });
         filename = `Reporte_Cadena_MultiSalto_${sites.length - 1}_Saltos.pdf`;
-      } else {
+      } else if (hasValidSiteCoords(siteA) && hasValidSiteCoords(siteB)) {
         pdfBlob = await downloadInstallationReportPdf({
           project_name: projectName,
           client_name: clientName,
@@ -270,11 +316,11 @@ export const ReportModal: React.FC<ReportModalProps> = ({ isOpen, onClose }) => 
           phone,
           email,
           report_date: reportDate,
-          site_a_name: siteA.name,
+          site_a_name: displaySiteAName,
           lat_a: siteA.lat,
           lon_a: siteA.lon,
           height_a_m: siteA.height_m,
-          site_b_name: siteB.name,
+          site_b_name: displaySiteBName,
           lat_b: siteB.lat,
           lon_b: siteB.lon,
           height_b_m: siteB.height_m,
@@ -293,9 +339,11 @@ export const ReportModal: React.FC<ReportModalProps> = ({ isOpen, onClose }) => 
           puntos: profile?.puntos || [],
           bom_items: bomItems,
         });
-        const safeA = siteA.name.replace(/[^A-Za-z0-9_-]+/g, '_');
-        const safeB = siteB.name.replace(/[^A-Za-z0-9_-]+/g, '_');
+        const safeA = displaySiteAName.replace(/[^A-Za-z0-9_-]+/g, '_');
+        const safeB = displaySiteBName.replace(/[^A-Za-z0-9_-]+/g, '_');
         filename = `Reporte_Instalacion_${safeA}_a_${safeB}.pdf`;
+      } else {
+        return;
       }
 
       const url = window.URL.createObjectURL(new Blob([pdfBlob], { type: 'application/pdf' }));
@@ -315,37 +363,50 @@ export const ReportModal: React.FC<ReportModalProps> = ({ isOpen, onClose }) => 
   };
 
   const handleDownloadKmz = async () => {
-    setGeneratingKmz(true);
     setErrorMsg(null);
+    if (reportScope === 'chain' && sites.length > 2) {
+      if (!areAllSitesValid(sites)) {
+        setErrorMsg('Todos los sitios de la cadena deben tener coordenadas válidas.');
+        return;
+      }
+    } else if (!hasValidSiteCoords(siteA) || !hasValidSiteCoords(siteB)) {
+      setErrorMsg('Ambos sitios deben tener coordenadas válidas para exportar KMZ 3D.');
+      return;
+    }
+
+    setGeneratingKmz(true);
     try {
       let kmzBlob: Blob;
       let filename = 'Enlace_3D.kmz';
 
-      if (reportScope === 'chain' && sites.length > 2) {
-        const hopsPayload: ChainHopReportConfig[] = sites.slice(0, sites.length - 1).map((_, i) => ({
-          hop_index: i,
-          site_from_name: sites[i].name,
-          lat_a: sites[i].lat,
-          lon_a: sites[i].lon,
-          height_a_m: sites[i].height_m,
-          site_to_name: sites[i + 1].name,
-          lat_b: sites[i + 1].lat,
-          lon_b: sites[i + 1].lon,
-          height_b_m: sites[i + 1].height_m,
-          radio_a_id: selectedRadioAId,
-          radio_b_id: selectedRadioBId,
-          antenna_a_id: selectedAntennaAId,
-          antenna_b_id: selectedAntennaBId,
-          symmetric: symmetricEquipment,
-          frecuencia_ghz: freqGhz,
-          ancho_canal_mhz: channelMhz,
-          potencia_tx_dbm: txPowerDbm,
-          perdidas_adicionales_db: additionalLossesDb,
-          factor_k: factorK,
-          capacidad_requerida_mbps: requiredCapacityMbps,
-          margen_disponibilidad_min_db: minFadeMarginDb,
-          puntos: i === activeHopIndex && profile ? profile.puntos : [],
-        }));
+      if (reportScope === 'chain' && sites.length > 2 && areAllSitesValid(sites)) {
+        const hopsPayload: ChainHopReportConfig[] = sites
+          .slice(0, sites.length - 1)
+          .map((_, i) => ({
+            hop_index: i,
+            site_from_name: sites[i].name.trim() || `Sitio ${String.fromCharCode(65 + i)}`,
+            lat_a: sites[i].lat,
+            lon_a: sites[i].lon,
+            height_a_m: sites[i].height_m,
+            site_to_name:
+              sites[i + 1].name.trim() || `Sitio ${String.fromCharCode(66 + i)}`,
+            lat_b: sites[i + 1].lat,
+            lon_b: sites[i + 1].lon,
+            height_b_m: sites[i + 1].height_m,
+            radio_a_id: selectedRadioAId,
+            radio_b_id: selectedRadioBId,
+            antenna_a_id: selectedAntennaAId,
+            antenna_b_id: selectedAntennaBId,
+            symmetric: symmetricEquipment,
+            frecuencia_ghz: freqGhz,
+            ancho_canal_mhz: channelMhz,
+            potencia_tx_dbm: txPowerDbm,
+            perdidas_adicionales_db: additionalLossesDb,
+            factor_k: factorK,
+            capacidad_requerida_mbps: requiredCapacityMbps,
+            margen_disponibilidad_min_db: minFadeMarginDb,
+            puntos: i === activeHopIndex && profile ? profile.puntos : [],
+          }));
 
         kmzBlob = await downloadChainKmz3D({
           project_name: projectName,
@@ -358,7 +419,7 @@ export const ReportModal: React.FC<ReportModalProps> = ({ isOpen, onClose }) => 
           hops: hopsPayload,
         });
         filename = `Red_3D_MultiSalto_${sites.length - 1}_Saltos.kmz`;
-      } else {
+      } else if (hasValidSiteCoords(siteA) && hasValidSiteCoords(siteB)) {
         kmzBlob = await downloadLinkKmz3D({
           project_name: projectName,
           client_name: clientName,
@@ -367,11 +428,11 @@ export const ReportModal: React.FC<ReportModalProps> = ({ isOpen, onClose }) => 
           phone,
           email,
           report_date: reportDate,
-          site_a_name: siteA.name,
+          site_a_name: displaySiteAName,
           lat_a: siteA.lat,
           lon_a: siteA.lon,
           height_a_m: siteA.height_m,
-          site_b_name: siteB.name,
+          site_b_name: displaySiteBName,
           lat_b: siteB.lat,
           lon_b: siteB.lon,
           height_b_m: siteB.height_m,
@@ -389,9 +450,11 @@ export const ReportModal: React.FC<ReportModalProps> = ({ isOpen, onClose }) => 
           margen_disponibilidad_min_db: minFadeMarginDb,
           puntos: profile?.puntos || [],
         });
-        const safeA = siteA.name.replace(/[^A-Za-z0-9_-]+/g, '_');
-        const safeB = siteB.name.replace(/[^A-Za-z0-9_-]+/g, '_');
+        const safeA = displaySiteAName.replace(/[^A-Za-z0-9_-]+/g, '_');
+        const safeB = displaySiteBName.replace(/[^A-Za-z0-9_-]+/g, '_');
         filename = `Enlace_3D_${safeA}_a_${safeB}.kmz`;
+      } else {
+        return;
       }
 
       const url = window.URL.createObjectURL(
@@ -451,7 +514,6 @@ export const ReportModal: React.FC<ReportModalProps> = ({ isOpen, onClose }) => 
 
         {/* Contenido Principal Desplazable */}
         <div className="flex-1 overflow-y-auto p-5 space-y-5">
-          {/* Selector de Alcance del Reporte: Salto Activo vs Toda la Cadena Multi-Salto */}
           {sites.length > 2 && (
             <div className="bg-sky-950/40 border border-sky-800/80 rounded-xl p-3 flex flex-wrap items-center justify-between gap-3 shadow-md">
               <div className="flex items-center gap-2.5">
@@ -478,7 +540,7 @@ export const ReportModal: React.FC<ReportModalProps> = ({ isOpen, onClose }) => 
                         : 'text-slate-400 hover:text-white'
                     }`}
                   >
-                    Solo Salto Activo ({siteA.name} ➔ {siteB.name})
+                    Solo Salto Activo ({displaySiteAName} ➔ {displaySiteBName})
                   </button>
                 </div>
               </div>
@@ -574,14 +636,13 @@ export const ReportModal: React.FC<ReportModalProps> = ({ isOpen, onClose }) => 
             </div>
           </div>
 
-          {/* 2. Resumen Técnico de Instalación en Campo (Azimut, Tilt, Coordenadas DMS y Disponibilidad 99.99%) */}
+          {/* 2. Resumen Técnico de Instalación en Campo */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
-            {/* Sitio A */}
             <div className="bg-slate-950/90 border border-sky-900/50 rounded-xl p-3.5 space-y-1.5">
               <div className="flex items-center justify-between border-b border-slate-800 pb-1.5">
                 <span className="font-bold text-sky-400 flex items-center gap-1.5">
                   <Compass className="w-3.5 h-3.5" />
-                  Master: {siteA.name}
+                  Master: {displaySiteAName}
                 </span>
                 <span className="text-[10px] font-mono bg-sky-950 text-sky-300 px-2 py-0.5 rounded">
                   Torre {siteA.height_m}m AGL
@@ -607,12 +668,11 @@ export const ReportModal: React.FC<ReportModalProps> = ({ isOpen, onClose }) => 
               </div>
             </div>
 
-            {/* Sitio B */}
             <div className="bg-slate-950/90 border border-rose-900/50 rounded-xl p-3.5 space-y-1.5">
               <div className="flex items-center justify-between border-b border-slate-800 pb-1.5">
                 <span className="font-bold text-rose-400 flex items-center gap-1.5">
                   <Compass className="w-3.5 h-3.5" />
-                  Slave: {siteB.name}
+                  Slave: {displaySiteBName}
                 </span>
                 <span className="text-[10px] font-mono bg-rose-950 text-rose-300 px-2 py-0.5 rounded">
                   Torre {siteB.height_m}m AGL
@@ -638,7 +698,6 @@ export const ReportModal: React.FC<ReportModalProps> = ({ isOpen, onClose }) => 
               </div>
             </div>
 
-            {/* Certificación 99.99% y MCS */}
             <div className="bg-slate-950/90 border border-emerald-900/50 rounded-xl p-3.5 space-y-1.5">
               <div className="flex items-center justify-between border-b border-slate-800 pb-1.5">
                 <span className="font-bold text-emerald-400 flex items-center gap-1.5">
@@ -660,7 +719,8 @@ export const ReportModal: React.FC<ReportModalProps> = ({ isOpen, onClose }) => 
                 </span>
                 <span className="text-slate-400">Nivel RX / Fade Margin:</span>
                 <span className="font-mono text-slate-200 text-right">
-                  {budget?.nivel_rx_dbm?.toFixed(1) ?? '-50.0'} dBm ({budget?.fade_margin_db?.toFixed(1) ?? '30.0'} dB)
+                  {budget?.nivel_rx_dbm?.toFixed(1) ?? '-50.0'} dBm (
+                  {budget?.fade_margin_db?.toFixed(1) ?? '30.0'} dB)
                 </span>
                 <span className="text-slate-400">Modulación Garantizada:</span>
                 <span className="font-mono text-sky-300 font-bold text-right">
@@ -674,7 +734,7 @@ export const ReportModal: React.FC<ReportModalProps> = ({ isOpen, onClose }) => 
             </div>
           </div>
 
-          {/* 3. Lista de Materiales (Bill of Materials - BOM) editable */}
+          {/* 3. Lista de Materiales (BOM) editable */}
           <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
@@ -683,7 +743,7 @@ export const ReportModal: React.FC<ReportModalProps> = ({ isOpen, onClose }) => 
                   2. Bill of Materials (BOM) — Lista de Equipos para Logística y Compras
                 </h3>
                 <p className="text-[11px] text-slate-400">
-                  Generada automáticamente según los radios, antenas y alturas de torre del enlace. Puedes editar códigos de parte, cantidades o agregar herrajes/conectores.
+                  Generada automáticamente según los radios, antenas y alturas de torre del enlace.
                 </p>
               </div>
 
@@ -714,7 +774,9 @@ export const ReportModal: React.FC<ReportModalProps> = ({ isOpen, onClose }) => 
                   <tr>
                     <th className="py-2 px-3 w-44">Part Number (Código)</th>
                     <th className="py-2 px-2 w-20 text-center">Cant.</th>
-                    <th className="py-2 px-3">Descripción Técnica (Radio, Antena, Montaje, Conectores)</th>
+                    <th className="py-2 px-3">
+                      Descripción Técnica (Radio, Antena, Montaje, Conectores)
+                    </th>
                     <th className="py-2 px-2 w-12 text-right"></th>
                   </tr>
                 </thead>
@@ -735,7 +797,11 @@ export const ReportModal: React.FC<ReportModalProps> = ({ isOpen, onClose }) => 
                           min="1"
                           value={item.quantity}
                           onChange={(e) =>
-                            handleUpdateBomItem(idx, 'quantity', Math.max(1, parseInt(e.target.value, 10) || 1))
+                            handleUpdateBomItem(
+                              idx,
+                              'quantity',
+                              Math.max(1, parseInt(e.target.value, 10) || 1)
+                            )
                           }
                           className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 font-mono text-xs text-center text-slate-100 focus:border-sky-500 focus:outline-none"
                         />

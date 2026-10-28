@@ -26,6 +26,12 @@ export const ProfileChart: React.FC<ProfileChartProps> = ({ onPointClick }) => {
 
   const points = profile?.puntos || [];
   const distanceKm = profile?.distancia_total_km || 0;
+  const siteALabel =
+    (siteA.name || '').trim() ||
+    (sites.length > 2 ? `Sitio ${activeHopIndex + 1}` : 'Nodo A');
+  const siteBLabel =
+    (siteB.name || '').trim() ||
+    (sites.length > 2 ? `Sitio ${activeHopIndex + 2}` : 'Nodo B');
 
   // Estadísticas del despeje
   const stats = useMemo(() => {
@@ -437,7 +443,7 @@ export const ProfileChart: React.FC<ProfileChartProps> = ({ onPointClick }) => {
           y: points[0]?.cota_los_m ?? ymin + 15,
           xref: 'x',
           yref: 'y',
-          text: `<b>${siteA.name}</b><br>${siteA.height_m.toFixed(1)} m`,
+          text: `<b>${siteALabel}</b><br>${siteA.height_m.toFixed(1)} m`,
           showarrow: false,
           xanchor: 'left',
           yanchor: 'bottom',
@@ -451,7 +457,7 @@ export const ProfileChart: React.FC<ProfileChartProps> = ({ onPointClick }) => {
           y: points[points.length - 1]?.cota_los_m ?? ymin + 15,
           xref: 'x',
           yref: 'y',
-          text: `<b>${siteB.name}</b><br>${siteB.height_m.toFixed(1)} m`,
+          text: `<b>${siteBLabel}</b><br>${siteB.height_m.toFixed(1)} m`,
           showarrow: false,
           xanchor: 'right',
           yanchor: 'bottom',
@@ -462,7 +468,7 @@ export const ProfileChart: React.FC<ProfileChartProps> = ({ onPointClick }) => {
         },
       ],
     };
-  }, [points, siteA, siteB, distanceKm, ymin, ymax]);
+  }, [points, siteA.height_m, siteB.height_m, siteALabel, siteBLabel, distanceKm, ymin, ymax]);
 
   // Manejador de clics en puntos: selecciona el árbol/punto en la tabla inferior
   const handleClick = (e: any) => {
@@ -501,7 +507,7 @@ export const ProfileChart: React.FC<ProfileChartProps> = ({ onPointClick }) => {
                 </h3>
                 {sites.length > 2 && (
                   <span className="text-[11px] font-mono text-sky-400 bg-sky-950/80 px-2 py-0.5 rounded border border-sky-800/80">
-                    {siteA.name} ➔ {siteB.name}
+                    {siteALabel} ➔ {siteBLabel}
                   </span>
                 )}
               </div>
@@ -618,8 +624,12 @@ export const ProfileChart: React.FC<ProfileChartProps> = ({ onPointClick }) => {
         )}
 
         {!profileError && points.length === 0 && !loadingProfile && (
-          <div className="w-full h-full flex flex-col items-center justify-center text-slate-500 text-xs">
-            <span>Configura las coordenadas y pulsa "Recalcular" para trazar el perfil.</span>
+          <div className="w-full h-full flex flex-col items-center justify-center text-slate-400 text-xs gap-2 p-6 text-center bg-slate-950/40 rounded-lg border border-dashed border-slate-800">
+            <Activity className="w-7 h-7 text-slate-600" />
+            <span className="font-medium text-slate-300">Lienzo de Perfil Topográfico en Blanco</span>
+            <span className="text-[11px] text-slate-500 max-w-md">
+              Ingresa las coordenadas de los nodos en el panel superior o haz clic sobre el mapa interactivo para trazar el radioenlace y calcular su despeje.
+            </span>
           </div>
         )}
       </div>

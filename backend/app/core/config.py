@@ -4,8 +4,12 @@ Utiliza Pydantic Settings para cargar variables de entorno y proveer
 valores por defecto robustos y fuertemente tipados.
 """
 
+import json
+from pathlib import Path
 from typing import List, Optional
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+BACKEND_DIR = Path(__file__).resolve().parent.parent.parent
 
 
 class Settings(BaseSettings):
@@ -13,7 +17,7 @@ class Settings(BaseSettings):
 
     # Identificación y Versión
     PROJECT_NAME: str = "Simulador de Radioenlaces PTP API"
-    VERSION: str = "1.0.0"
+    VERSION: str = "2.0.0"
     API_V1_STR: str = "/api/v1"
 
     # Base de Datos (MySQL para producción y desarrollo en Laragon)
@@ -27,6 +31,19 @@ class Settings(BaseSettings):
         "http://127.0.0.1:5173",
         "*",
     ]
+
+    # Autenticación Híbrida Corporativa (JWT + Google Workspace OIDC + Directorio ANS)
+    JWT_SECRET_KEY: str = "anslinks-v2-corporate-jwt-secret-key-ans-2026"
+    JWT_ALGORITHM: str = "HS256"
+    JWT_EXPIRE_MINUTES: int = 1440  # 24 horas
+    GOOGLE_CLIENT_ID: Optional[str] = None
+    GOOGLE_CLIENT_SECRET: Optional[str] = None
+    GOOGLE_REDIRECT_URI: str = "http://localhost:8000/api/v1/auth/google/callback"
+    FRONTEND_URL: str = "http://localhost:5173"
+    ALLOWED_EMAIL_DOMAINS: str = "anscomunicaciones.com.co,ansenergia.com.co"
+    GOOGLE_DIRECTORY_API_URL: str = (
+        "https://api.grupoans.com.co/api/google-directory/users/NmLj2RhDdnrXyybg"
+    )
 
     # Servicios Geoespaciales y APIs externas
     OPEN_METEO_ELEVATION_URL: str = "https://api.open-meteo.com/v1/elevation"
@@ -44,7 +61,7 @@ class Settings(BaseSettings):
     MAX_DATASHEET_UPLOAD_SIZE_MB: int = 25
     MAX_DATASHEET_PDF_PAGES: int = 20
 
-    # Pool de Conexiones para Base de Datos en Producción (MySQL / PostgreSQL)
+    # Pool de Conexiones para Base de Datos en Producción (MySQL)
     DB_POOL_SIZE: int = 5
     DB_MAX_OVERFLOW: int = 10
     DB_POOL_RECYCLE: int = 1800
@@ -52,7 +69,7 @@ class Settings(BaseSettings):
 
     # Configuración de carga desde archivo .env
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=str(BACKEND_DIR / ".env"),
         env_file_encoding="utf-8",
         extra="ignore",
         case_sensitive=False,
@@ -62,8 +79,30 @@ class Settings(BaseSettings):
         """Devuelve la URL de conexión activa normalizando esquemas MySQL."""
         url = self.DATABASE_URL
         if url.startswith("mysql://"):
-            return "mysql+pymysql://" + url[len("mysql://"):]
+            return "mysql+pymysql://" + url[len("mysql://") :]
         return url
+
+    def get_allowed_domains(self) -> List[str]:
+        """Parsea ALLOWED_EMAIL_DOMAINS soportando formato coma-separado o arreglo JSON."""
+        raw = (self.ALLOWED_EMAIL_DOMAINS or "").strip()
+        if not raw:
+            return ["anscomunicaciones.com.co", "ansenergia.com.co"]
+        if raw.startswith("["):
+            try:
+                parsed = json.loads(raw)
+                if isinstance(parsed, list):
+                    return [
+                        str(d).strip().lstrip("@").lower()
+                        for d in parsed
+                        if str(d).strip()
+                    ]
+            except Exception:
+                pass
+        return [
+            d.strip().lstrip("@").lower()
+            for d in raw.split(",")
+            if d.strip()
+        ]
 
 
 settings = Settings()

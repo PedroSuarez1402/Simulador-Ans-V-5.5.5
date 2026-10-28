@@ -3,6 +3,7 @@
 from app.models.antenna import Antenna, AntennaBase
 from app.models.project import Project, ProjectBase
 from app.models.radio import Radio, RadioBase
+from app.models.user import User, UserBase
 
 __all__ = [
     "Radio",
@@ -11,4 +12,6 @@ __all__ = [
     "AntennaBase",
     "Project",
     "ProjectBase",
+    "User",
+    "UserBase",
 ]

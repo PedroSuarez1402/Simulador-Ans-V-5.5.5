@@ -1,14 +1,41 @@
 """Modelo de Datos para Radios de Telecomunicaciones con SQLModel."""
 
+import json
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
-from sqlalchemy import Column, JSON
+from sqlalchemy import Column, Text, TypeDecorator
 from sqlmodel import Field, SQLModel
 
 
 def get_utc_now() -> datetime:
     """Retorna la fecha y hora actual en UTC con información de zona horaria."""
     return datetime.now(timezone.utc)
+
+
+class JSONEncodedText(TypeDecorator):
+    """Almacena estructuras JSON sobre columnas TEXT/JSON con compatibilidad total en MySQL y MariaDB."""
+
+    impl = Text
+    cache_ok = True
+
+    def process_bind_param(self, value: Any, dialect: Any) -> Optional[str]:
+        if value is None:
+            return None
+        if isinstance(value, str):
+            return value
+        return json.dumps(value, ensure_ascii=False)
+
+    def process_result_value(self, value: Any, dialect: Any) -> Any:
+        if value is None:
+            return None
+        if isinstance(value, (dict, list)):
+            return value
+        if isinstance(value, str):
+            raw = value.strip()
+            if not raw:
+                return None
+            return json.loads(raw)
+        return value
 
 
 class RadioBase(SQLModel):
@@ -47,7 +74,7 @@ class RadioBase(SQLModel):
     )
     anchos_banda_mhz: Optional[List[int]] = Field(
         default=None,
-        sa_column=Column(JSON),
+        sa_column=Column(JSONEncodedText),
         description="Lista de anchos de banda o canalizaciones soportadas en MHz (ej. [20, 40, 80, 160])",
     )
     mimo: Optional[str] = Field(
@@ -62,7 +89,7 @@ class RadioBase(SQLModel):
     )
     sensibilidad_rx_dbm: Optional[Dict[str, Any]] = Field(
         default=None,
-        sa_column=Column(JSON),
+        sa_column=Column(JSONEncodedText),
         description="Mapeo de sensibilidades de recepción (dBm) por canal o modo MCS",
     )
     archivo_origen: Optional[str] = Field(
@@ -72,6 +99,7 @@ class RadioBase(SQLModel):
     )
     notas: Optional[str] = Field(
         default=None,
+        sa_column=Column(Text),
         description="Observaciones técnicas o notas de ingeniería",
     )
 

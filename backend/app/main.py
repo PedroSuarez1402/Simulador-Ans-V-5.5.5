@@ -1,23 +1,37 @@
 """Punto de entrada principal de la aplicación FastAPI (Backend).
 
-Configura la instancia de FastAPI, políticas CORS para integración con Frontend
-(React/Vue) y endpoints base de salud y conectividad.
+Configura la instancia de FastAPI, inicialización de tablas SQLModel,
+políticas CORS para integración con Frontend (React/Vue) y endpoints base de salud.
 """
 
-from typing import Any, Dict
+from contextlib import asynccontextmanager
+from typing import Any, AsyncGenerator, Dict
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+
+import app.models  # noqa: F401 - Registra modelos SQLModel (Radio, Antenna, Project, User)
 from app.api.v1.router import api_router
 from app.core.config import settings
+from app.core.database import init_db
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
+    """Asegura que todas las tablas (incluyendo 'users') existan al arrancar el servicio."""
+    init_db()
+    yield
+
 
 # Inicialización de la aplicación FastAPI
 app = FastAPI(
     title=settings.PROJECT_NAME,
     version=settings.VERSION,
-    description="Backend API REST para el Simulador Profesional de Radioenlaces PTP.",
+    description="Backend API REST para el Simulador Profesional de Radioenlaces PTP y Multihop.",
     docs_url="/docs",
     redoc_url="/redoc",
     openapi_url=f"{settings.API_V1_STR}/openapi.json",
+    lifespan=lifespan,
 )
 
 # Configuración de políticas CORS para consumo desde React/Vue

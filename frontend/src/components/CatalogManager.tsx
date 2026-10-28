@@ -5,7 +5,7 @@ import {
   createRadio,
   deleteAntenna,
   deleteRadio,
-  getCatalogTemplateUrl,
+  downloadCatalogTemplate,
   importBulkCatalog,
   parseDatasheetPdf,
   seedCatalog,
@@ -533,22 +533,52 @@ export const CatalogManager: React.FC = () => {
           </div>
           <div className="flex flex-col gap-2">
             <div className="grid grid-cols-2 gap-2">
-              <a
-                href={getCatalogTemplateUrl(activeTab, 'xlsx')}
-                download
-                className="py-1.5 px-2 bg-slate-900 hover:bg-slate-800 text-emerald-300 border border-emerald-800/70 rounded-lg text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors"
+              <button
+                type="button"
+                disabled={busy}
+                onClick={async () => {
+                  try {
+                    const blob = await downloadCatalogTemplate(activeTab, 'xlsx');
+                    const url = window.URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = `plantilla_${activeTab}.xlsx`;
+                    document.body.appendChild(a);
+                    a.click();
+                    a.remove();
+                    window.URL.revokeObjectURL(url);
+                  } catch {
+                    notify('error', 'No se pudo descargar la plantilla .XLSX.');
+                  }
+                }}
+                className="py-1.5 px-2 bg-slate-900 hover:bg-slate-800 text-emerald-300 border border-emerald-800/70 rounded-lg text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
               >
                 <Download className="w-3 h-3" />
                 <span>Plantilla .XLSX</span>
-              </a>
-              <a
-                href={getCatalogTemplateUrl(activeTab, 'csv')}
-                download
-                className="py-1.5 px-2 bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700 rounded-lg text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors"
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={async () => {
+                  try {
+                    const blob = await downloadCatalogTemplate(activeTab, 'csv');
+                    const url = window.URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = `plantilla_${activeTab}.csv`;
+                    document.body.appendChild(a);
+                    a.click();
+                    a.remove();
+                    window.URL.revokeObjectURL(url);
+                  } catch {
+                    notify('error', 'No se pudo descargar la plantilla .CSV.');
+                  }
+                }}
+                className="py-1.5 px-2 bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700 rounded-lg text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
               >
                 <Download className="w-3 h-3" />
                 <span>Plantilla .CSV</span>
-              </a>
+              </button>
             </div>
             <label className="w-full py-2 px-3 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-colors shadow">
               <Upload className="w-3.5 h-3.5" />

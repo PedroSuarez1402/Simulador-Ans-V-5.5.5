@@ -2,7 +2,12 @@ import React, { useMemo, useEffect, useRef, useState, useCallback } from 'react'
 import { MapContainer, TileLayer, Marker, Popup, Polyline, useMap, LayersControl } from 'react-leaflet';
 import L from 'leaflet';
 import { useLinkStore } from '../store/useLinkStore';
-import { MapPin, Navigation, MousePointer, Mouse, Sparkles } from 'lucide-react';
+import { areAllSitesValid, hasValidSiteCoords, ValidatedSiteConfig } from '../types';
+import { Navigation, MousePointer, Mouse, Sparkles } from 'lucide-react';
+
+// Centro predeterminado sobre Colombia cuando los nodos están en blanco
+const DEFAULT_COLOMBIA_CENTER: [number, number] = [4.65, -74.08];
+const DEFAULT_COLOMBIA_ZOOM = 6;
 
 // Generador de iconos HTML nítidos para sitios con letras A, B, C, D...
 const createPinIcon = (label: string, color: string) => {
@@ -43,18 +48,16 @@ const getSiteColor = (idx: number, total: number): string => {
   return '#f59e0b'; // Ámbar/Naranja (Repetidor intermedio)
 };
 
-// Componente para forzar recálculo del tamaño del contenedor Leaflet (evita mapas grises o a medias)
+// Componente para forzar recálculo del tamaño del contenedor Leaflet
 function LeafletResizer() {
   const map = useMap();
 
   useEffect(() => {
-    // Forzar redibujado en varios intervalos clave de montaje
     map.invalidateSize();
     const t1 = setTimeout(() => map.invalidateSize(), 50);
     const t2 = setTimeout(() => map.invalidateSize(), 200);
     const t3 = setTimeout(() => map.invalidateSize(), 500);
 
-    // Observar cualquier cambio de tamaño del contenedor (flex, grid, tabs, etc.)
     const container = map.getContainer();
     const ro = new ResizeObserver(() => {
       map.invalidateSize();
@@ -72,17 +75,28 @@ function LeafletResizer() {
   return null;
 }
 
-// Auto-ajustar vista del mapa al cambiar coordenadas con invalidateSize
-function MapBoundsUpdater({ bounds }: { bounds: L.LatLngBoundsExpression }) {
+// Auto-ajustar vista del mapa cuando hay 0, 1 o múltiples sitios ubicados
+function MapViewportController({ validPositions }: { validPositions: [number, number][] }) {
   const map = useMap();
+  const signature = validPositions.map((p) => `${p[0].toFixed(5)},${p[1].toFixed(5)}`).join('|');
+
   useEffect(() => {
     try {
       map.invalidateSize();
+      if (validPositions.length === 0) {
+        return;
+      }
+      if (validPositions.length === 1) {
+        map.setView(validPositions[0], Math.max(map.getZoom(), 13));
+        return;
+      }
+      const bounds = L.latLngBounds(validPositions);
       map.fitBounds(bounds, { padding: [50, 50], maxZoom: 14 });
     } catch {
-      // Ignorar durante inicialización
+      // Ignorar durante inicialización temprana
     }
-  }, [bounds, map]);
+  }, [signature, map]); // eslint-disable-line react-hooks/exhaustive-deps
+
   return null;
 }
 
@@ -102,7 +116,6 @@ function MouseWheelPlacer({
     const container = map.getContainer();
 
     const handleMouseDown = (e: MouseEvent) => {
-      // e.button === 1 es el clic físico de la rueda del ratón
       if (e.button === 1) {
         e.preventDefault();
         e.stopPropagation();
@@ -139,8 +152,6 @@ function MouseWheelPlacer({
 
 export const SiteMap: React.FC = () => {
   const {
-    siteA,
-    siteB,
     setSiteA,
     setSiteB,
     sites,
@@ -148,53 +159,61 @@ export const SiteMap: React.FC = () => {
     setActiveHopIndex,
     updateSite,
     profile,
-    recalculateProfile,
   } = useLinkStore();
 
   const debounceTimer = useRef<number | null>(null);
 
-  // Modo de asignación con la rueda del ratón: 'auto' (alterna A y B), 'A' fija A, 'B' fija B
   const [wheelMode, setWheelMode] = useState<'auto' | 'A' | 'B'>('auto');
   const [nextSite, setNextSite] = useState<'A' | 'B'>('A');
   const [wheelToast, setWheelToast] = useState<string | null>(null);
+
+  const originLetter = String.fromCharCode(65 + activeHopIndex);
+  const destLetter = String.fromCharCode(65 + activeHopIndex + 1);
 
   const triggerDebouncedRecalculate = useCallback(() => {
     if (debounceTimer.current) {
       window.clearTimeout(debounceTimer.current);
     }
     debounceTimer.current = window.setTimeout(() => {
-      recalculateProfile();
+      const st = useLinkStore.getState();
+      if (hasValidSiteCoords(st.siteA) && hasValidSiteCoords(st.siteB)) {
+        st.recalculateProfile();
+      }
+      if (st.sites.length > 2 && areAllSitesValid(st.sites)) {
+        st.recalculateChain();
+      }
     }, 450);
-  }, [recalculateProfile]);
+  }, []);
 
-  // Manejador central cuando se hace clic con la rueda del ratón
   const handlePlaceWithWheel = useCallback(
     (site: 'A' | 'B', coords: { lat: number; lon: number }) => {
       if (site === 'A') {
         setSiteA({ lat: coords.lat, lon: coords.lon });
-        setWheelToast(`Sitio Origen colocado en ${coords.lat}, ${coords.lon}`);
-        setNextSite('B'); // El próximo clic con rueda colocará B
+        setWheelToast(`Sitio ${originLetter} colocado en ${coords.lat}, ${coords.lon}`);
+        setNextSite('B');
       } else {
         setSiteB({ lat: coords.lat, lon: coords.lon });
-        setWheelToast(`Sitio Destino colocado en ${coords.lat}, ${coords.lon}`);
-        setNextSite('A'); // El próximo clic con rueda colocará A
+        setWheelToast(`Sitio ${destLetter} colocado en ${coords.lat}, ${coords.lon}`);
+        setNextSite('A');
       }
 
       triggerDebouncedRecalculate();
-
-      // Ocultar mensaje tras 2.5s
       setTimeout(() => setWheelToast(null), 2500);
     },
-    [setSiteA, setSiteB, triggerDebouncedRecalculate]
+    [setSiteA, setSiteB, originLetter, destLetter, triggerDebouncedRecalculate]
   );
 
-  const allPositions = useMemo(() => {
-    return sites.map((s) => [s.lat, s.lon] as [number, number]);
+  const validIndexedSites = useMemo(() => {
+    return sites
+      .map((site, idx) => ({ site, idx }))
+      .filter((entry): entry is { site: ValidatedSiteConfig; idx: number } =>
+        hasValidSiteCoords(entry.site)
+      );
   }, [sites]);
 
-  const bounds = useMemo(() => {
-    return L.latLngBounds(allPositions);
-  }, [allPositions]);
+  const validPositions = useMemo<[number, number][]>(() => {
+    return validIndexedSites.map(({ site }) => [site.lat, site.lon]);
+  }, [validIndexedSites]);
 
   return (
     <div className="relative w-full h-[440px] min-h-[440px] rounded-xl overflow-hidden border border-slate-800 bg-slate-950 shadow-xl flex flex-col">
@@ -208,15 +227,20 @@ export const SiteMap: React.FC = () => {
 
       {/* Barra de herramientas flotante superior */}
       <div className="absolute top-2.5 left-2.5 right-14 z-[1000] flex flex-wrap items-center justify-between gap-2 pointer-events-none">
-        {/* Info general */}
         <div className="bg-slate-900/90 backdrop-blur-md px-3 py-1.5 rounded-lg border border-slate-700/80 text-xs text-slate-200 shadow-xl flex items-center gap-2.5 pointer-events-auto">
           <div className="flex items-center gap-1.5 font-bold text-sky-400">
             <Navigation className="w-3.5 h-3.5" />
             <span>Mapa 2D</span>
           </div>
-          {profile?.distancia_total_km !== undefined && (
+          {profile?.distancia_total_km !== undefined && validPositions.length >= 2 ? (
             <span className="font-mono text-slate-300">
               {profile.distancia_total_km.toFixed(2)} km
+            </span>
+          ) : (
+            <span className="text-[11px] text-slate-400">
+              {validPositions.length === 0
+                ? 'Sin nodos ubicados'
+                : `${validPositions.length} nodo(s) ubicado(s)`}
             </span>
           )}
         </div>
@@ -236,9 +260,9 @@ export const SiteMap: React.FC = () => {
                 ? 'bg-amber-600 text-white font-bold'
                 : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
             }`}
-            title="Alterna entre colocar Sitio A y Sitio B con cada clic de la rueda"
+            title={`Alterna entre colocar Sitio ${originLetter} y Sitio ${destLetter} con cada clic de la rueda`}
           >
-            Auto ({nextSite === 'A' ? '👉 A' : '👉 B'})
+            Auto ({nextSite === 'A' ? `👉 ${originLetter}` : `👉 ${destLetter}`})
           </button>
 
           <button
@@ -249,9 +273,9 @@ export const SiteMap: React.FC = () => {
                 ? 'bg-sky-600 text-white font-bold'
                 : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
             }`}
-            title="Poner siempre Sitio A con la rueda del ratón"
+            title={`Poner siempre Sitio ${originLetter} con la rueda del ratón`}
           >
-            Fijar A
+            Fijar {originLetter}
           </button>
 
           <button
@@ -262,9 +286,9 @@ export const SiteMap: React.FC = () => {
                 ? 'bg-red-600 text-white font-bold'
                 : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
             }`}
-            title="Poner siempre Sitio B con la rueda del ratón"
+            title={`Poner siempre Sitio ${destLetter} con la rueda del ratón`}
           >
-            Fijar B
+            Fijar {destLetter}
           </button>
         </div>
       </div>
@@ -272,20 +296,21 @@ export const SiteMap: React.FC = () => {
       {/* Hint inferior explicativo */}
       <div className="absolute bottom-2 left-2 z-[1000] bg-slate-950/85 backdrop-blur-sm px-2.5 py-1 rounded border border-slate-800 text-[10px] text-slate-400 flex items-center gap-1.5 pointer-events-none">
         <MousePointer className="w-3 h-3 text-amber-400" />
-        <span>Clic con la <strong>rueda central</strong> para reubicar al instante o <strong>arrastra</strong> los pines</span>
+        <span>
+          Clic con la <strong>rueda central</strong> para ubicar nodos en el mapa o{' '}
+          <strong>arrastra</strong> los pines
+        </span>
       </div>
 
       <div className="w-full h-full flex-1">
         <MapContainer
-          bounds={bounds}
+          center={validPositions.length > 0 ? validPositions[0] : DEFAULT_COLOMBIA_CENTER}
+          zoom={validPositions.length > 0 ? 12 : DEFAULT_COLOMBIA_ZOOM}
           style={{ width: '100%', height: '100%', minHeight: '440px' }}
-          zoom={12}
           scrollWheelZoom={true}
         >
-          {/* Resizer automático para recalcular dimensiones de Leaflet */}
           <LeafletResizer />
 
-          {/* Control de Capas */}
           <LayersControl position="topright">
             <LayersControl.BaseLayer checked name="OpenStreetMap">
               <TileLayer
@@ -310,18 +335,18 @@ export const SiteMap: React.FC = () => {
             </LayersControl.BaseLayer>
           </LayersControl>
 
-          <MapBoundsUpdater bounds={bounds} />
+          <MapViewportController validPositions={validPositions} />
 
-          {/* Plugin para capturar clic con rueda de ratón */}
           <MouseWheelPlacer
             targetMode={wheelMode}
             nextSite={nextSite}
             onPlacePoint={handlePlaceWithWheel}
           />
 
-          {/* Marcadores de Todos los Sitios en la Cadena (A, B, C, D...) */}
-          {sites.map((s, idx) => {
+          {/* Marcadores únicamente para los sitios que ya tienen coordenadas válidas */}
+          {validIndexedSites.map(({ site: s, idx }) => {
             const letter = String.fromCharCode(65 + idx);
+            const displayName = s.name.trim() || `Sitio ${letter}`;
             const color = getSiteColor(idx, sites.length);
             const icon = createPinIcon(letter, color);
             const isFirst = idx === 0;
@@ -334,7 +359,7 @@ export const SiteMap: React.FC = () => {
 
             return (
               <Marker
-                key={`${idx}_${s.name}`}
+                key={`${idx}_${letter}`}
                 position={[s.lat, s.lon]}
                 icon={icon}
                 draggable={true}
@@ -354,7 +379,7 @@ export const SiteMap: React.FC = () => {
                 <Popup>
                   <div className="text-slate-900 text-xs p-1">
                     <strong style={{ color }} className="font-bold block text-sm">
-                      {letter}: {s.name}
+                      {letter}: {displayName}
                     </strong>
                     <span className="text-[10px] text-slate-500 uppercase font-semibold block">
                       {roleLabel}
@@ -373,10 +398,15 @@ export const SiteMap: React.FC = () => {
             );
           })}
 
-          {/* Líneas LOS para Cada Salto Consecutivo */}
+          {/* Líneas LOS para cada salto donde ambos extremos tengan coordenadas válidas */}
           {sites.slice(0, sites.length - 1).map((_, hopIdx) => {
-            const p1: [number, number] = [sites[hopIdx].lat, sites[hopIdx].lon];
-            const p2: [number, number] = [sites[hopIdx + 1].lat, sites[hopIdx + 1].lon];
+            const fromSite = sites[hopIdx];
+            const toSite = sites[hopIdx + 1];
+            if (!hasValidSiteCoords(fromSite) || !hasValidSiteCoords(toSite)) {
+              return null;
+            }
+            const p1: [number, number] = [fromSite.lat, fromSite.lon];
+            const p2: [number, number] = [toSite.lat, toSite.lon];
             const isActive = hopIdx === activeHopIndex;
             return (
               <Polyline
