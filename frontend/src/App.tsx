@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useLinkStore } from './store/useLinkStore';
 import { useAuthStore } from './store/useAuthStore';
 import { LinkHeader } from './components/LinkHeader';
@@ -63,6 +63,33 @@ export const App: React.FC = () => {
   const [isReportModalOpen, setIsReportModalOpen] = useState(false);
   const [downloadingKmz, setDownloadingKmz] = useState(false);
   const [avatarLoadError, setAvatarLoadError] = useState(false);
+  const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const userMenuRef = useRef<HTMLDivElement>(null);
+
+  // Cerrar el menú desplegable del perfil al hacer clic afuera o presionar Escape
+  useEffect(() => {
+    if (!userMenuOpen) return;
+
+    const handleClickOutside = (e: MouseEvent) => {
+      if (userMenuRef.current && !userMenuRef.current.contains(e.target as Node)) {
+        setUserMenuOpen(false);
+      }
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setUserMenuOpen(false);
+      }
+    };
+
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleKeyDown);
+
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [userMenuOpen]);
 
   // 1. Inicializar autenticación híbrida (JWT / Callback OAuth Google) y escuchar 401
   useEffect(() => {
@@ -334,58 +361,129 @@ export const App: React.FC = () => {
             <span>{downloadingKmz ? 'Generando KMZ...' : '🌍 Exportar KMZ 3D'}</span>
           </button>
 
-          {/* WIDGET DE USUARIO CORPORATIVO AUTENTICADO */}
-          <div className="flex items-center gap-2 pl-2 ml-1 border-l border-slate-800">
-            <div className="flex items-center gap-2 bg-slate-950/90 border border-slate-800 rounded-xl px-2.5 py-1">
+          {/* BOTÓN Y DROPDOWN DE USUARIO (ÚNICAMENTE EL CÍRCULO DE FOTO DE PERFIL) */}
+          <div className="relative pl-2 ml-1 border-l border-slate-800" ref={userMenuRef}>
+            <button
+              type="button"
+              onClick={() => setUserMenuOpen((prev) => !prev)}
+              className={`relative rounded-full p-0.5 transition-all duration-150 cursor-pointer focus:outline-none focus:ring-2 focus:ring-sky-400 ${
+                userMenuOpen
+                  ? 'ring-2 ring-sky-400'
+                  : 'hover:ring-2 hover:ring-sky-500/50'
+              }`}
+              title={user.nombre}
+              aria-label="Abrir menú de usuario"
+              aria-expanded={userMenuOpen}
+            >
               {user.foto_url && !avatarLoadError ? (
                 <img
                   src={user.foto_url}
                   alt={user.nombre}
                   referrerPolicy="no-referrer"
                   onError={() => setAvatarLoadError(true)}
-                  className="w-7 h-7 rounded-full object-cover border border-sky-500/40 shrink-0"
+                  className="w-8 h-8 rounded-full object-cover border-2 border-slate-700 hover:border-sky-400 transition-colors shadow-sm"
                 />
               ) : (
-                <div className="w-7 h-7 rounded-full bg-gradient-to-tr from-sky-600 to-blue-700 text-[11px] font-bold text-white flex items-center justify-center shrink-0">
+                <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-sky-600 to-blue-700 text-xs font-bold text-white flex items-center justify-center border-2 border-slate-700 hover:border-sky-400 transition-colors shadow-sm">
                   {userInitials}
                 </div>
               )}
 
-              <div className="hidden xl:block leading-tight max-w-[180px]">
-                <div className="text-[11px] font-semibold text-slate-100 truncate">
-                  {user.nombre}
+              {/* Indicador discreto si tiene pendiente configurar contraseña local */}
+              {!user.has_password && (
+                <span
+                  className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-amber-400 ring-2 ring-slate-950 animate-pulse"
+                  title="Configuración de contraseña pendiente"
+                />
+              )}
+            </button>
+
+            {/* MENÚ DESPLEGABLE FLOTANTE AL HACER CLIC */}
+            {userMenuOpen && (
+              <div className="absolute right-0 top-full mt-2.5 w-72 rounded-2xl bg-slate-900 border border-slate-800/90 shadow-2xl backdrop-blur-xl z-50 overflow-hidden ring-1 ring-white/10">
+                {/* Cabecera del usuario: Foto, Nombre y Correo */}
+                <div className="p-4 bg-slate-950/70 border-b border-slate-800/80 flex items-start gap-3">
+                  {user.foto_url && !avatarLoadError ? (
+                    <img
+                      src={user.foto_url}
+                      alt={user.nombre}
+                      referrerPolicy="no-referrer"
+                      onError={() => setAvatarLoadError(true)}
+                      className="w-10 h-10 rounded-full object-cover border border-sky-400/40 shrink-0 shadow"
+                    />
+                  ) : (
+                    <div className="w-10 h-10 rounded-full bg-gradient-to-tr from-sky-600 to-blue-700 text-sm font-bold text-white flex items-center justify-center shrink-0 shadow">
+                      {userInitials}
+                    </div>
+                  )}
+
+                  <div className="min-w-0 flex-1">
+                    <div className="text-sm font-semibold text-white truncate" title={user.nombre}>
+                      {user.nombre}
+                    </div>
+                    <div className="text-xs text-slate-400 font-mono truncate mt-0.5" title={user.email}>
+                      {user.email}
+                    </div>
+                    {user.cargo && (
+                      <div className="inline-block mt-1 text-[10px] font-semibold text-sky-400 bg-sky-950/60 border border-sky-800/60 px-1.5 py-0.2 rounded">
+                        {user.cargo}
+                      </div>
+                    )}
+                  </div>
                 </div>
-                <div className="text-[10px] text-slate-400 font-mono truncate">
-                  {user.email}
+
+                {/* Acciones: Cambiar contraseña y Cerrar sesión */}
+                <div className="p-2 space-y-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setUserMenuOpen(false);
+                      openChangePasswordModal();
+                    }}
+                    className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-medium transition-colors cursor-pointer group ${
+                      !user.has_password
+                        ? 'bg-amber-500/10 text-amber-300 hover:bg-amber-500/20'
+                        : 'text-slate-200 hover:text-sky-300 hover:bg-slate-800/70'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <div
+                        className={`p-1.5 rounded-lg transition-colors ${
+                          !user.has_password
+                            ? 'bg-amber-500/20 text-amber-300'
+                            : 'bg-slate-800 group-hover:bg-sky-500/20 text-slate-400 group-hover:text-sky-300'
+                        }`}
+                      >
+                        <KeyRound className="w-4 h-4" />
+                      </div>
+                      <span className="font-medium">
+                        {user.has_password ? 'Cambiar contraseña' : 'Crear contraseña local'}
+                      </span>
+                    </div>
+
+                    {!user.has_password && (
+                      <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-400 text-slate-950">
+                        Nuevo
+                      </span>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setUserMenuOpen(false);
+                      logout();
+                    }}
+                    className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium text-slate-300 hover:text-rose-300 hover:bg-rose-950/40 transition-colors cursor-pointer group"
+                  >
+                    <div className="p-1.5 rounded-lg bg-slate-800 group-hover:bg-rose-500/20 text-slate-400 group-hover:text-rose-400 transition-colors">
+                      <LogOut className="w-4 h-4" />
+                    </div>
+                    <span>Cerrar sesión</span>
+                  </button>
                 </div>
               </div>
-
-              <button
-                type="button"
-                onClick={openChangePasswordModal}
-                className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
-                  !user.has_password
-                    ? 'bg-amber-500/15 text-amber-300 hover:bg-amber-500/25 border border-amber-500/30'
-                    : 'text-slate-400 hover:text-sky-300 hover:bg-slate-800'
-                }`}
-                title={
-                  !user.has_password
-                    ? 'Crear contraseña local para inicio de sesión directo'
-                    : 'Cambiar contraseña local'
-                }
-              >
-                <KeyRound className="w-3.5 h-3.5" />
-              </button>
-
-              <button
-                type="button"
-                onClick={logout}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-rose-950/50 transition-colors cursor-pointer"
-                title="Cerrar sesión"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-              </button>
-            </div>
+            )}
           </div>
         </div>
       </header>
@@ -435,15 +533,8 @@ export const App: React.FC = () => {
       </main>
 
       {/* PIE DE PÁGINA */}
-      <footer className="border-t border-slate-900 bg-slate-950 px-6 py-3 text-xs text-slate-500 flex flex-col sm:flex-row items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <span className="font-semibold text-slate-400">ANSLINKS v2.0</span>
-          <span>&bull;</span>
-          <span>FastAPI + React 18 + Zustand + Leaflet + Plotly</span>
-        </div>
-        <div className="text-[11px] text-slate-600">
-          Cálculos de Despeje según ITU-R P.530 &bull; DEM Copernicus 30m &bull; Canopia ETH 10m &bull; Google 2.5D Buildings
-        </div>
+      <footer className="border-t border-slate-900 bg-slate-950 px-6 py-3 text-xs text-slate-500 flex items-center justify-between">
+        <span className="font-semibold text-slate-400 tracking-wider">ANSLINKS</span>
       </footer>
 
       {/* MODAL DE REPORTE EJECUTIVO DE INSTALACIÓN PDF Y BOM */}
