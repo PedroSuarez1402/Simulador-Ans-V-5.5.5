@@ -15,7 +15,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import httpx
 import numpy as np
 from app.core.config import settings
-from app.core.constants import ETH_CANOPY_ASSET, GEDI_MONTHLY_ASSET
+from app.core.constants import DEFAULT_K_FACTOR, EARTH_RADIUS_KM, ETH_CANOPY_ASSET, GEDI_MONTHLY_ASSET
 
 logger = logging.getLogger(__name__)
 
@@ -646,7 +646,14 @@ def compute_combined_canopy_profile(
             except Exception:
                 continue
 
-    combined_obs_top_arr = elev_arr + np.maximum(tree_arr, bldg_arr)
+    total_dist = float(x_arr[-1]) if len(x_arr) > 0 else 0.0
+    d1 = x_arr
+    d2 = np.maximum(total_dist - x_arr, 0.0)
+    bulge_k = (d1 * d2) / (2.0 * EARTH_RADIUS_KM * 1.333) * 1000.0
+    bulge_worst = (d1 * d2) / (2.0 * EARTH_RADIUS_KM * 0.667) * 1000.0
+
+    combined_obs_top_arr = elev_arr + bulge_k + np.maximum(tree_arr, bldg_arr)
+    combined_obs_worst_arr = elev_arr + bulge_worst + np.maximum(tree_arr, bldg_arr)
 
     out_points = []
     for idx, p in enumerate(points):
@@ -669,15 +676,14 @@ def compute_combined_canopy_profile(
         )
         pt["cota_obstruccion_m"] = cota_top
 
-        # Holguras respecto a LOS (peor caso o efectivo) y Fresnel 60%
-        los_ref = pt.get("cota_los_worst_m")
-        if los_ref is None:
-            los_ref = pt.get("cota_los_m", pt.get("los_worst_m", 0.0))
+        # Holguras respecto a LOS recta (peor caso con K crítico) y Fresnel 60%
+        los_ref = pt.get("cota_los_m", 0.0)
         fresnel_ref = pt.get("fresnel_inferior_m", 0.0)
 
-        margen_los = round(float(los_ref) - cota_top, 2)
+        margen_los = round(float(los_ref) - float(combined_obs_worst_arr[idx]), 2)
         margen_fresnel = round(float(fresnel_ref) - cota_top, 2)
 
+        pt["cota_los_worst_m"] = round(float(combined_obs_worst_arr[idx]), 2)
         pt["margen_los_m"] = margen_los
         pt["margen_fresnel_m"] = margen_fresnel
         pt["margen_despeje_m"] = min(margen_los, margen_fresnel)

@@ -21,6 +21,7 @@ export const ProfileChart: React.FC<ProfileChartProps> = ({ onPointClick }) => {
     loadingProfile,
     profileError,
     obstacles,
+    factorK,
     setSelectedSampleIndex,
   } = useLinkStore();
 
@@ -71,24 +72,29 @@ export const ProfileChart: React.FC<ProfileChartProps> = ({ onPointClick }) => {
     };
   }, [points]);
 
-  // Interpolación de elevación de terreno para cualquier distancia km dada
+  // Interpolación de elevación de terreno (con abombamiento) para cualquier distancia km dada
   const getTerrainElevationAtKm = useMemo(() => {
     return (km: number): number => {
       if (!points || points.length === 0) return 0;
-      if (km <= points[0].distancia_km) return points[0].elevacion_terreno_m;
-      if (km >= points[points.length - 1].distancia_km) return points[points.length - 1].elevacion_terreno_m;
+      const totalDist = Math.max(distanceKm || (points.length > 1 ? points[points.length - 1].distancia_km : 1), 0.001);
+      const earthRadiusKm = 6371.0;
+      const kEff = Math.max(factorK ?? 1.333, 0.1);
+      const bulge = ((km * Math.max(totalDist - km, 0)) / (2.0 * earthRadiusKm * kEff)) * 1000.0;
+
+      if (km <= points[0].distancia_km) return points[0].elevacion_terreno_m + bulge;
+      if (km >= points[points.length - 1].distancia_km) return points[points.length - 1].elevacion_terreno_m + bulge;
 
       for (let i = 0; i < points.length - 1; i++) {
         const p1 = points[i];
         const p2 = points[i + 1];
         if (km >= p1.distancia_km && km <= p2.distancia_km) {
           const ratio = (km - p1.distancia_km) / (p2.distancia_km - p1.distancia_km || 1);
-          return p1.elevacion_terreno_m + ratio * (p2.elevacion_terreno_m - p1.elevacion_terreno_m);
+          return p1.elevacion_terreno_m + ratio * (p2.elevacion_terreno_m - p1.elevacion_terreno_m) + bulge;
         }
       }
-      return points[0].elevacion_terreno_m;
+      return points[0].elevacion_terreno_m + bulge;
     };
-  }, [points]);
+  }, [points, distanceKm, factorK]);
 
   // Construcción de curvas del perfil con alta fidelidad (estilo ANSLINKS / LinkPlanner)
   const { plotData, ymin, ymax } = useMemo(() => {
@@ -96,13 +102,35 @@ export const ProfileChart: React.FC<ProfileChartProps> = ({ onPointClick }) => {
       return { plotData: [], ymin: 0, ymax: 100 };
     }
 
-    const xDist = points.map((p) => p.distancia_km);
-    const yTerrain = points.map((p) => p.elevacion_terreno_m);
-    const yLos = points.map((p) => p.cota_los_m);
-    const yLosWorst = points.map((p) => p.cota_los_worst_m ?? p.cota_los_m);
+    const totalDist = Math.max(distanceKm || (points.length > 1 ? points[points.length - 1].distancia_km : 1), 0.001);
+    const earthRadiusKm = 6371.0;
+    const kEff = Math.max(factorK ?? 1.333, 0.1);
+    const kWorst = Math.min(kEff, 0.667);
 
-    // Cota de copa de árboles / vegetación (VERDE)
-    const yCanopy = points.map((p) => p.elevacion_terreno_m + (p.altura_arbol_m || 0));
+    const xDist = points.map((p) => p.distancia_km);
+
+    // Abombamiento terrestre WGS-84 / ITU-R P.530-17 aplicado sobre el terreno y obstáculos
+    const bulges = points.map((p) => {
+      const d = p.distancia_km;
+      const d2 = Math.max(totalDist - d, 0);
+      return ((d * d2) / (2.0 * earthRadiusKm * kEff)) * 1000.0;
+    });
+
+    const bulgesWorst = points.map((p) => {
+      const d = p.distancia_km;
+      const d2 = Math.max(totalDist - d, 0);
+      return ((d * d2) / (2.0 * earthRadiusKm * kWorst)) * 1000.0;
+    });
+
+    // Terreno abombado (DEM + h_bulge) y peor caso K (K crítico = 2/3)
+    const yTerrain = points.map((p, i) => p.elevacion_terreno_m + bulges[i]);
+    const yTerrainWorst = points.map((p, i) => p.elevacion_terreno_m + bulgesWorst[i]);
+
+    // Línea de vista recta geométrica (haz electromagnético recto idéntico a LinkPlanner)
+    const yLos = points.map((p) => p.cota_los_m);
+
+    // Cota de copa de árboles / vegetación sobre el terreno abombado (VERDE)
+    const yCanopy = points.map((p, i) => yTerrain[i] + (p.altura_arbol_m || 0));
 
     // Paso medio entre muestras para dar espesor visual realista a edificaciones o árboles aislados
     const avgStepKm =
@@ -236,7 +264,7 @@ export const ProfileChart: React.FC<ProfileChartProps> = ({ onPointClick }) => {
           i === seg.end - 1
             ? xCenter + halfStepKm
             : (xCenter + points[i + 1].distancia_km) / 2;
-        const ground = pt.elevacion_terreno_m;
+        const ground = yTerrain[i];
         const roof = ground + (pt.altura_edificio_m || 0);
         const labelTipo = pt.tipo_estructura
           ? pt.tipo_estructura.replace(/_/g, ' ').toUpperCase()
@@ -302,15 +330,15 @@ export const ProfileChart: React.FC<ProfileChartProps> = ({ onPointClick }) => {
       hoverinfo: 'skip',
     });
 
-    // 4. LÍNEA PEOR CASO / K (CURVATURA TERRESTRE REFRACTADA EN GRIS PUNTEADO)
+    // 4. LÍNEA PEOR CASO K (K CRÍTICO = 2/3 SOBRE EL TERRENO)
     traces.push({
       x: xDist,
-      y: yLosWorst,
+      y: yTerrainWorst,
       type: 'scatter',
       mode: 'lines',
-      name: 'Peor caso / K',
+      name: 'Peor caso K (2/3)',
       line: { color: '#777777', width: 1.5, dash: 'dot' },
-      hovertemplate: 'Peor caso / K: %{y:.1f} m<extra></extra>',
+      hovertemplate: 'Peor caso K (2/3): %{y:.1f} m<extra></extra>',
     });
 
     // 5. LÍNEA DE VISTA DIRECTA (LOS EN ROJO #e31a1c)
@@ -361,7 +389,7 @@ export const ProfileChart: React.FC<ProfileChartProps> = ({ onPointClick }) => {
     if (warningPoints.length > 0) {
       traces.push({
         x: warningPoints.map((p) => p.distancia_km),
-        y: warningPoints.map((p) => p.cota_obstruccion_m ?? p.elevacion_terreno_m + p.altura_arbol_m),
+        y: warningPoints.map((p) => p.cota_obstruccion_m ?? (yTerrain[p.sample_index] + (p.altura_arbol_m || 0))),
         type: 'scatter',
         mode: 'markers',
         name: 'Intrusión 60%',
@@ -377,7 +405,7 @@ export const ProfileChart: React.FC<ProfileChartProps> = ({ onPointClick }) => {
     if (obstructedPoints.length > 0) {
       traces.push({
         x: obstructedPoints.map((p) => p.distancia_km),
-        y: obstructedPoints.map((p) => p.cota_obstruccion_m ?? p.elevacion_terreno_m + p.altura_arbol_m),
+        y: obstructedPoints.map((p) => p.cota_obstruccion_m ?? (yTerrain[p.sample_index] + (p.altura_arbol_m || 0))),
         type: 'scatter',
         mode: 'markers',
         name: 'Obstrucción LOS',
@@ -465,6 +493,26 @@ export const ProfileChart: React.FC<ProfileChartProps> = ({ onPointClick }) => {
           bgcolor: 'rgba(15, 23, 42, 0.85)',
           bordercolor: '#dc2626',
           borderwidth: 1,
+        },
+      ],
+      shapes: [
+        // Mástil vertical de la torre en Sitio A
+        {
+          type: 'line',
+          x0: 0,
+          y0: points[0]?.elevacion_terreno_m ?? ymin,
+          x1: 0,
+          y1: points[0]?.cota_los_m ?? ymin,
+          line: { color: '#0284c7', width: 3 },
+        },
+        // Mástil vertical de la torre en Sitio B
+        {
+          type: 'line',
+          x0: distanceKm,
+          y0: points[points.length - 1]?.elevacion_terreno_m ?? ymin,
+          x1: distanceKm,
+          y1: points[points.length - 1]?.cota_los_m ?? ymin,
+          line: { color: '#dc2626', width: 3 },
         },
       ],
     };

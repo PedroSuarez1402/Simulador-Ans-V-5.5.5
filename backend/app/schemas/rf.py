@@ -7,12 +7,14 @@ from pydantic import BaseModel, Field
 class MCSModeResult(BaseModel):
     """Resultado de evaluación para un escalón de modulación (MCS)."""
 
+    mcs_label: str = "MCS0"
     modo: str
     modulacion: str
     code_rate: float
     umbral_rx_dbm: float
     fade_margin_db: float
     disponibilidad_pct: float
+    receive_time_pct: float = 0.0
     capacidad_neta_mbps: float
     alcanzable: bool
 
@@ -26,13 +28,32 @@ class RFBudgetRequest(BaseModel):
     ganancia_antena_a_dbi: float = Field(default=30.0, ge=0.0, description="Ganancia de antena en Sitio A en dBi")
     ganancia_antena_b_dbi: float = Field(default=30.0, ge=0.0, description="Ganancia de antena en Sitio B en dBi")
     perdidas_adicionales_db: float = Field(
-        default=2.0, ge=0.0, description="Pérdidas acumuladas en conectores, cables y jumpers en dB"
+        default=2.0, ge=0.0, description="Pérdidas acumuladas en conectores, cables y jumpers en dB (suma A+B)"
     )
+    perdida_cable_a_db: Optional[float] = Field(
+        default=None, ge=0.0, description="Pérdida de cable/conector en el extremo transmisor A en dB"
+    )
+    perdida_cable_b_db: Optional[float] = Field(
+        default=None, ge=0.0, description="Pérdida de cable/conector en el extremo receptor B en dB"
+    )
+    perdida_exceso_db: float = Field(
+        default=0.0, ge=0.0, description="Pérdida de exceso por absorción/difracción adicional en el vano en dB"
+    )
+    altitud_a_m: Optional[float] = Field(
+        default=None, description="Altitud absoluta AMSL de la antena en Sitio A en metros (elevación_terreno + altura_torre)"
+    )
+    altitud_b_m: Optional[float] = Field(
+        default=None, description="Altitud absoluta AMSL de la antena en Sitio B en metros (elevación_terreno + altura_torre)"
+    )
+    elevacion_a_m: Optional[float] = Field(default=None, description="Elevación del terreno en Sitio A (m AMSL)")
+    altura_a_m: Optional[float] = Field(default=None, description="Altura de la antena sobre torre en Sitio A (m AGL)")
+    elevacion_b_m: Optional[float] = Field(default=None, description="Elevación del terreno en Sitio B (m AMSL)")
+    altura_b_m: Optional[float] = Field(default=None, description="Altura de la antena sobre torre en Sitio B (m AGL)")
     sensibilidad_rx_dbm: float = Field(
         default=-85.0, description="Sensibilidad umbral de recepción del radio para la modulación mínima (dBm)"
     )
     margen_disponibilidad_min_db: float = Field(
-        default=28.0, ge=0.0, description="Margen de desvanecimiento mínimo requerido (28-30 dB) para garantizar >= 99.99% anual"
+        default=27.28, ge=0.0, description="Margen de desvanecimiento mínimo de referencia para >= 99.99% anual"
     )
     ancho_canal_mhz: int = Field(
         default=80, gt=0, description="Ancho de canal de operación en MHz (20, 40, 80, 160)"
@@ -64,9 +85,12 @@ class RFBudgetResponse(BaseModel):
     eirp_a_dbm: float
     eirp_b_dbm: float
     nivel_rx_dbm: float
+    nivel_rx_target_dbm: float = -50.0
     sensibilidad_rx_dbm: float
     fade_margin_db: float
     margen_requerido_99_99_db: float
+    inclinacion_mrad: float = 0.0
+    altitud_min_m: float = 0.0
     probabilidad_desvanecimiento_p0: float
     disponibilidad_estimada_pct: float
     tiempo_fuera_servicio_min_anual: float
@@ -95,8 +119,13 @@ class HopRFBudgetInput(BaseModel):
     ganancia_antena_a_dbi: float = Field(default=30.0, ge=0.0)
     ganancia_antena_b_dbi: float = Field(default=30.0, ge=0.0)
     perdidas_adicionales_db: float = Field(default=2.0, ge=0.0)
+    perdida_cable_a_db: Optional[float] = Field(default=None, ge=0.0)
+    perdida_cable_b_db: Optional[float] = Field(default=None, ge=0.0)
+    perdida_exceso_db: float = Field(default=0.0, ge=0.0)
+    altitud_a_m: Optional[float] = None
+    altitud_b_m: Optional[float] = None
     sensibilidad_rx_dbm: float = Field(default=-85.0)
-    margen_disponibilidad_min_db: float = Field(default=28.0, ge=0.0)
+    margen_disponibilidad_min_db: float = Field(default=27.28, ge=0.0)
     ancho_canal_mhz: int = Field(default=80, gt=0)
     factor_k: float = Field(default=1.333, gt=0.1)
     k_geo: float = Field(default=3.6e-7, gt=0.0)
@@ -131,5 +160,3 @@ class ChainRFBudgetResponse(BaseModel):
     cumple_99_99_global: bool
     evaluacion_global: str
     hops: List[HopRFBudgetResult]
-
-

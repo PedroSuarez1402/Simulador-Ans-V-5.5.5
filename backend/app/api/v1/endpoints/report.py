@@ -27,16 +27,10 @@ from app.services.report_service import (
     generate_default_bom,
     generate_installation_report_pdf,
 )
+from app.services.rf_service import default_rx_sensitivity_for_bw
 
 router = APIRouter()
 
-# Semáforo de control de concurrencia para generación pesada de documentos e imágenes.
-# NOTA DE ARQUITECTURA:
-# - Este límite es por proceso de trabajo (worker de Uvicorn/FastAPI).
-# - Los endpoints de generación de PDF y KMZ están definidos intencionalmente como funciones
-#   síncronas ('def' en lugar de 'async def'). Esto instruye a FastAPI a ejecutarlos dentro del
-#   pool de hilos de Starlette (anyio.to_thread.run_sync), evitando que el bloqueo de acquire()
-#   y el cálculo CPU/Pillow bloqueen el bucle de eventos principal (asyncio event loop).
 _REPORT_SEMAPHORE = threading.BoundedSemaphore(settings.MAX_CONCURRENT_REPORT_JOBS)
 
 
@@ -105,13 +99,18 @@ def create_installation_report_pdf(
     )
 
     dist_km = haversine_distance(request.lat_a, request.lon_a, request.lat_b, request.lon_b)
-    if request.puntos and len(request.puntos) > 1:
-        dist_km = max(dist_km, float(request.puntos[-1].distancia_km))
+    if dist_km <= 0.001 and request.puntos and len(request.puntos) > 1:
+        dist_km = float(request.puntos[-1].distancia_km)
 
     gain_a = float(antenna_a.ganancia_dbi) if antenna_a else 28.0
     gain_b = float(antenna_b.ganancia_dbi) if antenna_b else gain_a
 
-    # Calcular presupuesto RF y tabla MCS mediante el motor ITU-R P.530-17
+    elev_a_amsl = float(request.puntos[0].elevacion_terreno_m) if request.puntos else 632.0
+    elev_b_amsl = float(request.puntos[-1].elevacion_terreno_m) if request.puntos else 265.0
+    alt_a_amsl = elev_a_amsl + float(request.height_a_m)
+    alt_b_amsl = elev_b_amsl + float(request.height_b_m)
+
+    # Calcular presupuesto RF y tabla MCS mediante el motor riguroso ITU-R P.530-17
     rf_req = RFBudgetRequest(
         distancia_km=max(0.1, dist_km),
         frecuencia_ghz=request.frecuencia_ghz,
@@ -120,7 +119,9 @@ def create_installation_report_pdf(
         ganancia_antena_a_dbi=gain_a,
         ganancia_antena_b_dbi=gain_b,
         perdidas_adicionales_db=request.perdidas_adicionales_db,
-        sensibilidad_rx_dbm=-75.0,
+        altitud_a_m=alt_a_amsl,
+        altitud_b_m=alt_b_amsl,
+        sensibilidad_rx_dbm=default_rx_sensitivity_for_bw(request.ancho_canal_mhz),
         margen_disponibilidad_min_db=request.margen_disponibilidad_min_db,
         factor_k=request.factor_k,
         radio_id=request.radio_a_id,
@@ -187,11 +188,16 @@ def create_link_kmz_3d(
     )
 
     dist_km = haversine_distance(request.lat_a, request.lon_a, request.lat_b, request.lon_b)
-    if request.puntos and len(request.puntos) > 1:
-        dist_km = max(dist_km, float(request.puntos[-1].distancia_km))
+    if dist_km <= 0.001 and request.puntos and len(request.puntos) > 1:
+        dist_km = float(request.puntos[-1].distancia_km)
 
     gain_a = float(antenna_a.ganancia_dbi) if antenna_a else 28.0
     gain_b = float(antenna_b.ganancia_dbi) if antenna_b else gain_a
+
+    elev_a_amsl = float(request.puntos[0].elevacion_terreno_m) if request.puntos else 632.0
+    elev_b_amsl = float(request.puntos[-1].elevacion_terreno_m) if request.puntos else 265.0
+    alt_a_amsl = elev_a_amsl + float(request.height_a_m)
+    alt_b_amsl = elev_b_amsl + float(request.height_b_m)
 
     rf_req = RFBudgetRequest(
         distancia_km=max(0.1, dist_km),
@@ -201,7 +207,9 @@ def create_link_kmz_3d(
         ganancia_antena_a_dbi=gain_a,
         ganancia_antena_b_dbi=gain_b,
         perdidas_adicionales_db=request.perdidas_adicionales_db,
-        sensibilidad_rx_dbm=-75.0,
+        altitud_a_m=alt_a_amsl,
+        altitud_b_m=alt_b_amsl,
+        sensibilidad_rx_dbm=default_rx_sensitivity_for_bw(request.ancho_canal_mhz),
         margen_disponibilidad_min_db=request.margen_disponibilidad_min_db,
         factor_k=request.factor_k,
         radio_id=request.radio_a_id,
@@ -319,5 +327,3 @@ def export_chain_kmz(
         media_type="application/vnd.google-earth.kmz",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
-
-

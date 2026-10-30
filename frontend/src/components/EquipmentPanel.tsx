@@ -3,6 +3,7 @@ import {
   useLinkStore,
   getRadioChannelOptions,
 } from '../store/useLinkStore';
+import { SearchableSelect, SearchableOption } from './SearchableSelect';
 import {
   Radio as RadioIcon,
   Wifi,
@@ -57,6 +58,30 @@ export const EquipmentPanel: React.FC = () => {
 
   const gainA = antennaA ? antennaA.ganancia_dbi : (radioA?.ganancia_integrada_dbi ?? 0);
   const gainB = antennaB ? antennaB.ganancia_dbi : (radioB?.ganancia_integrada_dbi ?? 0);
+
+  const radioOptions = useMemo<SearchableOption[]>(
+    () =>
+      radios.map((r) => ({
+        value: r.id,
+        label: `${r.fabricante} ${r.modelo}`,
+        subLabel: `${r.frec_min_ghz ?? '?'} – ${r.frec_max_ghz ?? '?'} GHz • ${r.modulacion || '4096-QAM'}`,
+        badge: r.tx_power_dbm ? `+${r.tx_power_dbm} dBm` : undefined,
+        keywords: `${r.fabricante} ${r.modelo} ${r.modulacion || ''}`,
+      })),
+    [radios]
+  );
+
+  const antennaOptions = useMemo<SearchableOption[]>(
+    () =>
+      antennas.map((a) => ({
+        value: a.id,
+        label: `${a.fabricante} ${a.modelo}`,
+        subLabel: `${a.frec_min_ghz ?? '?'} – ${a.frec_max_ghz ?? '?'} GHz • ${a.diametro_m ? `${a.diametro_m}m` : ''} ${a.polarizacion || ''}`.trim(),
+        badge: `${a.ganancia_dbi} dBi`,
+        keywords: `${a.fabricante} ${a.modelo} ${a.ganancia_dbi} ${a.polarizacion || ''}`,
+      })),
+    [antennas]
+  );
 
   // Señal RX para medidor (-95 dBm a -30 dBm)
   const signalBarPercent = (() => {
@@ -138,35 +163,25 @@ export const EquipmentPanel: React.FC = () => {
               </span>
             </div>
 
-            <div>
-              <label className="text-[10px] text-slate-400 block mb-0.5">Radio A</label>
-              <select
-                value={selectedRadioAId ?? ''}
-                onChange={(e) => setEquipment({ radioAId: Number(e.target.value) })}
-                className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-slate-200 focus:border-sky-500 focus:outline-none"
-              >
-                {radios.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.fabricante} {r.modelo}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <SearchableSelect
+              label="Radio A"
+              options={radioOptions}
+              value={selectedRadioAId}
+              onChange={(id) => setEquipment({ radioAId: id })}
+              placeholder="Seleccionar Radio A..."
+              searchPlaceholder="Buscar radio por modelo o marca..."
+              variant="sky"
+            />
 
-            <div>
-              <label className="text-[10px] text-slate-400 block mb-0.5">Antena A</label>
-              <select
-                value={selectedAntennaAId ?? ''}
-                onChange={(e) => setEquipment({ antennaAId: Number(e.target.value) })}
-                className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-slate-200 focus:border-sky-500 focus:outline-none"
-              >
-                {antennas.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.fabricante} {a.modelo} — {a.ganancia_dbi} dBi
-                  </option>
-                ))}
-              </select>
-            </div>
+            <SearchableSelect
+              label="Antena A"
+              options={antennaOptions}
+              value={selectedAntennaAId}
+              onChange={(id) => setEquipment({ antennaAId: id })}
+              placeholder="Seleccionar Antena A..."
+              searchPlaceholder="Buscar antena por modelo o ganancia..."
+              variant="sky"
+            />
           </div>
 
           {/* EQUIPO SITIO B */}
@@ -180,37 +195,27 @@ export const EquipmentPanel: React.FC = () => {
               </span>
             </div>
 
-            <div>
-              <label className="text-[10px] text-slate-400 block mb-0.5">Radio B</label>
-              <select
-                disabled={symmetricEquipment}
-                value={selectedRadioBId ?? ''}
-                onChange={(e) => setEquipment({ radioBId: Number(e.target.value) })}
-                className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-slate-200 focus:border-red-500 focus:outline-none disabled:opacity-50"
-              >
-                {radios.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.fabricante} {r.modelo}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <SearchableSelect
+              label="Radio B"
+              disabled={symmetricEquipment}
+              options={radioOptions}
+              value={selectedRadioBId}
+              onChange={(id) => setEquipment({ radioBId: id })}
+              placeholder="Seleccionar Radio B..."
+              searchPlaceholder="Buscar radio por modelo o marca..."
+              variant="red"
+            />
 
-            <div>
-              <label className="text-[10px] text-slate-400 block mb-0.5">Antena B</label>
-              <select
-                disabled={symmetricEquipment}
-                value={selectedAntennaBId ?? ''}
-                onChange={(e) => setEquipment({ antennaBId: Number(e.target.value) })}
-                className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-slate-200 focus:border-red-500 focus:outline-none disabled:opacity-50"
-              >
-                {antennas.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.fabricante} {a.modelo} — {a.ganancia_dbi} dBi
-                  </option>
-                ))}
-              </select>
-            </div>
+            <SearchableSelect
+              label="Antena B"
+              disabled={symmetricEquipment}
+              options={antennaOptions}
+              value={selectedAntennaBId}
+              onChange={(id) => setEquipment({ antennaBId: id })}
+              placeholder="Seleccionar Antena B..."
+              searchPlaceholder="Buscar antena por modelo o ganancia..."
+              variant="red"
+            />
           </div>
         </div>
 

@@ -137,12 +137,14 @@ export interface ProfileResponse {
 }
 
 export interface MCSModeResult {
+  mcs_label?: string;
   modo: string;
   modulacion: string;
   code_rate: number;
   umbral_rx_dbm: number;
   fade_margin_db: number;
   disponibilidad_pct: number;
+  receive_time_pct?: number;
   capacidad_neta_mbps: number;
   alcanzable: boolean;
 }
@@ -155,9 +157,12 @@ export interface RFBudgetResponse {
   eirp_a_dbm: number;
   eirp_b_dbm: number;
   nivel_rx_dbm: number;
+  nivel_rx_target_dbm?: number;
   sensibilidad_rx_dbm: number;
   fade_margin_db: number;
   margen_requerido_99_99_db: number;
+  inclinacion_mrad?: number;
+  altitud_min_m?: number;
   probabilidad_desvanecimiento_p0: number;
   disponibilidad_estimada_pct: number;
   tiempo_fuera_servicio_min_anual: number;
@@ -230,6 +235,8 @@ export interface HopRFBudgetInput {
   ganancia_antena_a_dbi: number;
   ganancia_antena_b_dbi: number;
   perdidas_adicionales_db: number;
+  altitud_a_m?: number | null;
+  altitud_b_m?: number | null;
   sensibilidad_rx_dbm: number;
   margen_disponibilidad_min_db: number;
   ancho_canal_mhz: number;

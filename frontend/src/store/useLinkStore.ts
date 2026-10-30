@@ -161,12 +161,25 @@ export function getRadioChannelOptions(radio?: Radio): number[] {
   return [20, 40, 80, 160];
 }
 
+function extractRxThresholdValue(entry: any, field: 'mcs_min' | 'mcs_max' = 'mcs_min'): number | null {
+  if (entry === undefined || entry === null) return null;
+  if (typeof entry === 'number' && Number.isFinite(entry)) {
+    return field === 'mcs_min' ? entry : Math.round((entry + 39.0) * 10) / 10;
+  }
+  if (typeof entry === 'object') {
+    const val = Number(entry[field] ?? (field === 'mcs_min' ? entry.mcs?.MCS0 : entry.mcs?.MCS13));
+    if (Number.isFinite(val)) return val;
+  }
+  const num = Number(entry);
+  return Number.isFinite(num) ? num : null;
+}
+
 export function getRadioRxSensitivity(radio?: Radio, channelMhz: number = 80): number {
   const sensMap = radio?.sensibilidad_rx_dbm;
   if (sensMap && typeof sensMap === 'object') {
-    const direct = sensMap[String(Math.round(channelMhz))];
-    if (direct !== undefined && direct !== null && !Number.isNaN(Number(direct))) {
-      return Number(direct);
+    const direct = extractRxThresholdValue(sensMap[String(Math.round(channelMhz))], 'mcs_min');
+    if (direct !== null) {
+      return direct;
     }
     const keys = Object.keys(sensMap)
       .map((k) => Number(k))
@@ -182,11 +195,11 @@ export function getRadioRxSensitivity(radio?: Radio, channelMhz: number = 80): n
           closestKey = k;
         }
       }
-      const val = Number(sensMap[String(closestKey)]);
-      if (Number.isFinite(val)) return val;
+      const val = extractRxThresholdValue(sensMap[String(closestKey)], 'mcs_min');
+      if (val !== null) return val;
     }
   }
-  return -96.0;
+  return channelMhz >= 160 ? -83.0 : -86.0;
 }
 
 /**
@@ -226,24 +239,21 @@ function recalculateProfileHeights(
     const d1 = p.distancia_km;
     const d2 = Math.max(totalDist - d1, 0);
 
-    // Línea de vista recta geométrica
+    // Línea de vista recta geométrica (haz electromagnético recto idéntico a LinkPlanner)
     const losStraight = endpointA + (endpointB - endpointA) * (d1 / totalDist);
 
-    // Abombamiento terrestre en metros
+    // Abombamiento terrestre en metros sobre el terreno (WGS-84 / ITU-R P.530-17)
     const bulgeK = ((d1 * d2) / (2.0 * earthRadiusKm * kEff)) * 1000.0;
     const bulgeWorst = ((d1 * d2) / (2.0 * earthRadiusKm * kWorst)) * 1000.0;
 
-    const losEffective = losStraight - bulgeK;
-    const losWorst = losStraight - bulgeWorst;
-
-    // Radio de la primera zona de Fresnel (60%)
+    // Radio de la primera zona de Fresnel (60%) proyectado simétricamente sobre LOS recta
     const f1 = 17.32 * Math.sqrt((d1 * d2) / (Math.max(freqGhz, 0.1) * totalDist));
     const fresnel60 = 0.60 * f1;
 
-    const fresnelUpper = losEffective + fresnel60;
-    const fresnelLower = losEffective - fresnel60;
+    const fresnelUpper = losStraight + fresnel60;
+    const fresnelLower = losStraight - fresnel60;
 
-    // Cota del obstáculo (terreno + máx(árbol, edificio, obstáculo manual activo))
+    // Cota del obstáculo con abombamiento terrestre aplicado sobre el terreno
     const treeH = Math.max(0, p.altura_arbol_m || 0);
     let bldgH = Math.max(0, p.altura_edificio_m || 0);
 
@@ -254,10 +264,11 @@ function recalculateProfileHeights(
       }
     }
 
-    const obsTop = p.elevacion_terreno_m + Math.max(treeH, bldgH);
+    const obsTop = p.elevacion_terreno_m + bulgeK + Math.max(treeH, bldgH);
+    const obsTopWorst = p.elevacion_terreno_m + bulgeWorst + Math.max(treeH, bldgH);
 
-    // Holguras respecto a peor caso LOS y 60% Fresnel
-    const margenLos = Math.round((losWorst - obsTop) * 100) / 100;
+    // Holguras respecto a LOS recta (con K crítico) y 60% Fresnel
+    const margenLos = Math.round((losStraight - obsTopWorst) * 100) / 100;
     const margenFresnel = Math.round((fresnelLower - obsTop) * 100) / 100;
     const clearance = Math.min(margenLos, margenFresnel);
 
@@ -281,8 +292,8 @@ function recalculateProfileHeights(
       altura_edificio_auto_m: p.altura_edificio_auto_m ?? (p.altura_edificio_m || 0),
       altura_edificio_m: Math.round(bldgH * 100) / 100,
       cota_obstruccion_m: Math.round(obsTop * 100) / 100,
-      cota_los_m: Math.round(losEffective * 100) / 100,
-      cota_los_worst_m: Math.round(losWorst * 100) / 100,
+      cota_los_m: Math.round(losStraight * 100) / 100,
+      cota_los_worst_m: Math.round(obsTopWorst * 100) / 100,
       fresnel_superior_m: Math.round(fresnelUpper * 100) / 100,
       fresnel_inferior_m: Math.round(fresnelLower * 100) / 100,
       margen_los_m: margenLos,
@@ -604,22 +615,29 @@ export const useLinkStore = create<LinkState>()(
             samples_per_hop: 100,
           });
 
-          const hopInputs = chainProf.hops.map((h) => ({
-            hop_index: h.hop_index,
-            site_from_name: h.site_from.name,
-            site_to_name: h.site_to.name,
-            distancia_km: h.profile.distancia_total_km,
-            frecuencia_ghz: state.freqGhz,
-            potencia_tx_dbm: state.txPowerDbm,
-            ganancia_antena_a_dbi: 30.0,
-            ganancia_antena_b_dbi: 30.0,
-            perdidas_adicionales_db: state.additionalLossesDb,
-            sensibilidad_rx_dbm: state.rxSensitivityDbm,
-            margen_disponibilidad_min_db: state.minFadeMarginDb,
-            ancho_canal_mhz: state.channelMhz,
-            factor_k: state.factorK,
-            radio_id: state.selectedRadioAId,
-          }));
+          const hopInputs = chainProf.hops.map((h) => {
+            const pts = h.profile.puntos || [];
+            const elevFrom = pts.length > 0 ? Number(pts[0].elevacion_terreno_m || 0) : 0;
+            const elevTo = pts.length > 0 ? Number(pts[pts.length - 1].elevacion_terreno_m || 0) : 0;
+            return {
+              hop_index: h.hop_index,
+              site_from_name: h.site_from.name,
+              site_to_name: h.site_to.name,
+              distancia_km: h.profile.distancia_total_km,
+              frecuencia_ghz: state.freqGhz,
+              potencia_tx_dbm: state.txPowerDbm,
+              ganancia_antena_a_dbi: 30.0,
+              ganancia_antena_b_dbi: 30.0,
+              perdidas_adicionales_db: state.additionalLossesDb,
+              altitud_a_m: elevFrom + Number(h.site_from.height_m || 25),
+              altitud_b_m: elevTo + Number(h.site_to.height_m || 25),
+              sensibilidad_rx_dbm: state.rxSensitivityDbm,
+              margen_disponibilidad_min_db: state.minFadeMarginDb,
+              ancho_canal_mhz: state.channelMhz,
+              factor_k: state.factorK,
+              radio_id: state.selectedRadioAId,
+            };
+          });
 
           const chainBudg = await computeChainRFBudget({ hops: hopInputs });
 
@@ -998,9 +1016,10 @@ export const useLinkStore = create<LinkState>()(
           const hadSavedRadio =
             currentRadioAId !== null && rads.some((r) => r.id === currentRadioAId);
           const defaultFreq = hadSavedRadio ? state.freqGhz : getRadioDefaultFreq(selectedRadio);
-          const defaultTx = hadSavedRadio
-            ? state.txPowerDbm
-            : (selectedRadio?.tx_power_dbm ?? 24.0);
+          const defaultTx =
+            hadSavedRadio && typeof state.txPowerDbm === 'number'
+              ? state.txPowerDbm
+              : (selectedRadio?.tx_power_dbm ?? 28.0);
           const chOpts = getRadioChannelOptions(selectedRadio);
           const defaultChannel =
             hadSavedRadio && chOpts.includes(state.channelMhz)
@@ -1210,6 +1229,12 @@ export const useLinkStore = create<LinkState>()(
         const tpB = rB?.throughput_gbps ?? tpA;
         const effectiveTpGbps = tpA && tpB ? Math.min(tpA, tpB) : tpA || tpB || null;
 
+        const pts = profile.puntos || [];
+        const elevA = pts.length > 0 ? Number(pts[0].elevacion_terreno_m || 0) : 632.0;
+        const elevB = pts.length > 0 ? Number(pts[pts.length - 1].elevacion_terreno_m || 0) : 265.0;
+        const altA = elevA + Number(get().siteA.height_m || 25.0);
+        const altB = elevB + Number(get().siteB.height_m || 30.0);
+
         set({ loadingBudget: true, budgetError: null, rxSensitivityDbm: autoRxSens });
         try {
           const budgetRes = await computeRFBudget({
@@ -1219,6 +1244,8 @@ export const useLinkStore = create<LinkState>()(
             ganancia_antena_a_dbi: gainA,
             ganancia_antena_b_dbi: gainB,
             perdidas_adicionales_db: additionalLossesDb,
+            altitud_a_m: altA,
+            altitud_b_m: altB,
             sensibilidad_rx_dbm: autoRxSens,
             margen_disponibilidad_min_db: minFadeMarginDb,
             ancho_canal_mhz: channelMhz,
@@ -1309,6 +1336,7 @@ export const useLinkStore = create<LinkState>()(
         exclusionZones: state.exclusionZones,
         pointTreeOverrides: state.pointTreeOverrides,
         pointBuildingOverrides: state.pointBuildingOverrides,
+        eeProject: state.eeProject,
       }),
       merge: (persistedState: any, currentState: LinkState) => {
         if (!persistedState || typeof persistedState !== 'object') {

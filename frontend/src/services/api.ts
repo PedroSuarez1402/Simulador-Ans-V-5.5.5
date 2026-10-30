@@ -244,6 +244,11 @@ export async function computeRFBudget(params: {
   ganancia_antena_a_dbi: number;
   ganancia_antena_b_dbi: number;
   perdidas_adicionales_db: number;
+  perdida_cable_a_db?: number | null;
+  perdida_cable_b_db?: number | null;
+  perdida_exceso_db?: number;
+  altitud_a_m?: number | null;
+  altitud_b_m?: number | null;
   sensibilidad_rx_dbm: number;
   margen_disponibilidad_min_db?: number;
   ancho_canal_mhz?: number;

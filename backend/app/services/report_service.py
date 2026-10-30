@@ -350,6 +350,7 @@ def render_profile_chart_png(
     site_b_name: str,
     height_a_m: float,
     height_b_m: float,
+    factor_k: float = DEFAULT_K_FACTOR,
 ) -> bytes:
     """Renderiza una imagen PNG de alta resolución (2200x840 px, 300 DPI) del perfil topográfico (estilo LINKPlanner).
 
@@ -398,16 +399,24 @@ def render_profile_chart_png(
             rgb_conv.close()
 
     dists = [float(p.distancia_km) for p in puntos]
-    terr = [float(p.elevacion_terreno_m) for p in puntos]
+    terr_raw = [float(p.elevacion_terreno_m) for p in puntos]
     trees = [float(p.altura_arbol_m or 0.0) for p in puntos]
     bldgs = [float(getattr(p, "altura_edificio_m", 0.0) or 0.0) for p in puntos]
     los = [float(p.cota_los_m) for p in puntos]
-    los_worst = [float(p.cota_los_worst_m if p.cota_los_worst_m is not None else p.cota_los_m) for p in puntos]
     f_up = [float(p.fresnel_superior_m) for p in puntos]
     f_low = [float(p.fresnel_inferior_m) for p in puntos]
 
     min_x = 0.0
     max_x = max(0.01, dists[-1])
+
+    # Abombamiento terrestre WGS-84 / ITU-R P.530-17 aplicado sobre el terreno y obstáculos
+    k_eff = max(float(factor_k), 0.1)
+    k_worst = min(k_eff, 0.667)
+    bulge = [((x * max(max_x - x, 0.0)) / (2.0 * EARTH_RADIUS_KM * k_eff)) * 1000.0 for x in dists]
+    bulge_worst = [((x * max(max_x - x, 0.0)) / (2.0 * EARTH_RADIUS_KM * k_worst)) * 1000.0 for x in dists]
+
+    terr = [t + b for t, b in zip(terr_raw, bulge)]
+    terr_worst = [t + bw for t, bw in zip(terr_raw, bulge_worst)]
 
     min_elev = min(terr)
     max_top = max(
@@ -550,11 +559,11 @@ def render_profile_chart_png(
         draw.line(fresnel_up_px, fill=(25, 55, 200, 255), width=3)
         draw.line(fresnel_low_px, fill=(25, 55, 200, 255), width=3)
 
-    # 7. LÍNEA DE VISTA DIRECTA (LOS) Y PEOR CASO K
-    los_worst_px = [to_px(x, y) for x, y in zip(dists, los_worst)]
+    # 7. PEOR CASO K (K=2/3 SOBRE EL TERRENO) Y LÍNEA DE VISTA DIRECTA (LOS RECTA)
+    worst_k_px = [to_px(x, y) for x, y in zip(dists, terr_worst)]
+    draw.line(worst_k_px, fill=(120, 125, 135, 210), width=2)
     los_px = [to_px(x, y) for x, y in zip(dists, los)]
-    draw.line(los_worst_px, fill=(110, 115, 125, 220), width=2)
-    draw.line(los_px, fill=(65, 85, 165, 255), width=2)
+    draw.line(los_px, fill=(227, 26, 28, 255), width=3)
 
     # 8. Torres verticales en Sitio A y Sitio B
     pa_ground = to_px(dists[0], terr[0])
@@ -723,6 +732,31 @@ def _build_bom_table(bom_list: List[BOMItemSchema]) -> Table:
         [Paragraph("Bill of Materials (Lista de Materiales para Logística y Compras)", bom_header_style), "", ""],
         [Paragraph("Part Number", bom_col_hdr), Paragraph("Qty", bom_col_hdr), Paragraph("Description", bom_col_hdr)],
     ]
+    if not bom_list:
+        bom_table_data.append(
+            [
+                Paragraph("<i>(Sin materiales)</i>", bom_cell),
+                Paragraph("-", bom_cell),
+                Paragraph("<i>No se incluyeron materiales adicionales para este enlace.</i>", bom_cell),
+            ]
+        )
+        t_styles = [
+            ("SPAN", (0, 0), (2, 0)),
+            ("BACKGROUND", (0, 0), (2, 0), colors.HexColor("#e5e7eb")),
+            ("LINEABOVE", (0, 0), (2, 0), 1.1, colors.HexColor("#1f2937")),
+            ("LINEBELOW", (0, 0), (2, 0), 0.8, colors.HexColor("#1f2937")),
+            ("LINEBELOW", (0, 1), (2, 1), 0.9, colors.HexColor("#1f2937")),
+            ("LINEBELOW", (0, -1), (2, -1), 1.1, colors.HexColor("#1f2937")),
+            ("TOPPADDING", (0, 0), (-1, -1), 3.5),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 3.5),
+            ("LEFTPADDING", (0, 0), (-1, -1), 6),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ]
+        bom_tbl = Table(bom_table_data, colWidths=[1.55 * inch, 0.65 * inch, 4.70 * inch], repeatRows=2)
+        bom_tbl.setStyle(TableStyle(t_styles))
+        return bom_tbl
+
     for item in bom_list:
         bom_table_data.append(
             [
@@ -732,25 +766,24 @@ def _build_bom_table(bom_list: List[BOMItemSchema]) -> Table:
             ]
         )
 
+    t_styles = [
+        ("SPAN", (0, 0), (2, 0)),
+        ("BACKGROUND", (0, 0), (2, 0), colors.HexColor("#e5e7eb")),
+        ("LINEABOVE", (0, 0), (2, 0), 1.1, colors.HexColor("#1f2937")),
+        ("LINEBELOW", (0, 0), (2, 0), 0.8, colors.HexColor("#1f2937")),
+        ("LINEBELOW", (0, 1), (2, 1), 0.9, colors.HexColor("#1f2937")),
+        ("LINEBELOW", (0, -1), (2, -1), 1.1, colors.HexColor("#1f2937")),
+        ("TOPPADDING", (0, 0), (-1, -1), 3.5),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 3.5),
+        ("LEFTPADDING", (0, 0), (-1, -1), 6),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+    ]
+    if len(bom_list) > 1:
+        t_styles.append(("LINEBELOW", (0, 2), (2, -2), 0.4, colors.HexColor("#9ca3af")))
+
     bom_tbl = Table(bom_table_data, colWidths=[1.55 * inch, 0.65 * inch, 4.70 * inch], repeatRows=2)
-    bom_tbl.setStyle(
-        TableStyle(
-            [
-                ("SPAN", (0, 0), (2, 0)),
-                ("BACKGROUND", (0, 0), (2, 0), colors.HexColor("#e5e7eb")),
-                ("LINEABOVE", (0, 0), (2, 0), 1.1, colors.HexColor("#1f2937")),
-                ("LINEBELOW", (0, 0), (2, 0), 0.8, colors.HexColor("#1f2937")),
-                ("LINEBELOW", (0, 1), (2, 1), 0.9, colors.HexColor("#1f2937")),
-                ("LINEBELOW", (0, 2), (2, -2), 0.4, colors.HexColor("#9ca3af")),
-                ("LINEBELOW", (0, -1), (2, -1), 1.1, colors.HexColor("#1f2937")),
-                ("TOPPADDING", (0, 0), (-1, -1), 3.5),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 3.5),
-                ("LEFTPADDING", (0, 0), (-1, -1), 6),
-                ("RIGHTPADDING", (0, 0), (-1, -1), 6),
-                ("VALIGN", (0, 0), (-1, -1), "TOP"),
-            ]
-        )
-    )
+    bom_tbl.setStyle(TableStyle(t_styles))
     return bom_tbl
 
 
@@ -768,10 +801,10 @@ def generate_installation_report_pdf(
     report_date = request.report_date or datetime.now().strftime("%d %B %Y")
     link_name = f"{request.site_a_name} to {request.site_b_name}"
 
-    # Cálculos geodésicos y de instalación física
+    # Cálculos geodésicos (WGS-84) y de instalación física
     dist_km = haversine_distance(request.lat_a, request.lon_a, request.lat_b, request.lon_b)
-    if request.puntos and len(request.puntos) > 1:
-        dist_km = max(dist_km, float(request.puntos[-1].distancia_km))
+    if dist_km <= 0.001 and request.puntos and len(request.puntos) > 1:
+        dist_km = float(request.puntos[-1].distancia_km)
 
     az_ab, az_ba = calculate_bearing(request.lat_a, request.lon_a, request.lat_b, request.lon_b)
     decl_a = estimate_magnetic_declination_west(request.lat_a, request.lon_a)
@@ -831,24 +864,27 @@ def generate_installation_report_pdf(
     )
 
     fspl_db = float(budget_data.get("fspl_db", free_space_path_loss(dist_km, request.frecuencia_ghz)))
-    rx_dbm = float(budget_data.get("nivel_rx_dbm", -52.0))
+    rx_dbm = float(budget_data.get("nivel_rx_dbm", -49.36))
+    rx_target_dbm = float(budget_data.get("nivel_rx_target_dbm", math.floor(rx_dbm)))
     fade_margin_db = float(budget_data.get("fade_margin_db", 30.0))
-    req_margin_db = float(budget_data.get("margen_requerido_99_99_db", 28.0))
+    req_margin_db = float(budget_data.get("margen_requerido_99_99_db", 27.28))
     avail_pct = float(budget_data.get("disponibilidad_estimada_pct", 99.9950))
     downtime_min = float(budget_data.get("tiempo_fuera_servicio_min_anual", 26.28))
     downtime_sec = int(round(downtime_min * 60.0))
+    cumple_99_99 = bool(budget_data.get("cumple_99_99", fade_margin_db >= req_margin_db))
+    status_99_99_str = "VIABLE / 99.99% CUMPLIDO" if cumple_99_99 else "DEGRADADO (< 99.99%)"
     mcs_mode = str(budget_data.get("modo_mcs_alcanzable", "1024-QAM 5/6"))
     modulacion_str = str(budget_data.get("modulacion_alcanzable", "1024-QAM"))
     cap_neta_mbps = float(budget_data.get("capacidad_util_mbps", 238.0))
     dir_mbps = round(cap_neta_mbps / 2.0, 2)
-    eirp_a_dbm = float(budget_data.get("eirp_a_dbm", request.potencia_tx_dbm + gain_a))
+    eirp_a_dbm = float(budget_data.get("eirp_a_dbm", request.potencia_tx_dbm + gain_a - request.perdidas_adicionales_db / 2.0))
     link_loss_db = round(fspl_db + request.perdidas_adicionales_db, 2)
 
-    # Lista de Materiales (BOM)
-    bom_list: List[BOMItemSchema] = (
-        request.bom_items
-        if (request.bom_items and len(request.bom_items) > 0)
-        else generate_default_bom(
+    # Lista de Materiales (BOM) - Respeta si el usuario envía una lista vacía
+    if request.bom_items is not None:
+        bom_list: List[BOMItemSchema] = request.bom_items
+    else:
+        bom_list: List[BOMItemSchema] = generate_default_bom(
             radio_a=radio_a,
             radio_b=radio_b,
             antenna_a=antenna_a,
@@ -857,7 +893,6 @@ def generate_installation_report_pdf(
             height_a_m=request.height_a_m,
             height_b_m=request.height_b_m,
         )
-    )
 
     # Configuración del documento ReportLab
     doc = SimpleDocTemplate(
@@ -950,7 +985,7 @@ def generate_installation_report_pdf(
 
     story.append(Paragraph(f"Project {request.project_name}", title_style))
     story.append(Paragraph(f"Link {link_name}", subtitle_style))
-    story.append(Paragraph("LINKPlanner / ANSLINKS Installation Report", subtitle_style))
+    story.append(Paragraph("ANSLINKS Installation Report", subtitle_style))
     story.append(Spacer(1, 0.08 * inch))
     story.append(Paragraph(report_date, date_style))
 
@@ -1012,7 +1047,7 @@ def generate_installation_report_pdf(
         ("RF Channel Bandwidth", f"{request.ancho_canal_mhz} MHz"),
         (
             "Annual Availability (ITU-R P.530-17)",
-            f"{avail_pct:.4f}% (Fade Margin: {fade_margin_db:.2f} dB / Req 99.99%: {req_margin_db:.2f} dB)",
+            f"{avail_pct:.4f}% — {status_99_99_str} (Fade Margin: {fade_margin_db:.2f} dB / Req 99.99%: {req_margin_db:.2f} dB)",
         ),
     ]
     story.append(_build_kv_table("Summary", summary_rows))
@@ -1027,6 +1062,7 @@ def generate_installation_report_pdf(
         site_b_name=request.site_b_name,
         height_a_m=request.height_a_m,
         height_b_m=request.height_b_m,
+        factor_k=request.factor_k,
     )
     chart_buf = io.BytesIO(png_bytes)
     rl_img = RLImage(chart_buf, width=6.85 * inch, height=2.62 * inch)
@@ -1075,47 +1111,7 @@ def generate_installation_report_pdf(
     story.append(Spacer(1, 0.16 * inch))
 
     # Tabla Bill of Materials (BOM)
-    bom_header_style = ParagraphStyle(
-        "BOMTitle", parent=styles["Normal"], fontName="Helvetica-Bold", fontSize=9, alignment=TA_CENTER
-    )
-    bom_col_hdr = ParagraphStyle(
-        "BOMColHdr", parent=styles["Normal"], fontName="Helvetica-Bold", fontSize=8.5, textColor=colors.HexColor("#111827")
-    )
-    bom_cell = ParagraphStyle("BOMCell", parent=note_style, fontSize=8.2, leading=10.5)
-
-    bom_table_data: List[List[Any]] = [
-        [Paragraph("Bill of Materials (Lista de Materiales para Logística y Compras)", bom_header_style), "", ""],
-        [Paragraph("Part Number", bom_col_hdr), Paragraph("Qty", bom_col_hdr), Paragraph("Description", bom_col_hdr)],
-    ]
-    for item in bom_list:
-        bom_table_data.append(
-            [
-                Paragraph(f"<b>{item.part_number}</b>", bom_cell),
-                Paragraph(str(item.quantity), bom_cell),
-                Paragraph(item.description, bom_cell),
-            ]
-        )
-
-    bom_tbl = Table(bom_table_data, colWidths=[1.55 * inch, 0.65 * inch, 4.70 * inch], repeatRows=2)
-    bom_tbl.setStyle(
-        TableStyle(
-            [
-                ("SPAN", (0, 0), (2, 0)),
-                ("BACKGROUND", (0, 0), (2, 0), colors.HexColor("#e5e7eb")),
-                ("LINEABOVE", (0, 0), (2, 0), 1.1, colors.HexColor("#1f2937")),
-                ("LINEBELOW", (0, 0), (2, 0), 0.8, colors.HexColor("#1f2937")),
-                ("LINEBELOW", (0, 1), (2, 1), 0.9, colors.HexColor("#1f2937")),
-                ("LINEBELOW", (0, 2), (2, -2), 0.4, colors.HexColor("#9ca3af")),
-                ("LINEBELOW", (0, -1), (2, -1), 1.1, colors.HexColor("#1f2937")),
-                ("TOPPADDING", (0, 0), (-1, -1), 3.5),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 3.5),
-                ("LEFTPADDING", (0, 0), (-1, -1), 6),
-                ("RIGHTPADDING", (0, 0), (-1, -1), 6),
-                ("VALIGN", (0, 0), (-1, -1), "TOP"),
-            ]
-        )
-    )
-    story.append(bom_tbl)
+    story.append(_build_bom_table(bom_list))
     story.append(Spacer(1, 0.16 * inch))
 
     # Physical Installation Notes for Site A (parte 1 en página 2, igual que en LINKPlanner)
@@ -1179,7 +1175,7 @@ def generate_installation_report_pdf(
         ("Range Unit", "kilometers"),
         ("Link Name", request.site_a_name),
         ("Antenna Gain", f"{gain_a:.1f} dBi"),
-        ("Slave Module Target Receive Level", f"{rx_dbm:.0f} dBm"),
+        ("Slave Module Target Receive Level", f"{rx_target_dbm:.0f} dBm"),
         ("Downlink/Uplink Ratio", "50/50"),
         ("Guard Interval", "Short"),
         ("Channel Bandwidth", f"{request.ancho_canal_mhz} MHz"),
@@ -1197,7 +1193,7 @@ def generate_installation_report_pdf(
     # =========================================================================
     comm_a_cont = [
         ("Device Height (meters)", f"{elev_a_amsl + request.height_a_m:.1f} m AMSL"),
-        ("Predicted Receive Power", f"{rx_dbm:.1f} dBm ± 4 dB while aligning"),
+        ("Predicted Receive Power", f"{rx_target_dbm:.0f} dBm ± 4 dB while aligning ({rx_dbm:.2f} dBm)"),
         ("Predicted Link Loss", f"{link_loss_db:.2f} dB ± 4.00 dB"),
     ]
     story.append(_build_kv_table(f"Radio Commissioning Notes for {request.site_a_name} (continued)", comm_a_cont))
@@ -1214,7 +1210,7 @@ def generate_installation_report_pdf(
         ("Device Latitude (degrees)", format_decimal_cardinal(request.lat_b, True)),
         ("Device Longitude (degrees)", format_decimal_cardinal(request.lon_b, False)),
         ("Device Height (meters)", f"{elev_b_amsl + request.height_b_m:.1f} m AMSL"),
-        ("Predicted Receive Power", f"{rx_dbm:.1f} dBm ± 4 dB while aligning"),
+        ("Predicted Receive Power", f"{rx_target_dbm:.0f} dBm ± 4 dB while aligning ({rx_dbm:.2f} dBm)"),
         ("Predicted Link Loss", f"{link_loss_db:.2f} dB ± 4.00 dB"),
     ]
     story.append(_build_kv_table(f"Radio Commissioning Notes for {request.site_b_name}", comm_b_rows))
@@ -1331,13 +1327,17 @@ def generate_installation_report_pdf(
     prev_avail = 0.0
     for idx_m, m_item in enumerate(tabla_mcs_desc):
         if isinstance(m_item, dict):
-            modo_lbl = str(m_item.get("modo", "MCS"))
+            mcs_tag = str(m_item.get("mcs_label", "")).strip()
+            modo_raw = str(m_item.get("modo", "MCS"))
+            modo_lbl = f"{mcs_tag} ({modo_raw})" if mcs_tag and mcs_tag not in modo_raw else modo_raw
             cap_agg = float(m_item.get("capacidad_neta_mbps", 0.0))
             fm_val = float(m_item.get("fade_margin_db", 0.0))
             disp_val = float(m_item.get("disponibilidad_pct", 0.0))
             alcanzable = bool(m_item.get("alcanzable", fm_val >= 0))
         else:
-            modo_lbl = str(m_item.modo)
+            mcs_tag = str(getattr(m_item, "mcs_label", "")).strip()
+            modo_raw = str(m_item.modo)
+            modo_lbl = f"{mcs_tag} ({modo_raw})" if mcs_tag and mcs_tag not in modo_raw else modo_raw
             cap_agg = float(m_item.capacidad_neta_mbps)
             fm_val = float(m_item.fade_margin_db)
             disp_val = float(m_item.disponibilidad_pct)
@@ -1440,7 +1440,7 @@ def generate_installation_report_pdf(
             canvas.setFont("Helvetica", 7.8)
             canvas.setFillColor(colors.HexColor("#374151"))
             canvas.drawString(0.6 * inch, 0.42 * inch, report_date)
-            canvas.drawString(0.6 * inch, 0.28 * inch, "ANSLINKS v5.5.5 / LINKPlanner Installation Report")
+            canvas.drawString(0.6 * inch, 0.28 * inch, "ANSLINKS v5.5.5")
             canvas.drawRightString(w - 0.6 * inch, 0.42 * inch, f"Page {page_num} of 5")
         else:
             # Portada: numeración centrada abajo
@@ -1645,6 +1645,7 @@ def generate_chain_installation_report_pdf(
                 site_b_name=h.site_to_name,
                 height_a_m=h.height_a_m,
                 height_b_m=h.height_b_m,
+                factor_k=h.factor_k,
             )
             c_buf = io.BytesIO(png_bytes)
             chart_buffers_to_close.append(c_buf)
@@ -1670,7 +1671,7 @@ def generate_chain_installation_report_pdf(
         story.append(PageBreak())
 
     # 3. LISTA DE MATERIALES (BOM) CONSOLIDADA
-    bom_items = request.bom_items or generate_chain_bom(request.hops, session=session)
+    bom_items = request.bom_items if request.bom_items is not None else generate_chain_bom(request.hops, session=session)
     story.append(Paragraph("<b>Lista Consolidada de Materiales (BOM) - Cadena Completa</b>", section_heading))
     story.append(Spacer(1, 0.05 * inch))
     story.append(_build_bom_table(bom_items))

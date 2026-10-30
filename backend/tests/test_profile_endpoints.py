@@ -429,3 +429,60 @@ def test_chain_bom_and_report_endpoints(db_session):
         assert "Repetidor B" in kml_str
         assert "Salto 1" in kml_str
         assert "Salto 2" in kml_str
+
+
+def test_buenavista_riometa_linkplanner_calibration(db_session):
+    """Valida la calibración milimétrica WGS-84, EIRP/RX, ITU-R P.530-17 y MCS contra Cambium LinkPlanner v6.4.3."""
+    from app.services.geo_service import calculate_bearing, free_space_path_loss, haversine_distance
+
+    # 1. Distancia geodésica WGS-84 y azimuts verdaderos (Buenavista a RIOMETA)
+    lat_a, lon_a = 4.84563056, -72.85115000
+    lat_b, lon_b = 4.29896944, -72.37618889
+
+    dist_km = haversine_distance(lat_a, lon_a, lat_b, lon_b)
+    az_ab, az_ba = calculate_bearing(lat_a, lon_a, lat_b, lon_b)
+
+    assert round(dist_km, 3) == 80.200
+    assert az_ab == pytest.approx(138.90, abs=0.02)
+    assert az_ba == pytest.approx(318.93, abs=0.02)
+
+    # 2. FSPL, EIRP (con descuento de cable TX) y Nivel de Recepción (RX)
+    fspl = free_space_path_loss(dist_km, 6.185)
+    assert fspl == pytest.approx(146.36, abs=0.02)
+
+    req = RFBudgetRequest(
+        distancia_km=dist_km,
+        frecuencia_ghz=6.185,
+        potencia_tx_dbm=27.0,
+        ganancia_antena_a_dbi=36.0,
+        ganancia_antena_b_dbi=36.0,
+        perdidas_adicionales_db=2.0,
+        perdida_cable_a_db=1.0,
+        perdida_cable_b_db=1.0,
+        altitud_a_m=632.0 + 25.0,  # 657 m AMSL
+        altitud_b_m=265.0 + 70.0,  # 335 m AMSL
+        sensibilidad_rx_dbm=-83.0,
+        ancho_canal_mhz=160,
+        sensibilidad_rx_map={
+            "160": {"mcs_min": -83.0, "mcs_max": -44.0}
+        },
+    )
+    res = compute_rf_budget(req, session=db_session)
+
+    assert res.eirp_a_dbm == 62.0
+    assert res.eirp_b_dbm == 62.0
+    assert res.nivel_rx_dbm == pytest.approx(-49.36, abs=0.02)
+    assert res.nivel_rx_target_dbm == -50.0
+
+    # 3. Inclinación ITU-R P.530-17 y Margen de Desvanecimiento requerido para 99.99% (~27.28 dB)
+    assert res.inclinacion_mrad == pytest.approx(4.015, abs=0.01)
+    assert res.altitud_min_m == 335.0
+    assert 27.0 <= res.margen_requerido_99_99_db <= 28.0
+    assert res.margen_requerido_99_99_db == pytest.approx(27.28, abs=0.1)
+
+    # 4. Viabilidad 99.99% cumplida y desglose MCS 0 a MCS 13
+    assert res.cumple_99_99 is True
+    assert "VIABLE / 99.99% CUMPLIDO" in res.evaluacion_viabilidad
+    assert len(res.tabla_mcs) == 14
+    assert res.tabla_mcs[0].mcs_label == "MCS0"
+    assert res.tabla_mcs[-1].mcs_label == "MCS13"

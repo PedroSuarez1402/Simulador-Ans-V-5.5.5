@@ -68,13 +68,17 @@ def compute_elevation_profile(request: ProfileRequest) -> ProfileResponse:
 
         for idx, pt in enumerate(elev_points):
             clearance = round(float(geom["clearance_terrain_m"][idx]), 2)
+            terr_curved = round(float(geom["terrain_curved_m"][idx]), 2)
+            fresnel_low = round(float(geom["fresnel_lower_m"][idx]), 2)
+            cota_los = round(float(geom["los_m"][idx]), 2)
+
             if clearance < min_clearance:
                 min_clearance = clearance
             if clearance < 0:
                 obstructed_count += 1
 
             status_str = "🔴 Obstruye LOS" if clearance < 0 else (
-                "🟠 Invade Fresnel 60%" if (geom["fresnel_lower_m"][idx] < pt["elevacion_m"]) else "🟢 Despejado"
+                "🟠 Invade Fresnel 60%" if (fresnel_low < terr_curved) else "🟢 Despejado"
             )
 
             puntos.append(
@@ -84,12 +88,14 @@ def compute_elevation_profile(request: ProfileRequest) -> ProfileResponse:
                     lat=pt["lat"],
                     lon=pt["lon"],
                     elevacion_terreno_m=pt["elevacion_m"],
-                    cota_los_m=round(float(geom["los_m"][idx]), 2),
+                    cota_los_m=cota_los,
                     cota_los_worst_m=round(float(geom["los_worst_m"][idx]), 2),
                     fresnel_superior_m=round(float(geom["fresnel_upper_m"][idx]), 2),
-                    fresnel_inferior_m=round(float(geom["fresnel_lower_m"][idx]), 2),
+                    fresnel_inferior_m=fresnel_low,
                     altura_arbol_m=0.0,
-                    cota_obstruccion_m=pt["elevacion_m"],
+                    cota_obstruccion_m=terr_curved,
+                    margen_los_m=round(cota_los - terr_curved, 2),
+                    margen_fresnel_m=round(fresnel_low - terr_curved, 2),
                     margen_despeje_m=clearance,
                     status=status_str,
                 )

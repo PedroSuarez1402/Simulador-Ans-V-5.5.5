@@ -275,7 +275,7 @@ export const App: React.FC = () => {
             <div className="flex items-center gap-2">
               <h1 className="text-sm font-bold text-white tracking-wide">ANSLINKS</h1>
               <span className="text-[10px] uppercase font-bold tracking-wider bg-sky-500/10 text-sky-400 border border-sky-500/30 px-1.5 py-0.2 rounded font-mono">
-                v2.0 SPA
+                v2.0
               </span>
             </div>
             <p className="text-[11px] text-slate-400 hidden sm:block">
@@ -290,41 +290,37 @@ export const App: React.FC = () => {
           <div className="flex bg-slate-950 p-0.5 rounded-lg border border-slate-800 text-xs">
             <button
               onClick={() => setViewMode('split')}
-              className={`px-2.5 py-1 rounded cursor-pointer transition-colors ${
-                viewMode === 'split'
+              className={`px-2.5 py-1 rounded cursor-pointer transition-colors ${viewMode === 'split'
                   ? 'bg-sky-600 text-white font-semibold'
                   : 'text-slate-400 hover:text-slate-200'
-              }`}
+                }`}
             >
               Vista Dividida
             </button>
             <button
               onClick={() => setViewMode('profile')}
-              className={`px-2.5 py-1 rounded cursor-pointer transition-colors ${
-                viewMode === 'profile'
+              className={`px-2.5 py-1 rounded cursor-pointer transition-colors ${viewMode === 'profile'
                   ? 'bg-sky-600 text-white font-semibold'
                   : 'text-slate-400 hover:text-slate-200'
-              }`}
+                }`}
             >
               Solo Perfil
             </button>
             <button
               onClick={() => setViewMode('map')}
-              className={`px-2.5 py-1 rounded cursor-pointer transition-colors ${
-                viewMode === 'map'
+              className={`px-2.5 py-1 rounded cursor-pointer transition-colors ${viewMode === 'map'
                   ? 'bg-sky-600 text-white font-semibold'
                   : 'text-slate-400 hover:text-slate-200'
-              }`}
+                }`}
             >
               Solo Mapa
             </button>
             <button
               onClick={() => setViewMode('catalog')}
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded cursor-pointer transition-colors ${
-                viewMode === 'catalog'
+              className={`flex items-center gap-1.5 px-2.5 py-1 rounded cursor-pointer transition-colors ${viewMode === 'catalog'
                   ? 'bg-emerald-600 text-white font-semibold shadow'
                   : 'text-emerald-400 hover:text-emerald-300'
-              }`}
+                }`}
             >
               <Database className="w-3.5 h-3.5" />
               <span>Biblioteca RF ({radios.length + antennas.length})</span>
@@ -343,7 +339,7 @@ export const App: React.FC = () => {
             }
           >
             <FileText className="w-3.5 h-3.5" />
-            <span>📄 Reporte PDF &amp; BOM</span>
+            <span>Reporte PDF &amp; BOM</span>
           </button>
 
           <button
@@ -358,7 +354,7 @@ export const App: React.FC = () => {
             }
           >
             <Globe className={`w-3.5 h-3.5 ${downloadingKmz ? 'animate-spin' : ''}`} />
-            <span>{downloadingKmz ? 'Generando KMZ...' : '🌍 Exportar KMZ 3D'}</span>
+            <span>{downloadingKmz ? 'Generando KMZ...' : 'Exportar KMZ 3D'}</span>
           </button>
 
           {/* BOTÓN Y DROPDOWN DE USUARIO (ÚNICAMENTE EL CÍRCULO DE FOTO DE PERFIL) */}
@@ -366,11 +362,10 @@ export const App: React.FC = () => {
             <button
               type="button"
               onClick={() => setUserMenuOpen((prev) => !prev)}
-              className={`relative rounded-full p-0.5 transition-all duration-150 cursor-pointer focus:outline-none focus:ring-2 focus:ring-sky-400 ${
-                userMenuOpen
+              className={`relative rounded-full p-0.5 transition-all duration-150 cursor-pointer focus:outline-none focus:ring-2 focus:ring-sky-400 ${userMenuOpen
                   ? 'ring-2 ring-sky-400'
                   : 'hover:ring-2 hover:ring-sky-500/50'
-              }`}
+                }`}
               title={user.nombre}
               aria-label="Abrir menú de usuario"
               aria-expanded={userMenuOpen}
@@ -440,19 +435,17 @@ export const App: React.FC = () => {
                       setUserMenuOpen(false);
                       openChangePasswordModal();
                     }}
-                    className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-medium transition-colors cursor-pointer group ${
-                      !user.has_password
+                    className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-medium transition-colors cursor-pointer group ${!user.has_password
                         ? 'bg-amber-500/10 text-amber-300 hover:bg-amber-500/20'
                         : 'text-slate-200 hover:text-sky-300 hover:bg-slate-800/70'
-                    }`}
+                      }`}
                   >
                     <div className="flex items-center gap-2.5">
                       <div
-                        className={`p-1.5 rounded-lg transition-colors ${
-                          !user.has_password
+                        className={`p-1.5 rounded-lg transition-colors ${!user.has_password
                             ? 'bg-amber-500/20 text-amber-300'
                             : 'bg-slate-800 group-hover:bg-sky-500/20 text-slate-400 group-hover:text-sky-300'
-                        }`}
+                          }`}
                       >
                         <KeyRound className="w-4 h-4" />
                       </div>

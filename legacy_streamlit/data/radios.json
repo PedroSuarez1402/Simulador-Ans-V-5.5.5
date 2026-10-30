@@ -91,5 +91,42 @@
     "rx_sensitivity_dbm": {},
     "modulation_profile": [],
     "notes": "Datos extraídos automáticamente del datasheet; revisar antes de usar en diseño definitivo."
+  },
+  {
+    "manufacturer": "Cambium Networks",
+    "model": "ePMP Force 4600C",
+    "source_file": "Cambium_Networks_data_sheet_ePMP_Force_4600C_SM.pdf",
+    "frequency_min_ghz": 5.725,
+    "frequency_max_ghz": 7.125,
+    "max_output_power_dbm": 28.0,
+    "integrated_antenna_gain_dbi": 0.0,
+    "throughput_gbps": 2.0,
+    "bandwidths_mhz": [
+      20,
+      40,
+      80,
+      160
+    ],
+    "mimo": "2x2",
+    "modulation": "4096-QAM",
+    "rx_sensitivity_dbm": {
+      "20": {
+        "mcs_min": -92.0,
+        "mcs_max": -53.0
+      },
+      "40": {
+        "mcs_min": -89.0,
+        "mcs_max": -50.0
+      },
+      "80": {
+        "mcs_min": -86.0,
+        "mcs_max": -47.0
+      },
+      "160": {
+        "mcs_min": -83.0,
+        "mcs_max": -44.0
+      }
+    },
+    "notes": "Datasheet oficial Cambium ePMP 6 GHz Force 4600C (+3 to +28 dBm, MCS 0 a MCS 13 4096-QAM)."
   }
 ]

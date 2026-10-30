@@ -199,11 +199,12 @@ export const ReportModal: React.FC<ReportModalProps> = ({ isOpen, onClose }) => 
     }
   };
 
+  // Al abrir el modal, la lista de materiales inicia vacía según requerimiento del usuario
   useEffect(() => {
     if (isOpen) {
-      loadDefaultBom();
+      setBomItems([]);
     }
-  }, [isOpen, reportScope, selectedRadioAId, selectedAntennaAId, symmetricEquipment]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [isOpen]);
 
   const geoPreview = useMemo(() => {
     const pts = profile?.puntos || [];
@@ -237,12 +238,16 @@ export const ReportModal: React.FC<ReportModalProps> = ({ isOpen, onClose }) => 
     setBomItems((prev) => [
       ...prev,
       {
-        part_number: 'ACC-TORRE-01',
-        quantity: 2,
-        description: 'Accesorio adicional de instalación / herraje o conector',
-        category: 'Accesorios',
+        part_number: '',
+        quantity: 1,
+        description: '',
+        category: 'Equipos',
       },
     ]);
+  };
+
+  const handleClearBom = () => {
+    setBomItems([]);
   };
 
   const handleRemoveBomItem = (idx: number) => {
@@ -743,27 +748,39 @@ export const ReportModal: React.FC<ReportModalProps> = ({ isOpen, onClose }) => 
                   2. Bill of Materials (BOM) — Lista de Equipos para Logística y Compras
                 </h3>
                 <p className="text-[11px] text-slate-400">
-                  Generada automáticamente según los radios, antenas y alturas de torre del enlace.
+                  Lista editable (opcional). Inicia en blanco para que puedas agregar o quitar libremente los ítems deseados.
                 </p>
               </div>
 
               <div className="flex items-center gap-2">
+                {bomItems.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleClearBom}
+                    className="flex items-center gap-1 px-2.5 py-1.5 bg-rose-950/70 hover:bg-rose-900 border border-rose-800/80 text-rose-300 rounded-lg text-xs font-medium cursor-pointer transition-colors"
+                    title="Vaciar toda la lista de materiales"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Vaciar lista</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={loadDefaultBom}
                   disabled={loadingBom}
-                  className="flex items-center gap-1 px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-xs font-medium cursor-pointer"
+                  className="flex items-center gap-1 px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-xs font-medium cursor-pointer transition-colors"
+                  title="Cargar lista sugerida según radios, antenas y alturas de torre"
                 >
-                  <RotateCcw className="w-3.5 h-3.5" />
+                  <RotateCcw className={`w-3.5 h-3.5 ${loadingBom ? 'animate-spin' : ''}`} />
                   <span>Autogenerar según equipos</span>
                 </button>
                 <button
                   type="button"
                   onClick={handleAddBomItem}
-                  className="flex items-center gap-1 px-2.5 py-1.5 bg-emerald-700 hover:bg-emerald-600 text-white rounded-lg text-xs font-semibold cursor-pointer"
+                  className="flex items-center gap-1 px-2.5 py-1.5 bg-emerald-700 hover:bg-emerald-600 text-white rounded-lg text-xs font-semibold cursor-pointer transition-colors"
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  <span>Añadir Ítem BOM</span>
+                  <span>Añadir Ítem</span>
                 </button>
               </div>
             </div>
@@ -781,51 +798,82 @@ export const ReportModal: React.FC<ReportModalProps> = ({ isOpen, onClose }) => 
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800/70">
-                  {bomItems.map((item, idx) => (
-                    <tr key={idx} className="hover:bg-slate-900/50">
-                      <td className="p-2">
-                        <input
-                          type="text"
-                          value={item.part_number}
-                          onChange={(e) => handleUpdateBomItem(idx, 'part_number', e.target.value)}
-                          className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 font-mono text-xs text-sky-300 font-bold focus:border-sky-500 focus:outline-none"
-                        />
-                      </td>
-                      <td className="p-2">
-                        <input
-                          type="number"
-                          min="1"
-                          value={item.quantity}
-                          onChange={(e) =>
-                            handleUpdateBomItem(
-                              idx,
-                              'quantity',
-                              Math.max(1, parseInt(e.target.value, 10) || 1)
-                            )
-                          }
-                          className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 font-mono text-xs text-center text-slate-100 focus:border-sky-500 focus:outline-none"
-                        />
-                      </td>
-                      <td className="p-2">
-                        <input
-                          type="text"
-                          value={item.description}
-                          onChange={(e) => handleUpdateBomItem(idx, 'description', e.target.value)}
-                          className="w-full bg-slate-900 border border-slate-700 rounded px-2.5 py-1 text-xs text-slate-200 focus:border-sky-500 focus:outline-none"
-                        />
-                      </td>
-                      <td className="p-2 text-right">
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveBomItem(idx)}
-                          className="p-1 text-slate-500 hover:text-rose-400 cursor-pointer"
-                          title="Eliminar fila"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
+                  {bomItems.length === 0 ? (
+                    <tr>
+                      <td colSpan={4} className="py-8 px-4 text-center text-slate-400 bg-slate-950/40">
+                        <PackageCheck className="w-7 h-7 mx-auto mb-1.5 text-slate-600 opacity-70" />
+                        <span className="block text-xs font-semibold text-slate-300">
+                          Lista de materiales vacía
+                        </span>
+                        <span className="block text-[11px] text-slate-500 mt-1">
+                          No se incluirán materiales en el reporte, salvo que pulses{' '}
+                          <button
+                            type="button"
+                            className="text-emerald-400 font-semibold hover:underline inline cursor-pointer"
+                            onClick={handleAddBomItem}
+                          >
+                            + Añadir Ítem
+                          </button>{' '}
+                          o desees sugerirlos con{' '}
+                          <button
+                            type="button"
+                            className="text-slate-300 font-semibold hover:underline inline cursor-pointer"
+                            onClick={loadDefaultBom}
+                          >
+                            Autogenerar según equipos
+                          </button>.
+                        </span>
                       </td>
                     </tr>
-                  ))}
+                  ) : (
+                    bomItems.map((item, idx) => (
+                      <tr key={idx} className="hover:bg-slate-900/50">
+                        <td className="p-2">
+                          <input
+                            type="text"
+                            placeholder="Código / Part Number"
+                            value={item.part_number}
+                            onChange={(e) => handleUpdateBomItem(idx, 'part_number', e.target.value)}
+                            className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 font-mono text-xs text-sky-300 font-bold focus:border-sky-500 focus:outline-none"
+                          />
+                        </td>
+                        <td className="p-2">
+                          <input
+                            type="number"
+                            min="1"
+                            value={item.quantity}
+                            onChange={(e) =>
+                              handleUpdateBomItem(
+                                idx,
+                                'quantity',
+                                Math.max(1, parseInt(e.target.value, 10) || 1)
+                              )
+                            }
+                            className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 font-mono text-xs text-center text-slate-100 focus:border-sky-500 focus:outline-none"
+                          />
+                        </td>
+                        <td className="p-2">
+                          <input
+                            type="text"
+                            placeholder="Descripción técnica del equipo o accesorio..."
+                            value={item.description}
+                            onChange={(e) => handleUpdateBomItem(idx, 'description', e.target.value)}
+                            className="w-full bg-slate-900 border border-slate-700 rounded px-2.5 py-1 text-xs text-slate-200 focus:border-sky-500 focus:outline-none"
+                          />
+                        </td>
+                        <td className="p-2 text-right">
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveBomItem(idx)}
+                            className="p-1 text-slate-500 hover:text-rose-400 cursor-pointer"
+                            title="Eliminar fila"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </td>
+                      </tr>
+                    ))
+                  )}
                 </tbody>
               </table>
             </div>

@@ -1,9 +1,24 @@
 """Esquemas de validación Pydantic / SQLModel para Radios."""
 
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Union
+from pydantic import BaseModel, Field, model_validator
 from sqlmodel import SQLModel
-from app.models.radio import RadioBase
+from app.models.radio import RadioBase, normalize_rx_sensitivity_map
+
+
+class ChannelMcsSensitivity(BaseModel):
+    """Par de umbrales de sensibilidad RX (dBm) y desglose MCS (MCS 0 a MCS 13) para un ancho de canal."""
+
+    mcs_min: float = Field(description="Umbral RX para modulación base (MCS 0 / MCS 1) en dBm, ej. -83.0")
+    mcs_max: float = Field(description="Umbral RX para modulación máxima (MCS 12 / MCS 13) en dBm, ej. -44.0")
+    mcs: Optional[Dict[str, float]] = Field(
+        default=None,
+        description="Desglose opcional de sensibilidad por modulación (MCS0 a MCS13) en dBm",
+    )
+
+
+RxSensitivityEntry = Union[float, int, ChannelMcsSensitivity, Dict[str, Any]]
 
 
 class RadioCreate(RadioBase):
@@ -28,6 +43,16 @@ class RadioUpdate(SQLModel):
     sensibilidad_rx_dbm: Optional[Dict[str, Any]] = None
     archivo_origen: Optional[str] = None
     notas: Optional[str] = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _normalize_update_payload(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            if "rx_sensitivity_dbm" in data and data.get("sensibilidad_rx_dbm") is None:
+                data["sensibilidad_rx_dbm"] = data["rx_sensitivity_dbm"]
+            if data.get("sensibilidad_rx_dbm") is not None:
+                data["sensibilidad_rx_dbm"] = normalize_rx_sensitivity_map(data["sensibilidad_rx_dbm"])
+        return data
 
 
 class RadioRead(RadioBase):
