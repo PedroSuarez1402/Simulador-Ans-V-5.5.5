@@ -1,24 +1,39 @@
 body {
-  background-color: #020617;
-  color: #f8fafc;
+  background-color: #f1f5f9;
+  color: #0f172a;
   font-family: 'Inter', system-ui, sans-serif;
   margin: 0;
   min-height: 100vh;
+  transition: background-color 0.15s ease, color 0.15s ease;
 }
 
-/* Scrollbar moderno */
+html.dark body {
+  background-color: #020617;
+  color: #f8fafc;
+}
+
+/* Scrollbar moderno adaptativo */
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;
 }
 ::-webkit-scrollbar-track {
+  background: #e2e8f0;
+}
+html.dark ::-webkit-scrollbar-track {
   background: #0f172a;
 }
 ::-webkit-scrollbar-thumb {
-  background: #334155;
+  background: #cbd5e1;
   border-radius: 4px;
 }
+html.dark ::-webkit-scrollbar-thumb {
+  background: #334155;
+}
 ::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}
+html.dark ::-webkit-scrollbar-thumb:hover {
   background: #475569;
 }
 
@@ -29,6 +44,9 @@ body {
   height: 100% !important;
   font-family: inherit;
   z-index: 1;
+  background-color: #f1f5f9 !important;
+}
+html.dark .leaflet-container {
   background-color: #0f172a !important;
 }
 
@@ -56,28 +74,46 @@ body {
   visibility: inherit !important;
 }
 
-/* Popups y controles oscuros */
+/* Popups y controles adaptables a temas */
 .leaflet-popup-content-wrapper {
+  background: #ffffff !important;
+  color: #0f172a !important;
+  border: 1px solid #cbd5e1 !important;
+  border-radius: 8px !important;
+  box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.15) !important;
+}
+html.dark .leaflet-popup-content-wrapper {
   background: #0f172a !important;
   color: #f1f5f9 !important;
   border: 1px solid #334155 !important;
-  border-radius: 8px !important;
   box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.5) !important;
 }
 
 .leaflet-popup-tip {
+  background: #ffffff !important;
+  border: 1px solid #cbd5e1 !important;
+}
+html.dark .leaflet-popup-tip {
   background: #0f172a !important;
   border: 1px solid #334155 !important;
 }
 
 .leaflet-control-layers {
+  background: #ffffff !important;
+  color: #0f172a !important;
+  border: 1px solid #cbd5e1 !important;
+  border-radius: 8px !important;
+}
+html.dark .leaflet-control-layers {
   background: #0f172a !important;
   color: #f1f5f9 !important;
   border: 1px solid #334155 !important;
-  border-radius: 8px !important;
 }
 
 .leaflet-control-layers-base label {
-  color: #cbd5e1 !important;
+  color: #334155 !important;
   font-size: 12px;
+}
+html.dark .leaflet-control-layers-base label {
+  color: #cbd5e1 !important;
 }

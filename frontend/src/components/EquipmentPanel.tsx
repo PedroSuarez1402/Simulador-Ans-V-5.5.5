@@ -110,15 +110,15 @@ export const EquipmentPanel: React.FC = () => {
   const reqMargin = budget?.margen_requerido_99_99_db ?? minFadeMarginDb;
 
   return (
-    <div className="w-full bg-slate-900 border border-slate-800 rounded-xl p-4 shadow-xl flex flex-col gap-3.5 justify-between">
+    <div className="w-full bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-800 rounded-xl p-4 shadow-md flex flex-col gap-3.5 justify-between transition-colors duration-150">
       <div className="flex flex-col gap-3.5">
         {/* Encabezado */}
-        <div className="flex flex-wrap items-center justify-between pb-2 border-b border-slate-800 gap-2">
+        <div className="flex flex-wrap items-center justify-between pb-2 border-b border-gray-200 dark:border-slate-800 gap-2">
           <div className="flex items-center gap-2 flex-wrap">
             <div className="flex items-center gap-2">
-              <Zap className="w-4 h-4 text-amber-400" />
-              <h3 className="font-bold text-slate-100 text-xs tracking-wider uppercase">
-                📡 Equipo de Radio y Presupuesto RF
+              <Zap className="w-4 h-4 text-amber-500" />
+              <h3 className="font-semibold text-gray-800 dark:text-slate-100 text-xs tracking-wider uppercase">
+                Equipo de Radio y Presupuesto RF
               </h3>
             </div>
             {sites.length > 2 && (
@@ -129,20 +129,20 @@ export const EquipmentPanel: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-2">
-            <label className="flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer bg-slate-800 px-2.5 py-1 rounded border border-slate-700 hover:border-slate-600 transition-colors">
+            <label className="flex items-center gap-1.5 text-xs text-gray-700 dark:text-slate-300 cursor-pointer bg-white dark:bg-slate-800 px-2.5 py-1 rounded-lg border border-gray-300 dark:border-slate-700 hover:border-gray-400 dark:hover:border-slate-600 transition-colors">
               <input
                 type="checkbox"
                 checked={symmetricEquipment}
                 onChange={(e) => setEquipment({ symmetric: e.target.checked })}
-                className="rounded border-slate-700 text-sky-500 focus:ring-sky-500"
+                className="rounded border-gray-300 dark:border-slate-700 text-blue-600 focus:ring-blue-500"
               />
-              <span className="text-[11px]">Simétrico (A = B)</span>
+              <span className="text-[11px] font-medium">Simétrico (A = B)</span>
             </label>
 
             <button
               type="button"
               onClick={() => setShowMcsModal(true)}
-              className="flex items-center gap-1.5 px-2.5 py-1 bg-sky-950/80 hover:bg-sky-900 text-sky-300 border border-sky-800 rounded text-[11px] font-semibold cursor-pointer transition-colors"
+              className="flex items-center gap-1.5 px-2.5 py-1 bg-slate-200 hover:bg-slate-300 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-100 rounded-lg text-[11px] font-semibold cursor-pointer transition-colors border border-transparent"
             >
               <Table2 className="w-3.5 h-3.5" />
               <span>Matriz MCS ({mcsRows.length})</span>
@@ -153,12 +153,12 @@ export const EquipmentPanel: React.FC = () => {
         {/* Selectores de Radio A/B y Antena A/B */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           {/* EQUIPO SITIO A */}
-          <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-2.5 flex flex-col gap-2">
+          <div className="bg-white dark:bg-slate-950/80 border border-gray-200 dark:border-slate-800 rounded-xl p-2.5 flex flex-col gap-2 shadow-sm">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-sky-400 flex items-center gap-1">
+              <span className="text-xs font-bold text-blue-600 dark:text-sky-400 flex items-center gap-1">
                 <RadioIcon className="w-3.5 h-3.5" /> Sitio A
               </span>
-              <span className="text-[11px] font-mono text-emerald-400">
+              <span className="text-[11px] font-mono text-emerald-700 dark:text-emerald-400 font-semibold">
                 Ganancia: {gainA.toFixed(1)} dBi
               </span>
             </div>
@@ -185,12 +185,12 @@ export const EquipmentPanel: React.FC = () => {
           </div>
 
           {/* EQUIPO SITIO B */}
-          <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-2.5 flex flex-col gap-2">
+          <div className="bg-white dark:bg-slate-950/80 border border-gray-200 dark:border-slate-800 rounded-xl p-2.5 flex flex-col gap-2 shadow-sm">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-red-400 flex items-center gap-1">
+              <span className="text-xs font-bold text-rose-600 dark:text-red-400 flex items-center gap-1">
                 <RadioIcon className="w-3.5 h-3.5" /> Sitio B
               </span>
-              <span className="text-[11px] font-mono text-emerald-400">
+              <span className="text-[11px] font-mono text-emerald-700 dark:text-emerald-400 font-semibold">
                 Ganancia: {gainB.toFixed(1)} dBi
               </span>
             </div>
@@ -220,16 +220,16 @@ export const EquipmentPanel: React.FC = () => {
         </div>
 
         {/* CONTROLES DE CONFIGURACIÓN DEL RADIO */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 bg-slate-950/70 p-3 rounded-xl border border-slate-800 text-xs">
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 bg-gray-50 dark:bg-slate-950/70 p-3 rounded-xl border border-gray-200 dark:border-slate-800 text-xs shadow-sm">
           {/* 1. Frecuencia (GHz) */}
           <div>
-            <label className="text-[10px] text-slate-400 block mb-1">
+            <label className="text-[10px] text-gray-600 dark:text-slate-400 block mb-1 font-medium">
               Frecuencia (GHz){' '}
-              <span className="text-slate-500 font-mono">
+              <span className="text-gray-500 font-mono">
                 [{loFreq}-{hiFreq}]
               </span>
             </label>
-            <div className="flex items-center bg-slate-900 border border-slate-700 rounded-lg overflow-hidden focus-within:border-sky-500">
+            <div className="flex items-center bg-white dark:bg-slate-900 border border-gray-300 dark:border-slate-700 rounded-lg overflow-hidden focus-within:ring-2 focus-within:ring-blue-600 focus-within:border-blue-600">
               <input
                 type="number"
                 step="0.01"
@@ -240,19 +240,19 @@ export const EquipmentPanel: React.FC = () => {
                   const val = parseFloat(e.target.value);
                   if (!Number.isNaN(val)) setLinkParams({ freqGhz: val });
                 }}
-                className="w-full bg-transparent px-2 py-1 text-xs text-slate-100 font-mono focus:outline-none"
+                className="w-full bg-transparent px-2 py-1 text-xs text-gray-900 dark:text-slate-100 font-mono focus:outline-none"
               />
               <button
                 type="button"
                 onClick={() => stepFreq(-0.01)}
-                className="px-1.5 py-1 text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
+                className="px-1.5 py-1 text-gray-500 hover:text-gray-900 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-slate-800 cursor-pointer transition-colors border-l border-gray-200 dark:border-slate-800"
               >
                 <Minus className="w-3 h-3" />
               </button>
               <button
                 type="button"
                 onClick={() => stepFreq(0.01)}
-                className="px-1.5 py-1 text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
+                className="px-1.5 py-1 text-gray-500 hover:text-gray-900 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-slate-800 cursor-pointer transition-colors border-l border-gray-200 dark:border-slate-800"
               >
                 <Plus className="w-3 h-3" />
               </button>
@@ -261,8 +261,8 @@ export const EquipmentPanel: React.FC = () => {
 
           {/* 2. Potencia TX (dBm) */}
           <div>
-            <label className="text-[10px] text-slate-400 block mb-1">Potencia TX (dBm)</label>
-            <div className="flex items-center bg-slate-900 border border-slate-700 rounded-lg overflow-hidden focus-within:border-sky-500">
+            <label className="text-[10px] text-gray-600 dark:text-slate-400 block mb-1 font-medium">Potencia TX (dBm)</label>
+            <div className="flex items-center bg-white dark:bg-slate-900 border border-gray-300 dark:border-slate-700 rounded-lg overflow-hidden focus-within:ring-2 focus-within:ring-blue-600 focus-within:border-blue-600">
               <input
                 type="number"
                 step="0.5"
@@ -273,19 +273,19 @@ export const EquipmentPanel: React.FC = () => {
                   const val = parseFloat(e.target.value);
                   if (!Number.isNaN(val)) setEquipment({ txPower: val });
                 }}
-                className="w-full bg-transparent px-2 py-1 text-xs text-slate-100 font-mono focus:outline-none"
+                className="w-full bg-transparent px-2 py-1 text-xs text-gray-900 dark:text-slate-100 font-mono focus:outline-none"
               />
               <button
                 type="button"
                 onClick={() => stepTxPower(-0.5)}
-                className="px-1.5 py-1 text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
+                className="px-1.5 py-1 text-gray-500 hover:text-gray-900 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-slate-800 cursor-pointer transition-colors border-l border-gray-200 dark:border-slate-800"
               >
                 <Minus className="w-3 h-3" />
               </button>
               <button
                 type="button"
                 onClick={() => stepTxPower(0.5)}
-                className="px-1.5 py-1 text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
+                className="px-1.5 py-1 text-gray-500 hover:text-gray-900 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-slate-800 cursor-pointer transition-colors border-l border-gray-200 dark:border-slate-800"
               >
                 <Plus className="w-3 h-3" />
               </button>
@@ -294,11 +294,11 @@ export const EquipmentPanel: React.FC = () => {
 
           {/* 3. Ancho de canal (MHz) */}
           <div>
-            <label className="text-[10px] text-slate-400 block mb-1">Ancho de canal (MHz)</label>
+            <label className="text-[10px] text-gray-600 dark:text-slate-400 block mb-1 font-medium">Ancho de canal (MHz)</label>
             <select
               value={channelMhz}
               onChange={(e) => setEquipment({ channelMhz: Number(e.target.value) })}
-              className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-100 font-mono focus:border-sky-500 focus:outline-none"
+              className="w-full bg-white dark:bg-slate-900 border border-gray-300 dark:border-slate-700 rounded-lg px-2 py-1 text-xs text-gray-900 dark:text-slate-100 font-mono focus:ring-2 focus:ring-blue-600 focus:border-blue-600 focus:outline-none"
             >
               {channelOptions.map((bw) => (
                 <option key={bw} value={bw}>
@@ -310,10 +310,10 @@ export const EquipmentPanel: React.FC = () => {
 
           {/* 4. Pérdidas adicionales (dB) */}
           <div>
-            <label className="text-[10px] text-slate-400 block mb-1">
+            <label className="text-[10px] text-gray-600 dark:text-slate-400 block mb-1 font-medium">
               Pérdidas adicionales (dB)
             </label>
-            <div className="flex items-center bg-slate-900 border border-slate-700 rounded-lg overflow-hidden focus-within:border-sky-500">
+            <div className="flex items-center bg-white dark:bg-slate-900 border border-gray-300 dark:border-slate-700 rounded-lg overflow-hidden focus-within:ring-2 focus-within:ring-blue-600 focus-within:border-blue-600">
               <input
                 type="number"
                 step="0.5"
@@ -324,19 +324,19 @@ export const EquipmentPanel: React.FC = () => {
                   const val = parseFloat(e.target.value);
                   if (!Number.isNaN(val)) setEquipment({ losses: val });
                 }}
-                className="w-full bg-transparent px-2 py-1 text-xs text-slate-100 font-mono focus:outline-none"
+                className="w-full bg-transparent px-2 py-1 text-xs text-gray-900 dark:text-slate-100 font-mono focus:outline-none"
               />
               <button
                 type="button"
                 onClick={() => stepLosses(-0.5)}
-                className="px-1.5 py-1 text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
+                className="px-1.5 py-1 text-gray-500 hover:text-gray-900 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-slate-800 cursor-pointer transition-colors border-l border-gray-200 dark:border-slate-800"
               >
                 <Minus className="w-3 h-3" />
               </button>
               <button
                 type="button"
                 onClick={() => stepLosses(0.5)}
-                className="px-1.5 py-1 text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
+                className="px-1.5 py-1 text-gray-500 hover:text-gray-900 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-slate-800 cursor-pointer transition-colors border-l border-gray-200 dark:border-slate-800"
               >
                 <Plus className="w-3 h-3" />
               </button>
@@ -345,11 +345,11 @@ export const EquipmentPanel: React.FC = () => {
 
           {/* 5. Factor K (Refracción Atmosférica) */}
           <div>
-            <label className="text-[10px] text-slate-400 block mb-1">Factor K</label>
+            <label className="text-[10px] text-gray-600 dark:text-slate-400 block mb-1 font-medium">Factor K</label>
             <select
               value={factorK}
               onChange={(e) => setLinkParams({ factorK: parseFloat(e.target.value) })}
-              className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-100 font-mono focus:border-sky-500 focus:outline-none"
+              className="w-full bg-white dark:bg-slate-900 border border-gray-300 dark:border-slate-700 rounded-lg px-2 py-1 text-xs text-gray-900 dark:text-slate-100 font-mono focus:ring-2 focus:ring-blue-600 focus:border-blue-600 focus:outline-none"
             >
               <option value="0.667">0.667 (Sub-refractivo)</option>
               <option value="1">1.000 (Tierra plana)</option>
@@ -360,13 +360,13 @@ export const EquipmentPanel: React.FC = () => {
 
           {/* 6. Umbral Fade Margin ITU-R 99.99% (28-30 dB) */}
           <div>
-            <label className="text-[10px] text-slate-400 block mb-1">
+            <label className="text-[10px] text-gray-600 dark:text-slate-400 block mb-1 font-medium">
               Meta Fade Margin 99.99%
             </label>
             <select
               value={minFadeMarginDb}
               onChange={(e) => setEquipment({ minMargin: parseFloat(e.target.value) })}
-              className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-emerald-300 font-mono focus:border-sky-500 focus:outline-none"
+              className="w-full bg-white dark:bg-slate-900 border border-gray-300 dark:border-slate-700 rounded-lg px-2 py-1 text-xs text-emerald-700 dark:text-emerald-300 font-mono focus:ring-2 focus:ring-blue-600 focus:border-blue-600 focus:outline-none"
             >
               <option value="28">28.0 dB (Estándar ITU-R 99.99%)</option>
               <option value="29">29.0 dB (Alta exigencia)</option>
@@ -379,112 +379,109 @@ export const EquipmentPanel: React.FC = () => {
         {budget && (
           <div className="flex flex-col gap-2.5">
             <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 text-center">
-              <div className="bg-slate-950 p-2 rounded-lg border border-slate-800">
-                <span className="text-[10px] text-slate-400 block">FSPL</span>
-                <strong className="text-xs font-mono text-slate-100">
+              <div className="bg-gray-50 dark:bg-slate-950 p-2 rounded-lg border border-gray-200 dark:border-slate-800 shadow-2xs">
+                <span className="text-[10px] text-gray-600 dark:text-slate-400 block font-medium">FSPL</span>
+                <strong className="text-xs font-mono text-gray-900 dark:text-slate-100 font-bold">
                   {budget.fspl_db.toFixed(1)} dB
                 </strong>
               </div>
-              <div className="bg-slate-950 p-2 rounded-lg border border-slate-800">
-                <span className="text-[10px] text-slate-400 block">EIRP A</span>
-                <strong className="text-xs font-mono text-sky-400">
+              <div className="bg-gray-50 dark:bg-slate-950 p-2 rounded-lg border border-gray-200 dark:border-slate-800 shadow-2xs">
+                <span className="text-[10px] text-gray-600 dark:text-slate-400 block font-medium">EIRP A</span>
+                <strong className="text-xs font-mono text-blue-700 dark:text-sky-400 font-bold">
                   {budget.eirp_a_dbm.toFixed(1)} dBm
                 </strong>
               </div>
-              <div className="bg-slate-950 p-2 rounded-lg border border-slate-800">
-                <span className="text-[10px] text-slate-400 block">RX Estimado</span>
+              <div className="bg-gray-50 dark:bg-slate-950 p-2 rounded-lg border border-gray-200 dark:border-slate-800 shadow-2xs">
+                <span className="text-[10px] text-gray-600 dark:text-slate-400 block font-medium">RX Estimado</span>
                 <strong
-                  className={`text-xs font-mono ${
-                    budget.nivel_rx_dbm >= -62
-                      ? 'text-emerald-400'
-                      : budget.nivel_rx_dbm >= -72
-                      ? 'text-amber-400'
-                      : 'text-rose-400'
-                  }`}
+                  className={`text-xs font-mono font-bold ${budget.nivel_rx_dbm >= -62
+                    ? 'text-emerald-700 dark:text-emerald-400'
+                    : budget.nivel_rx_dbm >= -72
+                      ? 'text-amber-700 dark:text-amber-400'
+                      : 'text-rose-700 dark:text-rose-400'
+                    }`}
                 >
                   {budget.nivel_rx_dbm.toFixed(1)} dBm
                 </strong>
               </div>
               <div
-                className="bg-slate-950 p-2 rounded-lg border border-emerald-900/50"
+                className="bg-gray-50 dark:bg-slate-950 p-2 rounded-lg border border-gray-200 dark:border-emerald-900/50 shadow-2xs"
                 title="Sensibilidad umbral provista automáticamente por la matriz rx_sensitivity_dbm del radio en la BD"
               >
-                <span className="text-[10px] text-slate-400 flex items-center justify-center gap-1">
+                <span className="text-[10px] text-gray-600 dark:text-slate-400 flex items-center justify-center gap-1 font-medium">
                   <span>Sens. RX</span>
-                  <Lock className="w-2.5 h-2.5 text-emerald-400" />
+                  <Lock className="w-2.5 h-2.5 text-emerald-600 dark:text-emerald-400" />
                 </span>
-                <strong className="text-xs font-mono text-emerald-400">
+                <strong className="text-xs font-mono text-emerald-700 dark:text-emerald-400 font-bold">
                   {budget.sensibilidad_rx_dbm.toFixed(0)} dBm
                 </strong>
               </div>
               <div
-                className="bg-slate-950 p-2 rounded-lg border border-slate-800"
+                className="bg-gray-50 dark:bg-slate-950 p-2 rounded-lg border border-gray-200 dark:border-slate-800 shadow-2xs"
                 title={`Fade Margin = RX (${budget.nivel_rx_dbm} dBm) - Sensibilidad RX (${budget.sensibilidad_rx_dbm} dBm). Mínimo requerido: ${reqMargin} dB`}
               >
-                <span className="text-[10px] text-slate-400 block">Fade Margin</span>
+                <span className="text-[10px] text-gray-600 dark:text-slate-400 block font-medium">Fade Margin</span>
                 <strong
-                  className={`text-xs font-mono ${
-                    budget.fade_margin_db >= reqMargin
-                      ? 'text-emerald-400'
-                      : budget.fade_margin_db >= 20
-                      ? 'text-amber-400'
-                      : 'text-rose-400'
-                  }`}
+                  className={`text-xs font-mono font-bold ${budget.fade_margin_db >= reqMargin
+                    ? 'text-emerald-700 dark:text-emerald-400'
+                    : budget.fade_margin_db >= 20
+                      ? 'text-amber-700 dark:text-amber-400'
+                      : 'text-rose-700 dark:text-rose-400'
+                    }`}
                 >
                   {budget.fade_margin_db.toFixed(1)} dB
                 </strong>
               </div>
               <div
-                className="bg-slate-950 p-2 rounded-lg border border-sky-900/60"
+                className="bg-gray-50 dark:bg-slate-950 p-2 rounded-lg border border-gray-200 dark:border-sky-900/60 shadow-2xs"
                 title="Capacidad útil neta asignada automáticamente cruzando RX con la matriz MCS del radio"
               >
-                <span className="text-[10px] text-sky-400 flex items-center justify-center gap-1">
+                <span className="text-[10px] text-blue-700 dark:text-sky-400 flex items-center justify-center gap-1 font-medium">
                   <span>Throughput Auto</span>
-                  <Lock className="w-2.5 h-2.5 text-sky-400" />
+                  <Lock className="w-2.5 h-2.5 text-blue-600 dark:text-sky-400" />
                 </span>
-                <strong className="text-xs font-mono text-sky-300">
+                <strong className="text-xs font-mono text-blue-700 dark:text-sky-300 font-bold">
                   {budget.capacidad_util_mbps.toFixed(0)} Mbps
                 </strong>
               </div>
             </div>
 
             {/* Panel de Salida Automática de Modulación (MCS) y Modelo ITU-R P0 */}
-            <div className="bg-slate-950 p-2.5 rounded-lg border border-slate-800 flex flex-col gap-1.5">
+            <div className="bg-gray-50 dark:bg-slate-950 p-3 rounded-xl border border-gray-200 dark:border-slate-800 flex flex-col gap-2 shadow-sm">
               <div className="flex flex-wrap justify-between items-center gap-2 text-[11px]">
-                <span className="text-slate-300 flex items-center gap-1.5">
-                  <Wifi className="w-3.5 h-3.5 text-sky-400" />
+                <span className="text-gray-800 dark:text-slate-300 flex items-center gap-1.5 font-medium">
+                  <Wifi className="w-3.5 h-3.5 text-blue-600 dark:text-sky-400" />
                   <span>Modulación Auto:</span>
-                  <strong className="text-emerald-300 font-mono bg-emerald-950/60 border border-emerald-800/70 px-1.5 py-0.5 rounded">
+                  <strong className="text-emerald-800 dark:text-emerald-200 font-mono bg-emerald-100 dark:bg-emerald-900/40 border border-transparent px-2 py-0.5 rounded-md font-bold">
                     {budget.modo_mcs_alcanzable}
                   </strong>
-                  <span className="text-slate-400">
+                  <span className="text-gray-500 dark:text-slate-400 font-normal">
                     ({budget.capacidad_util_mbps.toFixed(1)} Mbps netos)
                   </span>
                 </span>
-                <span className="font-mono text-[11px] text-slate-300 flex items-center gap-2">
+                <span className="font-mono text-[11px] text-gray-600 dark:text-slate-400 flex items-center gap-2">
                   <span title="Fórmula ITU-R: P0 = K_geo * d^3 * f * 10^(-A/10)">
-                    P₀: <strong className="text-amber-300">{budget.probabilidad_desvanecimiento_p0.toExponential(2)}</strong>
+                    P₀: <strong className="text-amber-800 dark:text-amber-300 font-semibold">{budget.probabilidad_desvanecimiento_p0.toExponential(2)}</strong>
                   </span>
-                  <span>&bull;</span>
+                  <span className="text-gray-300 dark:text-slate-700">&bull;</span>
                   <span>
                     Disp. ITU-R:{' '}
-                    <strong className={budget.cumple_99_99 ? 'text-emerald-400' : 'text-rose-400'}>
+                    <strong className={budget.cumple_99_99 ? 'text-emerald-700 dark:text-emerald-400 font-bold' : 'text-rose-700 dark:text-rose-400 font-bold'}>
                       {budget.disponibilidad_estimada_pct.toFixed(4)}%
                     </strong>
                   </span>
                 </span>
               </div>
-              <div className="w-full bg-slate-800 rounded-full h-2 overflow-hidden flex">
+              <div className="w-full bg-gray-200 dark:bg-slate-800 rounded-full h-2 overflow-hidden flex">
                 <div
-                  className={`h-full transition-all duration-300 rounded-full ${
-                    budget.cumple_99_99
-                      ? 'bg-gradient-to-r from-emerald-500 to-sky-400'
-                      : 'bg-gradient-to-r from-rose-500 to-amber-400'
-                  }`}
+                  className={`h-full transition-all duration-300 rounded-full ${budget.cumple_99_99
+                    ? 'bg-emerald-600 dark:bg-gradient-to-r dark:from-emerald-500 dark:to-sky-400'
+                    : 'bg-rose-600 dark:bg-gradient-to-r dark:from-rose-500 dark:to-amber-400'
+                    }`}
                   style={{ width: `${signalBarPercent}%` }}
                 />
               </div>
-              <div className="flex justify-between text-[10px] text-slate-400 font-mono">
+              <div className="flex justify-between text-[10px] text-gray-500 dark:text-slate-400 font-mono">
                 <span>
                   Meta Fade Margin: &ge; {reqMargin.toFixed(1)} dB (Actual: {budget.fade_margin_db.toFixed(1)} dB)
                 </span>
@@ -494,67 +491,65 @@ export const EquipmentPanel: React.FC = () => {
               </div>
             </div>
 
-            {/* Badge de Viabilidad Estricta 99.99% */}
+            {/* Alerta de Viabilidad Estricta 99.99% (Sólido Suave Profesional sin Borde Grueso) */}
             <div
-              className={`p-2.5 rounded-xl border flex items-center gap-2.5 ${
-                budget.cumple_99_99
-                  ? 'bg-emerald-950/40 border-emerald-700/60 text-emerald-200'
-                  : 'bg-rose-950/40 border-rose-700/60 text-rose-200'
-              }`}
+              className={`p-3 rounded-xl border flex items-center gap-3 transition-colors ${budget.cumple_99_99
+                ? 'bg-emerald-50 dark:bg-emerald-900/20 border-transparent shadow-sm'
+                : 'bg-red-50 dark:bg-red-900/20 border-transparent shadow-sm'
+                }`}
             >
               {budget.cumple_99_99 ? (
-                <ShieldCheck className="w-5 h-5 text-emerald-400 shrink-0" />
+                <ShieldCheck className="w-5 h-5 text-emerald-700 dark:text-emerald-400 shrink-0" />
               ) : (
-                <XCircle className="w-5 h-5 text-rose-400 shrink-0" />
+                <XCircle className="w-5 h-5 text-red-700 dark:text-red-400 shrink-0" />
               )}
               <div className="text-xs">
-                <h4 className="font-bold text-[11px]">
+                <h4 className={`font-bold text-[11px] ${budget.cumple_99_99 ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-700 dark:text-red-400'}`}>
                   {budget.cumple_99_99
                     ? `GARANTIZA DISPONIBILIDAD ESTRICTA >= 99.99% ANUAL (FADE MARGIN >= ${reqMargin} dB)`
                     : `NO CUMPLE ESTÁNDAR PROFESIONAL 99.99% ITU-R (REQUIERE >= ${reqMargin} dB)`}
                 </h4>
-                <p className="opacity-85 text-[10px] leading-relaxed">{budget.evaluacion_viabilidad}</p>
+                <p className="text-gray-600 dark:text-slate-400 text-[10px] leading-relaxed mt-0.5">{budget.evaluacion_viabilidad}</p>
               </div>
             </div>
 
             {/* Rendimiento Consolidado de la Cadena Multi-Salto */}
             {sites.length > 2 && chainBudget && (
-              <div className="bg-slate-950/90 border border-sky-900/60 rounded-xl p-3 flex flex-col gap-2 shadow-inner">
-                <div className="flex items-center justify-between pb-1.5 border-b border-slate-800">
-                  <div className="flex items-center gap-1.5 text-xs font-bold text-sky-300">
+              <div className="bg-slate-50 dark:bg-slate-950/90 border border-slate-200 dark:border-sky-900/60 rounded-xl p-3 flex flex-col gap-2 shadow-sm">
+                <div className="flex items-center justify-between pb-1.5 border-b border-slate-200 dark:border-slate-800">
+                  <div className="flex items-center gap-1.5 text-xs font-bold text-blue-700 dark:text-sky-300">
                     <span>⛓️ Rendimiento Extremo a Extremo de la Cadena ({sites.length - 1} Saltos)</span>
                   </div>
                   <span
-                    className={`text-[10px] font-bold font-mono px-2 py-0.5 rounded border ${
-                      chainBudget.cumple_99_99_global
-                        ? 'bg-emerald-950 text-emerald-400 border-emerald-700'
-                        : 'bg-amber-950 text-amber-400 border-amber-700'
-                    }`}
+                    className={`text-[10px] font-bold font-mono px-2 py-0.5 rounded border border-transparent ${chainBudget.cumple_99_99_global
+                      ? 'bg-emerald-100 dark:bg-emerald-900/40 text-emerald-800 dark:text-emerald-200'
+                      : 'bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-200'
+                      }`}
                   >
                     {chainBudget.cumple_99_99_global ? '✓ 99.99% E2E OK' : '⚠ Degradado E2E'}
                   </span>
                 </div>
                 <div className="grid grid-cols-3 gap-2 text-center text-xs">
-                  <div className="bg-slate-900/80 p-2 rounded border border-slate-800">
-                    <span className="text-[10px] text-slate-400 block">Disp. Compuesta</span>
-                    <strong className="text-emerald-400 font-mono">
+                  <div className="bg-white dark:bg-slate-900/80 p-2 rounded border border-slate-200 dark:border-slate-800">
+                    <span className="text-[10px] text-slate-600 dark:text-slate-400 block font-medium">Disp. Compuesta</span>
+                    <strong className="text-emerald-700 dark:text-emerald-400 font-mono font-bold">
                       {chainBudget.disponibilidad_acumulada_pct.toFixed(4)}%
                     </strong>
                   </div>
-                  <div className="bg-slate-900/80 p-2 rounded border border-slate-800">
-                    <span className="text-[10px] text-slate-400 block">Cuello de Botella</span>
-                    <strong className="text-sky-400 font-mono">
+                  <div className="bg-white dark:bg-slate-900/80 p-2 rounded border border-slate-200 dark:border-slate-800">
+                    <span className="text-[10px] text-slate-600 dark:text-slate-400 block font-medium">Cuello de Botella</span>
+                    <strong className="text-blue-700 dark:text-sky-400 font-mono font-bold">
                       {chainBudget.capacidad_cuello_botella_mbps} Mbps
                     </strong>
                   </div>
-                  <div className="bg-slate-900/80 p-2 rounded border border-slate-800">
-                    <span className="text-[10px] text-slate-400 block">Outage E2E Total</span>
-                    <strong className="text-amber-400 font-mono">
+                  <div className="bg-white dark:bg-slate-900/80 p-2 rounded border border-slate-200 dark:border-slate-800">
+                    <span className="text-[10px] text-slate-600 dark:text-slate-400 block font-medium">Outage E2E Total</span>
+                    <strong className="text-amber-700 dark:text-amber-400 font-mono font-bold">
                       {chainBudget.tiempo_fuera_servicio_total_min_anual.toFixed(1)} min/año
                     </strong>
                   </div>
                 </div>
-                <p className="text-[10px] text-slate-400 italic">
+                <p className="text-[10px] text-slate-500 dark:text-slate-400 italic">
                   {chainBudget.evaluacion_global}
                 </p>
               </div>
@@ -572,63 +567,68 @@ export const EquipmentPanel: React.FC = () => {
       {/* MODAL DE MATRIZ DE MODULACIÓN AUTOMÁTICA Y DISPONIBILIDAD ITU-R */}
       {showMcsModal && (
         <div
-          className="fixed inset-0 z-[9999] bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-[9999] bg-slate-950/60 dark:bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-150"
           onClick={() => setShowMcsModal(false)}
         >
           <div
-            className="bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl max-w-5xl w-full max-h-[85vh] flex flex-col overflow-hidden"
+            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl max-w-5xl w-full max-h-[85vh] flex flex-col overflow-hidden text-slate-900 dark:text-slate-100"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="px-5 py-3.5 bg-slate-950 border-b border-slate-800 flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <Activity className="w-4 h-4 text-sky-400" />
-                <h3 className="font-bold text-slate-100 text-sm">
+            {/* Encabezado del modal */}
+            <div className="px-5 py-3.5 bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <Activity className="w-4 h-4 text-blue-600 dark:text-sky-400" />
+                <h3 className="font-bold text-slate-900 dark:text-slate-100 text-sm">
                   📊 Matriz Automática MCS vs. Throughput Real y Multitrayecto ITU-R
                 </h3>
-                <span className="text-xs font-mono bg-sky-950 text-sky-300 border border-sky-800 px-2 py-0.5 rounded">
+                <span className="text-xs font-mono bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-100 px-2 py-0.5 rounded font-semibold border border-transparent">
                   {radioA?.fabricante} {radioA?.modelo} @ {channelMhz} MHz
                 </span>
               </div>
               <button
                 type="button"
                 onClick={() => setShowMcsModal(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
+                className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-200/80 dark:text-slate-400 dark:hover:text-white dark:hover:bg-slate-800 cursor-pointer transition-colors"
+                title="Cerrar ventana"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="p-4 overflow-y-auto flex flex-col gap-4">
+            {/* Contenido scrolleable del modal con contraste de fondos suaves */}
+            <div className="p-4 sm:p-5 overflow-y-auto flex flex-col gap-4 bg-slate-100/50 dark:bg-slate-900">
+              {/* 4 Tarjetas de resumen superior */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <div className="bg-slate-950 border border-slate-800 rounded-xl p-3">
-                  <span className="text-[11px] text-slate-400 block">Nivel RX Estimado</span>
-                  <strong className="text-base font-mono text-sky-400">
+                <div className="bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl p-3 shadow-sm">
+                  <span className="text-[11px] text-slate-600 dark:text-slate-400 block font-medium">Nivel RX Estimado</span>
+                  <strong className="text-base font-mono text-blue-700 dark:text-sky-400 font-bold">
                     {(budget?.nivel_rx_dbm ?? 0).toFixed(1)} dBm
                   </strong>
                 </div>
-                <div className="bg-slate-950 border border-slate-800 rounded-xl p-3">
-                  <span className="text-[11px] text-slate-400 block">Modulación Alcanzable</span>
-                  <strong className="text-base font-mono text-emerald-400">
+                <div className="bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl p-3 shadow-sm">
+                  <span className="text-[11px] text-slate-600 dark:text-slate-400 block font-medium">Modulación Alcanzable</span>
+                  <strong className="text-base font-mono text-emerald-700 dark:text-emerald-400 font-bold">
                     {budget?.modo_mcs_alcanzable ?? 'N/A'}
                   </strong>
                 </div>
-                <div className="bg-slate-950 border border-slate-800 rounded-xl p-3">
-                  <span className="text-[11px] text-slate-400 block">Capacidad Útil Neta</span>
-                  <strong className="text-base font-mono text-slate-100">
+                <div className="bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl p-3 shadow-sm">
+                  <span className="text-[11px] text-slate-600 dark:text-slate-400 block font-medium">Capacidad Útil Neta</span>
+                  <strong className="text-base font-mono text-slate-900 dark:text-slate-100 font-bold">
                     {(budget?.capacidad_util_mbps ?? 0).toFixed(1)} Mbps
                   </strong>
                 </div>
-                <div className="bg-slate-950 border border-slate-800 rounded-xl p-3">
-                  <span className="text-[11px] text-slate-400 block">Disponibilidad Enlace (P₀)</span>
-                  <strong className="text-base font-mono text-emerald-400">
+                <div className="bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl p-3 shadow-sm">
+                  <span className="text-[11px] text-slate-600 dark:text-slate-400 block font-medium">Disponibilidad Enlace (P₀)</span>
+                  <strong className="text-base font-mono text-emerald-700 dark:text-emerald-400 font-bold">
                     {(budget?.disponibilidad_estimada_pct ?? 0).toFixed(4)}%
                   </strong>
                 </div>
               </div>
 
-              <div className="border border-slate-800 rounded-xl overflow-hidden">
-                <table className="w-full text-left text-xs text-slate-200 border-collapse">
-                  <thead className="bg-slate-950 text-[11px] text-slate-400 uppercase border-b border-slate-800">
+              {/* Tabla de Modulaciones MCS */}
+              <div className="bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden shadow-sm">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead className="bg-slate-100 dark:bg-slate-900/90 text-[11px] text-slate-700 dark:text-slate-300 uppercase font-semibold border-b border-slate-200 dark:border-slate-800">
                     <tr>
                       <th className="py-2.5 px-3">MCS / Modo</th>
                       <th className="py-2.5 px-2">Modulación</th>
@@ -640,63 +640,65 @@ export const EquipmentPanel: React.FC = () => {
                       <th className="py-2.5 px-3">Estado</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-800/60 font-mono">
-                    {mcsRows.map((r) => (
-                      <tr
-                        key={r.modo}
-                        className={
-                          r.alcanzable
-                            ? r.modo === budget?.modo_mcs_alcanzable
-                              ? 'bg-sky-950/40 hover:bg-sky-900/40'
-                              : 'hover:bg-slate-800/50'
-                            : 'opacity-45 bg-slate-950/40'
-                        }
-                      >
-                        <td className="py-2 px-3 font-bold text-slate-100">
-                          {r.modo}
-                          {r.modo === budget?.modo_mcs_alcanzable && (
-                            <span className="ml-2 text-[9px] bg-sky-600 text-white px-1.5 py-0.5 rounded font-sans">
-                              ACTIVO
-                            </span>
-                          )}
-                        </td>
-                        <td className="py-2 px-2 text-slate-300">{r.modulacion}</td>
-                        <td className="py-2 px-2 text-right text-slate-300">
-                          {r.umbral_rx_dbm.toFixed(1)}
-                        </td>
-                        <td className="py-2 px-2 text-right text-sky-400">
-                          {(budget?.nivel_rx_dbm ?? 0).toFixed(1)}
-                        </td>
-                        <td
-                          className={`py-2 px-2 text-right font-semibold ${
-                            r.fade_margin_db >= 28
-                              ? 'text-emerald-400'
-                              : r.fade_margin_db >= 0
-                              ? 'text-amber-400'
-                              : 'text-rose-400'
-                          }`}
+                  <tbody className="divide-y divide-slate-200 dark:divide-slate-800/60 font-mono text-slate-700 dark:text-slate-200">
+                    {mcsRows.map((r) => {
+                      const isActive = r.modo === budget?.modo_mcs_alcanzable;
+                      return (
+                        <tr
+                          key={r.modo}
+                          className={
+                            r.alcanzable
+                              ? isActive
+                                ? 'bg-blue-50/70 dark:bg-sky-950/40 font-semibold'
+                                : 'hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors'
+                              : 'opacity-40 bg-slate-100/50 dark:bg-slate-950/40 text-slate-400 dark:text-slate-500'
+                          }
                         >
-                          {r.fade_margin_db.toFixed(1)}
-                        </td>
-                        <td className="py-2 px-2 text-right text-slate-200">
-                          {r.disponibilidad_pct.toFixed(4)}%
-                        </td>
-                        <td className="py-2 px-2 text-right font-bold text-amber-300">
-                          {r.capacidad_neta_mbps.toFixed(1)}
-                        </td>
-                        <td className="py-2 px-3">
-                          {r.alcanzable ? (
-                            <span className="text-[10px] bg-emerald-950 text-emerald-300 border border-emerald-800 px-2 py-0.5 rounded font-sans font-semibold">
-                              ALCANZABLE
-                            </span>
-                          ) : (
-                            <span className="text-[10px] bg-rose-950 text-rose-300 border border-rose-800 px-2 py-0.5 rounded font-sans font-semibold">
-                              RX BAJO UMBRAL
-                            </span>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
+                          <td className="py-2 px-3 font-bold text-slate-900 dark:text-slate-100">
+                            {r.modo}
+                            {isActive && (
+                              <span className="ml-2 text-[9px] bg-blue-600 dark:bg-sky-600 text-white px-1.5 py-0.5 rounded font-sans font-bold shadow-sm">
+                                ACTIVO
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-2 px-2 text-slate-800 dark:text-slate-300 font-sans">{r.modulacion}</td>
+                          <td className="py-2 px-2 text-right text-slate-600 dark:text-slate-400">
+                            {r.umbral_rx_dbm.toFixed(1)}
+                          </td>
+                          <td className="py-2 px-2 text-right text-blue-700 dark:text-sky-400 font-semibold">
+                            {(budget?.nivel_rx_dbm ?? 0).toFixed(1)}
+                          </td>
+                          <td
+                            className={`py-2 px-2 text-right font-bold ${r.fade_margin_db >= 28
+                              ? 'text-emerald-700 dark:text-emerald-400'
+                              : r.fade_margin_db >= 0
+                                ? 'text-amber-700 dark:text-amber-400'
+                                : 'text-rose-700 dark:text-rose-400'
+                              }`}
+                          >
+                            {r.fade_margin_db.toFixed(1)}
+                          </td>
+                          <td className="py-2 px-2 text-right text-slate-700 dark:text-slate-300">
+                            {r.disponibilidad_pct.toFixed(4)}%
+                          </td>
+                          <td className="py-2 px-2 text-right font-bold text-amber-800 dark:text-amber-300">
+                            {r.capacidad_neta_mbps.toFixed(1)}
+                          </td>
+                          <td className="py-2 px-3">
+                            {r.alcanzable ? (
+                              <span className="text-[10px] bg-emerald-100 dark:bg-emerald-900/40 text-emerald-800 dark:text-emerald-200 border border-transparent px-2 py-0.5 rounded font-sans font-semibold inline-block">
+                                ALCANZABLE
+                              </span>
+                            ) : (
+                              <span className="text-[10px] bg-red-100 dark:bg-red-900/40 text-red-800 dark:text-red-200 border border-transparent px-2 py-0.5 rounded font-sans font-semibold inline-block">
+                                RX BAJO UMBRAL
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>

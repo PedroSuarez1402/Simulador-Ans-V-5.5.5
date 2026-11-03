@@ -216,7 +216,7 @@ export const SiteMap: React.FC = () => {
   }, [validIndexedSites]);
 
   return (
-    <div className="relative w-full h-[440px] min-h-[440px] rounded-xl overflow-hidden border border-slate-800 bg-slate-950 shadow-xl flex flex-col">
+    <div className="relative w-full h-[440px] min-h-[440px] rounded-xl overflow-hidden border border-gray-200 dark:border-slate-800 bg-white dark:bg-slate-950 shadow-md flex flex-col transition-colors duration-150">
       {/* Toast informativo al colocar con la rueda */}
       {wheelToast && (
         <div className="absolute top-14 left-1/2 -translate-x-1/2 z-[1500] bg-slate-900/95 text-white border border-sky-500/80 px-3.5 py-1.5 rounded-full shadow-2xl backdrop-blur-md text-xs font-semibold flex items-center gap-2 animate-fade-in">
@@ -227,17 +227,17 @@ export const SiteMap: React.FC = () => {
 
       {/* Barra de herramientas flotante superior */}
       <div className="absolute top-2.5 left-2.5 right-14 z-[1000] flex flex-wrap items-center justify-between gap-2 pointer-events-none">
-        <div className="bg-slate-900/90 backdrop-blur-md px-3 py-1.5 rounded-lg border border-slate-700/80 text-xs text-slate-200 shadow-xl flex items-center gap-2.5 pointer-events-auto">
-          <div className="flex items-center gap-1.5 font-bold text-sky-400">
+        <div className="bg-white/95 dark:bg-slate-900/90 backdrop-blur-md px-3 py-1.5 rounded-lg border border-gray-200 dark:border-slate-700/80 text-xs text-gray-800 dark:text-slate-200 shadow-sm flex items-center gap-2.5 pointer-events-auto">
+          <div className="flex items-center gap-1.5 font-bold text-blue-600 dark:text-sky-400">
             <Navigation className="w-3.5 h-3.5" />
             <span>Mapa 2D</span>
           </div>
           {profile?.distancia_total_km !== undefined && validPositions.length >= 2 ? (
-            <span className="font-mono text-slate-300">
+            <span className="font-mono text-gray-900 dark:text-slate-300 font-semibold">
               {profile.distancia_total_km.toFixed(2)} km
             </span>
           ) : (
-            <span className="text-[11px] text-slate-400">
+            <span className="text-[11px] text-gray-500 dark:text-slate-400">
               {validPositions.length === 0
                 ? 'Sin nodos ubicados'
                 : `${validPositions.length} nodo(s) ubicado(s)`}
@@ -246,19 +246,19 @@ export const SiteMap: React.FC = () => {
         </div>
 
         {/* Selector de modo Rueda del Ratón */}
-        <div className="bg-slate-900/90 backdrop-blur-md px-2.5 py-1 rounded-lg border border-slate-700/80 shadow-xl flex items-center gap-1.5 text-xs pointer-events-auto">
-          <div className="flex items-center gap-1 text-[11px] text-slate-400 mr-1">
-            <Mouse className="w-3.5 h-3.5 text-amber-400" />
+        <div className="bg-white/95 dark:bg-slate-900/90 backdrop-blur-md px-2.5 py-1 rounded-lg border border-gray-200 dark:border-slate-700/80 shadow-sm flex items-center gap-1.5 text-xs pointer-events-auto">
+          <div className="flex items-center gap-1 text-[11px] text-gray-600 dark:text-slate-400 mr-1 font-medium">
+            <Mouse className="w-3.5 h-3.5 text-amber-500 dark:text-amber-400" />
             <span className="hidden sm:inline">Clic Rueda:</span>
           </div>
 
           <button
             type="button"
             onClick={() => setWheelMode('auto')}
-            className={`px-2 py-0.5 rounded text-[11px] font-medium cursor-pointer transition-colors ${
+            className={`px-2 py-0.5 rounded text-[11px] font-medium cursor-pointer transition-colors border border-transparent ${
               wheelMode === 'auto'
-                ? 'bg-amber-600 text-white font-bold'
-                : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                ? 'bg-amber-600 text-white font-bold shadow-2xs'
+                : 'bg-slate-200 hover:bg-slate-300 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-100'
             }`}
             title={`Alterna entre colocar Sitio ${originLetter} y Sitio ${destLetter} con cada clic de la rueda`}
           >
@@ -268,10 +268,10 @@ export const SiteMap: React.FC = () => {
           <button
             type="button"
             onClick={() => setWheelMode('A')}
-            className={`px-2 py-0.5 rounded text-[11px] font-medium cursor-pointer transition-colors ${
+            className={`px-2 py-0.5 rounded text-[11px] font-medium cursor-pointer transition-colors border border-transparent ${
               wheelMode === 'A'
-                ? 'bg-sky-600 text-white font-bold'
-                : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                ? 'bg-blue-600 text-white font-bold shadow-2xs'
+                : 'bg-slate-200 hover:bg-slate-300 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-100'
             }`}
             title={`Poner siempre Sitio ${originLetter} con la rueda del ratón`}
           >
@@ -281,10 +281,10 @@ export const SiteMap: React.FC = () => {
           <button
             type="button"
             onClick={() => setWheelMode('B')}
-            className={`px-2 py-0.5 rounded text-[11px] font-medium cursor-pointer transition-colors ${
+            className={`px-2 py-0.5 rounded text-[11px] font-medium cursor-pointer transition-colors border border-transparent ${
               wheelMode === 'B'
-                ? 'bg-red-600 text-white font-bold'
-                : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                ? 'bg-rose-600 text-white font-bold shadow-2xs'
+                : 'bg-slate-200 hover:bg-slate-300 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-100'
             }`}
             title={`Poner siempre Sitio ${destLetter} con la rueda del ratón`}
           >
@@ -294,8 +294,8 @@ export const SiteMap: React.FC = () => {
       </div>
 
       {/* Hint inferior explicativo */}
-      <div className="absolute bottom-2 left-2 z-[1000] bg-slate-950/85 backdrop-blur-sm px-2.5 py-1 rounded border border-slate-800 text-[10px] text-slate-400 flex items-center gap-1.5 pointer-events-none">
-        <MousePointer className="w-3 h-3 text-amber-400" />
+      <div className="absolute bottom-2 left-2 z-[1000] bg-white/95 dark:bg-slate-950/85 backdrop-blur-sm px-2.5 py-1 rounded border border-gray-200 dark:border-slate-800 text-[10px] text-gray-700 dark:text-slate-400 flex items-center gap-1.5 pointer-events-none shadow-xs">
+        <MousePointer className="w-3 h-3 text-amber-500 dark:text-amber-400" />
         <span>
           Clic con la <strong>rueda central</strong> para ubicar nodos en el mapa o{' '}
           <strong>arrastra</strong> los pines

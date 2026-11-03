@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import createPlotlyComponent from 'react-plotly.js/factory';
 import Plotly from 'plotly.js-dist-min';
 import { useLinkStore } from '../store/useLinkStore';
+import { useThemeStore } from '../store/useThemeStore';
 import { Activity, AlertTriangle, CheckCircle, ChevronLeft, ChevronRight, ShieldAlert } from 'lucide-react';
 
 const Plot = createPlotlyComponent(Plotly);
@@ -11,6 +12,9 @@ interface ProfileChartProps {
 }
 
 export const ProfileChart: React.FC<ProfileChartProps> = ({ onPointClick }) => {
+  const theme = useThemeStore((s) => s.theme);
+  const isDark = theme === 'dark';
+
   const {
     profile,
     siteA,
@@ -427,11 +431,11 @@ export const ProfileChart: React.FC<ProfileChartProps> = ({ onPointClick }) => {
       autosize: true,
       height: 520,
       margin: { l: 65, r: 25, t: 48, b: 50 },
-      paper_bgcolor: '#0b0f14',
-      plot_bgcolor: '#0b0f14',
+      paper_bgcolor: isDark ? '#0f172a' : '#ffffff',
+      plot_bgcolor: isDark ? '#0b0f14' : '#f8fafc',
       font: {
         family: 'Inter, system-ui, sans-serif',
-        color: '#e8edf2',
+        color: isDark ? '#e8edf2' : '#1e293b',
         size: 11,
       },
       showlegend: true,
@@ -441,29 +445,29 @@ export const ProfileChart: React.FC<ProfileChartProps> = ({ onPointClick }) => {
         y: 1.03,
         xanchor: 'left',
         yanchor: 'bottom',
-        font: { size: 11, color: '#cbd5e1' },
-        bgcolor: 'rgba(11, 15, 20, 0.9)',
-        bordercolor: '#334155',
+        font: { size: 11, color: isDark ? '#cbd5e1' : '#334155' },
+        bgcolor: isDark ? 'rgba(15, 23, 42, 0.9)' : 'rgba(255, 255, 255, 0.95)',
+        bordercolor: isDark ? '#334155' : '#cbd5e1',
         borderwidth: 1,
       },
       hovermode: 'closest',
       xaxis: {
-        title: { text: 'Distancia desde A (km)', font: { size: 12, color: '#cbd5e1' } },
-        gridcolor: 'rgba(255, 255, 255, 0.12)',
+        title: { text: 'Distancia desde A (km)', font: { size: 12, color: isDark ? '#cbd5e1' : '#475569' } },
+        gridcolor: isDark ? 'rgba(255, 255, 255, 0.12)' : '#e2e8f0',
         zeroline: false,
         showline: true,
-        linecolor: '#334155',
-        tickfont: { size: 11, color: '#94a3b8' },
+        linecolor: isDark ? '#334155' : '#cbd5e1',
+        tickfont: { size: 11, color: isDark ? '#94a3b8' : '#64748b' },
       },
       yaxis: {
-        title: { text: 'Elevación / cota (m)', font: { size: 12, color: '#cbd5e1' } },
+        title: { text: 'Elevación / cota (m)', font: { size: 12, color: isDark ? '#cbd5e1' : '#475569' } },
         range: [ymin, ymax],
         autorange: false,
-        gridcolor: 'rgba(255, 255, 255, 0.12)',
+        gridcolor: isDark ? 'rgba(255, 255, 255, 0.12)' : '#e2e8f0',
         zeroline: false,
         showline: true,
-        linecolor: '#334155',
-        tickfont: { size: 11, color: '#94a3b8' },
+        linecolor: isDark ? '#334155' : '#cbd5e1',
+        tickfont: { size: 11, color: isDark ? '#94a3b8' : '#64748b' },
       },
       annotations: [
         {
@@ -475,8 +479,8 @@ export const ProfileChart: React.FC<ProfileChartProps> = ({ onPointClick }) => {
           showarrow: false,
           xanchor: 'left',
           yanchor: 'bottom',
-          font: { size: 11, color: '#ffffff' },
-          bgcolor: 'rgba(15, 23, 42, 0.85)',
+          font: { size: 11, color: isDark ? '#ffffff' : '#0f172a' },
+          bgcolor: isDark ? 'rgba(15, 23, 42, 0.85)' : 'rgba(255, 255, 255, 0.92)',
           bordercolor: '#0284c7',
           borderwidth: 1,
         },
@@ -489,8 +493,8 @@ export const ProfileChart: React.FC<ProfileChartProps> = ({ onPointClick }) => {
           showarrow: false,
           xanchor: 'right',
           yanchor: 'bottom',
-          font: { size: 11, color: '#ffffff' },
-          bgcolor: 'rgba(15, 23, 42, 0.85)',
+          font: { size: 11, color: isDark ? '#ffffff' : '#0f172a' },
+          bgcolor: isDark ? 'rgba(15, 23, 42, 0.85)' : 'rgba(255, 255, 255, 0.92)',
           bordercolor: '#dc2626',
           borderwidth: 1,
         },
@@ -516,7 +520,7 @@ export const ProfileChart: React.FC<ProfileChartProps> = ({ onPointClick }) => {
         },
       ],
     };
-  }, [points, siteA.height_m, siteB.height_m, siteALabel, siteBLabel, distanceKm, ymin, ymax]);
+  }, [points, siteA.height_m, siteB.height_m, siteALabel, siteBLabel, distanceKm, ymin, ymax, isDark]);
 
   // Manejador de clics en puntos: selecciona el árbol/punto en la tabla inferior
   const handleClick = (e: any) => {
@@ -542,24 +546,24 @@ export const ProfileChart: React.FC<ProfileChartProps> = ({ onPointClick }) => {
   };
 
   return (
-    <div className="w-full bg-slate-900 border border-slate-800 rounded-xl p-4 shadow-xl flex flex-col gap-3">
+    <div className="w-full bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-800 rounded-xl p-4 shadow-md flex flex-col gap-3 transition-colors duration-150">
       {/* Header con indicadores de despeje y navegación de saltos */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pb-2 border-b border-slate-800">
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-2 border-b border-gray-200 dark:border-slate-800">
         <div className="flex items-center gap-3">
           <div className="flex items-center gap-2">
-            <Activity className="w-4 h-4 text-sky-400" />
+            <Activity className="w-4 h-4 text-blue-600 dark:text-sky-400" />
             <div>
               <div className="flex items-center gap-2">
-                <h3 className="font-bold text-slate-100 text-xs tracking-wider uppercase">
+                <h3 className="font-semibold text-gray-800 dark:text-slate-100 text-xs tracking-wider uppercase">
                   Perfil Topográfico {sites.length > 2 ? `— Salto ${activeHopIndex + 1} de ${sites.length - 1}` : ''}
                 </h3>
                 {sites.length > 2 && (
-                  <span className="text-[11px] font-mono text-sky-400 bg-sky-950/80 px-2 py-0.5 rounded border border-sky-800/80">
+                  <span className="text-[11px] font-mono text-slate-700 dark:text-slate-100 bg-slate-200 dark:bg-slate-700 px-2 py-0.5 rounded border border-transparent font-medium">
                     {siteALabel} ➔ {siteBLabel}
                   </span>
                 )}
               </div>
-              <span className="text-[10px] text-slate-400 block">
+              <span className="text-[10px] text-gray-500 dark:text-slate-400 block">
                 Terreno + Arborización ETH 10m (Verde) + Edificaciones Google 2.5D / OSM (Rojo) + LOS + Fresnel 60%
               </span>
             </div>
@@ -567,24 +571,24 @@ export const ProfileChart: React.FC<ProfileChartProps> = ({ onPointClick }) => {
 
           {/* Botones de navegación rápida entre saltos */}
           {sites.length > 2 && (
-            <div className="flex items-center gap-1 bg-slate-950 p-0.5 rounded border border-slate-800">
+            <div className="flex items-center gap-1 bg-gray-100 dark:bg-slate-950 p-0.5 rounded border border-gray-300 dark:border-slate-800">
               <button
                 type="button"
                 disabled={activeHopIndex === 0}
                 onClick={() => setActiveHopIndex(activeHopIndex - 1)}
-                className="p-1 rounded text-slate-400 hover:text-white disabled:opacity-30 disabled:cursor-not-allowed hover:bg-slate-800 transition-colors"
+                className="p-1 rounded text-gray-600 dark:text-slate-400 hover:text-gray-900 dark:hover:text-white hover:bg-gray-200 dark:hover:bg-slate-800 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
                 title="Salto Anterior"
               >
                 <ChevronLeft className="w-4 h-4" />
               </button>
-              <span className="text-[10px] font-bold text-slate-400 px-1 font-mono">
+              <span className="text-[10px] font-bold text-gray-700 dark:text-slate-400 px-1 font-mono">
                 {activeHopIndex + 1}/{sites.length - 1}
               </span>
               <button
                 type="button"
                 disabled={activeHopIndex >= sites.length - 2}
                 onClick={() => setActiveHopIndex(activeHopIndex + 1)}
-                className="p-1 rounded text-slate-400 hover:text-white disabled:opacity-30 disabled:cursor-not-allowed hover:bg-slate-800 transition-colors"
+                className="p-1 rounded text-gray-600 dark:text-slate-400 hover:text-gray-900 dark:hover:text-white hover:bg-gray-200 dark:hover:bg-slate-800 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
                 title="Salto Siguiente"
               >
                 <ChevronRight className="w-4 h-4" />
@@ -596,39 +600,39 @@ export const ProfileChart: React.FC<ProfileChartProps> = ({ onPointClick }) => {
         {stats && (
           <div className="flex items-center gap-2 text-xs flex-wrap">
             {stats.buildingCount > 0 && (
-              <span className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-950/80 text-rose-300 border border-rose-700/70 text-[10px] font-semibold">
+              <span className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-100 dark:bg-red-900/40 text-red-800 dark:text-red-200 border border-transparent text-[10px] font-semibold">
                 🏢 {stats.buildingCount} pt(s) edificación (Rojo)
               </span>
             )}
             {stats.treeCount > 0 && (
-              <span className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-950/70 text-emerald-300 border border-emerald-800/70 text-[10px] font-medium">
+              <span className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900/40 text-emerald-800 dark:text-emerald-200 border border-transparent text-[10px] font-medium">
                 🌳 {stats.treeCount} pt(s) árboles (Verde)
               </span>
             )}
 
             {stats.isClear ? (
-              <span className="flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-950/80 text-emerald-400 border border-emerald-800 text-[11px] font-medium">
+              <span className="flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900/40 text-emerald-800 dark:text-emerald-200 border border-transparent text-[11px] font-semibold">
                 <CheckCircle className="w-3.5 h-3.5" /> 100% Despejado
               </span>
             ) : stats.obstructedCount > 0 ? (
-              <span className="flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-rose-950/80 text-rose-300 border border-rose-800 text-[11px] font-bold">
+              <span className="flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-red-100 dark:bg-red-900/40 text-red-800 dark:text-red-200 border border-transparent text-[11px] font-bold">
                 <ShieldAlert className="w-3.5 h-3.5" /> {stats.obstructedCount} punto(s) obstruido(s)
               </span>
             ) : (
-              <span className="flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-950/80 text-amber-300 border border-amber-800 text-[11px] font-medium">
+              <span className="flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-200 border border-transparent text-[11px] font-semibold">
                 <AlertTriangle className="w-3.5 h-3.5" /> {stats.warningCount} punto(s) en 60% Fresnel
               </span>
             )}
 
-            <div className="px-2.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700 text-[11px] font-mono">
+            <div className="px-2.5 py-0.5 rounded bg-gray-100 dark:bg-slate-800 text-gray-800 dark:text-slate-300 border border-gray-300 dark:border-slate-700 text-[11px] font-mono shadow-2xs">
               Despeje mín:{' '}
               <strong
                 className={
                   stats.minClearance < 0
-                    ? 'text-rose-400'
+                    ? 'text-rose-700 dark:text-rose-400 font-bold'
                     : stats.minClearance < 5
-                    ? 'text-amber-400'
-                    : 'text-emerald-400'
+                    ? 'text-amber-700 dark:text-amber-400 font-bold'
+                    : 'text-emerald-700 dark:text-emerald-400 font-bold'
                 }
               >
                 {stats.minClearance.toFixed(1)} m

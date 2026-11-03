@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useLinkStore } from './store/useLinkStore';
 import { useAuthStore } from './store/useAuthStore';
+import { useThemeStore } from './store/useThemeStore';
 import { LinkHeader } from './components/LinkHeader';
 import { SiteMap } from './components/SiteMap';
 import { ProfileChart } from './components/ProfileChart';
@@ -22,10 +23,14 @@ import {
   Globe,
   KeyRound,
   LogOut,
+  Moon,
   Radio,
+  Sun,
 } from 'lucide-react';
+import ansLogo from './assets/ans-logo.png';
 
 export const App: React.FC = () => {
+  const { theme, setTheme } = useThemeStore();
   const {
     user,
     isAuthenticated,
@@ -239,8 +244,8 @@ export const App: React.FC = () => {
   if (initializing) {
     return (
       <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col items-center justify-center gap-3 font-sans">
-        <div className="w-11 h-11 rounded-xl bg-gradient-to-tr from-sky-600 to-blue-700 flex items-center justify-center shadow-lg">
-          <Radio className="w-5 h-5 text-white animate-pulse" />
+        <div className="w-13 h-13 rounded-2xl bg-white p-2 flex items-center justify-center shadow-xl border border-white/80 animate-pulse">
+          <img src={ansLogo} alt="ANS Comunicaciones" className="w-full h-full object-contain" />
         </div>
         <div className="text-sm font-bold tracking-wide text-white">ANSLINKS v2.0</div>
         <div className="flex items-center gap-2 text-xs text-slate-400">
@@ -264,21 +269,21 @@ export const App: React.FC = () => {
     .join('');
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans selection:bg-sky-500 selection:text-white">
+    <div className="min-h-screen bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col font-sans transition-colors duration-150 selection:bg-blue-600 selection:text-white">
       {/* HEADER PRINCIPAL */}
-      <header className="bg-slate-900 border-b border-slate-800 px-4 md:px-6 py-2.5 flex items-center justify-between gap-3 flex-wrap">
+      <header className="bg-white dark:bg-slate-900 border-b border-gray-200 dark:border-slate-800 px-4 md:px-6 py-2.5 flex items-center justify-between gap-3 flex-wrap shadow-xs">
         <div className="flex items-center gap-3">
-          <div className="w-8 h-8 rounded-lg bg-gradient-to-tr from-sky-600 to-blue-700 flex items-center justify-center shadow-md">
-            <Radio className="w-4 h-4 text-white" />
+          <div className="h-9 px-2 rounded-lg bg-white border border-gray-200 dark:border-slate-700 flex items-center justify-center shadow-2xs shrink-0">
+            <img src={ansLogo} alt="Logo ANS" className="h-6 w-auto object-contain" />
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <h1 className="text-sm font-bold text-white tracking-wide">ANSLINKS</h1>
-              <span className="text-[10px] uppercase font-bold tracking-wider bg-sky-500/10 text-sky-400 border border-sky-500/30 px-1.5 py-0.2 rounded font-mono">
+              <h1 className="text-sm font-bold text-gray-900 dark:text-white tracking-wide">ANSLINKS</h1>
+              <span className="text-[10px] uppercase font-bold tracking-wider bg-gray-100 dark:bg-slate-800 text-gray-700 dark:text-slate-300 border border-gray-200 dark:border-slate-700 px-1.5 py-0.5 rounded font-mono">
                 v2.0
               </span>
             </div>
-            <p className="text-[11px] text-slate-400 hidden sm:block">
+            <p className="text-[11px] text-gray-500 dark:text-slate-400 hidden sm:block">
               Simulador de Radioenlaces de Microondas Punto a Punto
             </p>
           </div>
@@ -287,12 +292,12 @@ export const App: React.FC = () => {
         {/* Acciones de Cabecera + Perfil Corporativo */}
         <div className="flex items-center gap-2 flex-wrap">
           {/* Selector de modo de vista + Módulo de Biblioteca RF / Datasheets */}
-          <div className="flex bg-slate-950 p-0.5 rounded-lg border border-slate-800 text-xs">
+          <div className="flex bg-gray-100 dark:bg-slate-950 p-0.5 rounded-lg border border-gray-300 dark:border-slate-800 text-xs">
             <button
               onClick={() => setViewMode('split')}
               className={`px-2.5 py-1 rounded cursor-pointer transition-colors ${viewMode === 'split'
-                  ? 'bg-sky-600 text-white font-semibold'
-                  : 'text-slate-400 hover:text-slate-200'
+                  ? 'bg-white dark:bg-slate-800 text-gray-900 dark:text-white font-semibold shadow-xs border border-gray-200 dark:border-slate-700'
+                  : 'text-gray-700 dark:text-slate-400 hover:text-gray-900 dark:hover:text-slate-200'
                 }`}
             >
               Vista Dividida
@@ -300,8 +305,8 @@ export const App: React.FC = () => {
             <button
               onClick={() => setViewMode('profile')}
               className={`px-2.5 py-1 rounded cursor-pointer transition-colors ${viewMode === 'profile'
-                  ? 'bg-sky-600 text-white font-semibold'
-                  : 'text-slate-400 hover:text-slate-200'
+                  ? 'bg-white dark:bg-slate-800 text-gray-900 dark:text-white font-semibold shadow-xs border border-gray-200 dark:border-slate-700'
+                  : 'text-gray-700 dark:text-slate-400 hover:text-gray-900 dark:hover:text-slate-200'
                 }`}
             >
               Solo Perfil
@@ -309,8 +314,8 @@ export const App: React.FC = () => {
             <button
               onClick={() => setViewMode('map')}
               className={`px-2.5 py-1 rounded cursor-pointer transition-colors ${viewMode === 'map'
-                  ? 'bg-sky-600 text-white font-semibold'
-                  : 'text-slate-400 hover:text-slate-200'
+                  ? 'bg-white dark:bg-slate-800 text-gray-900 dark:text-white font-semibold shadow-xs border border-gray-200 dark:border-slate-700'
+                  : 'text-gray-700 dark:text-slate-400 hover:text-gray-900 dark:hover:text-slate-200'
                 }`}
             >
               Solo Mapa
@@ -318,8 +323,8 @@ export const App: React.FC = () => {
             <button
               onClick={() => setViewMode('catalog')}
               className={`flex items-center gap-1.5 px-2.5 py-1 rounded cursor-pointer transition-colors ${viewMode === 'catalog'
-                  ? 'bg-emerald-600 text-white font-semibold shadow'
-                  : 'text-emerald-400 hover:text-emerald-300'
+                  ? 'bg-blue-600 text-white font-semibold shadow-xs'
+                  : 'text-gray-700 dark:text-slate-400 hover:text-blue-700 dark:hover:text-blue-400'
                 }`}
             >
               <Database className="w-3.5 h-3.5" />
@@ -331,7 +336,7 @@ export const App: React.FC = () => {
             type="button"
             onClick={() => setIsReportModalOpen(true)}
             disabled={!canExportLink}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-amber-600 hover:bg-amber-500 disabled:opacity-45 disabled:cursor-not-allowed text-white rounded-lg text-xs font-bold shadow-md cursor-pointer transition-colors"
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-45 disabled:cursor-not-allowed text-white rounded-lg text-xs font-semibold shadow-sm cursor-pointer transition-colors"
             title={
               canExportLink
                 ? 'Generar Reporte Ejecutivo de Instalación en PDF y Lista de Materiales (BOM)'
@@ -346,7 +351,7 @@ export const App: React.FC = () => {
             type="button"
             onClick={handleQuickExportKmz}
             disabled={downloadingKmz || !canExportLink}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-45 disabled:cursor-not-allowed text-white rounded-lg text-xs font-bold shadow-md cursor-pointer transition-colors"
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-white dark:bg-slate-800 hover:bg-gray-50 dark:hover:bg-slate-700/60 border border-gray-300 dark:border-slate-700 disabled:opacity-45 disabled:cursor-not-allowed text-gray-800 dark:text-slate-200 rounded-lg text-xs font-medium shadow-2xs cursor-pointer transition-colors"
             title={
               canExportLink
                 ? 'Exportar Radioenlace, Torres y Elipsoide de Fresnel a KMZ 3D para Google Earth'
@@ -358,13 +363,13 @@ export const App: React.FC = () => {
           </button>
 
           {/* BOTÓN Y DROPDOWN DE USUARIO (ÚNICAMENTE EL CÍRCULO DE FOTO DE PERFIL) */}
-          <div className="relative pl-2 ml-1 border-l border-slate-800" ref={userMenuRef}>
+          <div className="relative pl-2 ml-1 border-l border-slate-200 dark:border-slate-800" ref={userMenuRef}>
             <button
               type="button"
               onClick={() => setUserMenuOpen((prev) => !prev)}
-              className={`relative rounded-full p-0.5 transition-all duration-150 cursor-pointer focus:outline-none focus:ring-2 focus:ring-sky-400 ${userMenuOpen
-                  ? 'ring-2 ring-sky-400'
-                  : 'hover:ring-2 hover:ring-sky-500/50'
+              className={`relative rounded-full p-0.5 transition-all duration-150 cursor-pointer focus:outline-none focus:ring-2 focus:ring-blue-500 ${userMenuOpen
+                  ? 'ring-2 ring-blue-500'
+                  : 'hover:ring-2 hover:ring-blue-400/50'
                 }`}
               title={user.nombre}
               aria-label="Abrir menú de usuario"
@@ -376,10 +381,10 @@ export const App: React.FC = () => {
                   alt={user.nombre}
                   referrerPolicy="no-referrer"
                   onError={() => setAvatarLoadError(true)}
-                  className="w-8 h-8 rounded-full object-cover border-2 border-slate-700 hover:border-sky-400 transition-colors shadow-sm"
+                  className="w-8 h-8 rounded-full object-cover border-2 border-slate-300 dark:border-slate-700 hover:border-blue-500 transition-colors shadow-sm"
                 />
               ) : (
-                <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-sky-600 to-blue-700 text-xs font-bold text-white flex items-center justify-center border-2 border-slate-700 hover:border-sky-400 transition-colors shadow-sm">
+                <div className="w-8 h-8 rounded-full bg-blue-600 text-xs font-bold text-white flex items-center justify-center border-2 border-slate-300 dark:border-slate-700 hover:border-blue-500 transition-colors shadow-sm">
                   {userInitials}
                 </div>
               )}
@@ -387,7 +392,7 @@ export const App: React.FC = () => {
               {/* Indicador discreto si tiene pendiente configurar contraseña local */}
               {!user.has_password && (
                 <span
-                  className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-amber-400 ring-2 ring-slate-950 animate-pulse"
+                  className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-amber-500 ring-2 ring-white dark:ring-slate-950 animate-pulse"
                   title="Configuración de contraseña pendiente"
                 />
               )}
@@ -395,35 +400,69 @@ export const App: React.FC = () => {
 
             {/* MENÚ DESPLEGABLE FLOTANTE AL HACER CLIC */}
             {userMenuOpen && (
-              <div className="absolute right-0 top-full mt-2.5 w-72 rounded-2xl bg-slate-900 border border-slate-800/90 shadow-2xl backdrop-blur-xl z-50 overflow-hidden ring-1 ring-white/10">
+              <div className="absolute right-0 top-full mt-2.5 w-72 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl backdrop-blur-xl z-50 overflow-hidden ring-1 ring-black/5 dark:ring-white/10">
                 {/* Cabecera del usuario: Foto, Nombre y Correo */}
-                <div className="p-4 bg-slate-950/70 border-b border-slate-800/80 flex items-start gap-3">
+                <div className="p-4 bg-slate-50 dark:bg-slate-950/70 border-b border-slate-200 dark:border-slate-800/80 flex items-start gap-3">
                   {user.foto_url && !avatarLoadError ? (
                     <img
                       src={user.foto_url}
                       alt={user.nombre}
                       referrerPolicy="no-referrer"
                       onError={() => setAvatarLoadError(true)}
-                      className="w-10 h-10 rounded-full object-cover border border-sky-400/40 shrink-0 shadow"
+                      className="w-10 h-10 rounded-full object-cover border border-blue-400/40 shrink-0 shadow-sm"
                     />
                   ) : (
-                    <div className="w-10 h-10 rounded-full bg-gradient-to-tr from-sky-600 to-blue-700 text-sm font-bold text-white flex items-center justify-center shrink-0 shadow">
+                    <div className="w-10 h-10 rounded-full bg-blue-600 text-sm font-bold text-white flex items-center justify-center shrink-0 shadow-sm">
                       {userInitials}
                     </div>
                   )}
 
                   <div className="min-w-0 flex-1">
-                    <div className="text-sm font-semibold text-white truncate" title={user.nombre}>
+                    <div className="text-sm font-semibold text-slate-900 dark:text-white truncate" title={user.nombre}>
                       {user.nombre}
                     </div>
-                    <div className="text-xs text-slate-400 font-mono truncate mt-0.5" title={user.email}>
+                    <div className="text-xs text-slate-500 dark:text-slate-400 font-mono truncate mt-0.5" title={user.email}>
                       {user.email}
                     </div>
                     {user.cargo && (
-                      <div className="inline-block mt-1 text-[10px] font-semibold text-sky-400 bg-sky-950/60 border border-sky-800/60 px-1.5 py-0.2 rounded">
+                      <div className="inline-block mt-1 text-[10px] font-semibold text-blue-700 dark:text-sky-300 bg-blue-50 dark:bg-sky-950/60 border border-blue-200 dark:border-sky-800/60 px-1.5 py-0.5 rounded">
                         {user.cargo}
                       </div>
                     )}
+                  </div>
+                </div>
+
+                {/* SELECTOR DE TEMA CLARO / OSCURO */}
+                <div className="p-3 border-b border-slate-200 dark:border-slate-800">
+                  <div className="flex items-center justify-between text-xs mb-2">
+                    <span className="font-medium text-slate-600 dark:text-slate-400">Apariencia</span>
+                    <span className="text-[10px] font-mono text-slate-500 dark:text-slate-400 capitalize">
+                      {theme === 'dark' ? 'Modo Oscuro' : 'Modo Claro'}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 dark:bg-slate-950 rounded-xl border border-slate-200 dark:border-slate-800 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => setTheme('light')}
+                      className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg font-medium transition-all cursor-pointer ${theme === 'light'
+                          ? 'bg-white text-blue-700 shadow-sm font-semibold border border-slate-200'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                        }`}
+                    >
+                      <Sun className="w-3.5 h-3.5 text-amber-500" />
+                      <span>Claro</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTheme('dark')}
+                      className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg font-medium transition-all cursor-pointer ${theme === 'dark'
+                          ? 'bg-slate-800 text-sky-300 shadow-sm font-semibold border border-slate-700'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                        }`}
+                    >
+                      <Moon className="w-3.5 h-3.5 text-sky-400" />
+                      <span>Oscuro</span>
+                    </button>
                   </div>
                 </div>
 
@@ -435,16 +474,16 @@ export const App: React.FC = () => {
                       setUserMenuOpen(false);
                       openChangePasswordModal();
                     }}
-                    className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-medium transition-colors cursor-pointer group ${!user.has_password
-                        ? 'bg-amber-500/10 text-amber-300 hover:bg-amber-500/20'
-                        : 'text-slate-200 hover:text-sky-300 hover:bg-slate-800/70'
+                    className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium transition-colors cursor-pointer group ${!user.has_password
+                        ? 'bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-500/20'
+                        : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/70'
                       }`}
                   >
                     <div className="flex items-center gap-2.5">
                       <div
                         className={`p-1.5 rounded-lg transition-colors ${!user.has_password
-                            ? 'bg-amber-500/20 text-amber-300'
-                            : 'bg-slate-800 group-hover:bg-sky-500/20 text-slate-400 group-hover:text-sky-300'
+                            ? 'bg-amber-100 dark:bg-amber-500/20 text-amber-700 dark:text-amber-300'
+                            : 'bg-slate-100 dark:bg-slate-800 group-hover:bg-blue-50 dark:group-hover:bg-blue-900/30 text-slate-500 dark:text-slate-400 group-hover:text-blue-600 dark:group-hover:text-blue-400'
                           }`}
                       >
                         <KeyRound className="w-4 h-4" />
@@ -455,7 +494,7 @@ export const App: React.FC = () => {
                     </div>
 
                     {!user.has_password && (
-                      <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-400 text-slate-950">
+                      <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-500 text-white">
                         Nuevo
                       </span>
                     )}
@@ -467,9 +506,9 @@ export const App: React.FC = () => {
                       setUserMenuOpen(false);
                       logout();
                     }}
-                    className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium text-slate-300 hover:text-rose-300 hover:bg-rose-950/40 transition-colors cursor-pointer group"
+                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-rose-600 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer group"
                   >
-                    <div className="p-1.5 rounded-lg bg-slate-800 group-hover:bg-rose-500/20 text-slate-400 group-hover:text-rose-400 transition-colors">
+                    <div className="p-1.5 rounded-lg bg-rose-50 dark:bg-slate-800 group-hover:bg-rose-100 dark:group-hover:bg-rose-900/40 text-rose-600 dark:text-rose-400 transition-colors">
                       <LogOut className="w-4 h-4" />
                     </div>
                     <span>Cerrar sesión</span>
@@ -526,8 +565,8 @@ export const App: React.FC = () => {
       </main>
 
       {/* PIE DE PÁGINA */}
-      <footer className="border-t border-slate-900 bg-slate-950 px-6 py-3 text-xs text-slate-500 flex items-center justify-between">
-        <span className="font-semibold text-slate-400 tracking-wider">ANSLINKS</span>
+      <footer className="border-t border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-950 px-6 py-3 text-xs text-slate-600 dark:text-slate-400 flex items-center justify-between">
+        <span className="font-semibold text-slate-700 dark:text-slate-400 tracking-wider">ANSLINKS</span>
       </footer>
 
       {/* MODAL DE REPORTE EJECUTIVO DE INSTALACIÓN PDF Y BOM */}

@@ -744,22 +744,22 @@ export const CatalogManager: React.FC = () => {
   };
 
   return (
-    <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-2xl flex flex-col gap-5">
+    <div className="bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-5 shadow-sm dark:shadow-2xl flex flex-col gap-5 transition-colors duration-150">
       {/* CABECERA DEL MÓDULO DE BIBLIOTECA E INGESTA MULTIFORMATO */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-800">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
         <div>
-          <h2 className="text-base font-bold text-white flex items-center gap-2">
-            <Database className="w-5 h-5 text-sky-400" />
+          <h2 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+            <Database className="w-5 h-5 text-blue-600 dark:text-sky-400" />
             <span>Biblioteca RF e Ingesta Multiformato de Datasheets</span>
           </h2>
-          <p className="text-xs text-slate-400 mt-0.5">
-            Analizador estructurado de tablas PDF (<code className="text-sky-300">pdfplumber</code>), carga masiva por lotes Excel/CSV (<code className="text-emerald-300">pandas/openpyxl</code>) y gestión manual de radios y antenas.
+          <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
+            Analizador estructurado de tablas PDF (<code className="text-blue-700 dark:text-sky-300 bg-slate-100 dark:bg-slate-800 px-1 py-0.5 rounded font-mono font-semibold">pdfplumber</code>), carga masiva por lotes Excel/CSV (<code className="text-emerald-700 dark:text-emerald-300 bg-slate-100 dark:bg-slate-800 px-1 py-0.5 rounded font-mono font-semibold">pandas/openpyxl</code>) y gestión manual de radios y antenas.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           {/* Switch Radios vs Antenas */}
-          <div className="flex bg-slate-950 p-1 rounded-xl border border-slate-800">
+          <div className="flex bg-slate-200/90 dark:bg-slate-950 p-1 rounded-xl border border-slate-300 dark:border-slate-800">
             <button
               type="button"
               onClick={() => {
@@ -769,8 +769,8 @@ export const CatalogManager: React.FC = () => {
               }}
               className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
                 activeTab === 'radios'
-                  ? 'bg-sky-600 text-white shadow'
-                  : 'text-slate-400 hover:text-slate-200'
+                  ? 'bg-blue-600 dark:bg-sky-600 text-white shadow-sm'
+                  : 'text-slate-700 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
               }`}
             >
               <RadioIcon className="w-3.5 h-3.5" />
@@ -785,8 +785,8 @@ export const CatalogManager: React.FC = () => {
               }}
               className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
                 activeTab === 'antennas'
-                  ? 'bg-sky-600 text-white shadow'
-                  : 'text-slate-400 hover:text-slate-200'
+                  ? 'bg-blue-600 dark:bg-sky-600 text-white shadow-sm'
+                  : 'text-slate-700 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
               }`}
             >
               <Disc className="w-3.5 h-3.5" />
@@ -806,7 +806,7 @@ export const CatalogManager: React.FC = () => {
                 setBusy(false);
               }
             }}
-            className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 rounded-xl text-xs font-medium cursor-pointer"
+            className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700 rounded-xl text-xs font-medium cursor-pointer transition-colors"
           >
             Restaurar Base
           </button>
@@ -818,22 +818,22 @@ export const CatalogManager: React.FC = () => {
         <div
           className={`p-3 rounded-xl border flex items-center justify-between text-xs font-medium ${
             statusMessage.type === 'success'
-              ? 'bg-emerald-950/60 border-emerald-700 text-emerald-200'
-              : 'bg-rose-950/60 border-rose-700 text-rose-200'
+              ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-700 text-emerald-800 dark:text-emerald-200'
+              : 'bg-rose-50 dark:bg-rose-950/60 border-rose-200 dark:border-rose-700 text-rose-800 dark:text-rose-200'
           }`}
         >
           <div className="flex items-center gap-2">
             {statusMessage.type === 'success' ? (
-              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
             ) : (
-              <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+              <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
             )}
             <span>{statusMessage.text}</span>
           </div>
           <button
             type="button"
             onClick={() => setStatusMessage(null)}
-            className="text-slate-400 hover:text-white cursor-pointer"
+            className="text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -843,17 +843,17 @@ export const CatalogManager: React.FC = () => {
       {/* 3 TARJETAS DE INGESTA MULTIFORMATO: 1. PDF, 2. EXCEL/CSV, 3. FORMULARIO MANUAL */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         {/* 1. IMPORTADOR PDF (pdfplumber) */}
-        <div className="bg-slate-950/90 border border-slate-800 rounded-xl p-4 flex flex-col justify-between gap-3">
+        <div className="bg-slate-50/80 dark:bg-slate-950/90 border border-slate-200 dark:border-slate-800 rounded-xl p-4 flex flex-col justify-between gap-3 shadow-sm hover:border-slate-300 dark:hover:border-slate-700 transition-all">
           <div>
-            <div className="flex items-center gap-2 text-sky-400 font-bold text-xs uppercase tracking-wider mb-1">
+            <div className="flex items-center gap-2 text-blue-700 dark:text-sky-400 font-bold text-xs uppercase tracking-wider mb-1">
               <FileText className="w-4 h-4" />
               <span>1. Importador PDF (pdfplumber)</span>
             </div>
-            <p className="text-[11px] text-slate-400 leading-relaxed">
+            <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
               Analizador estructurado de tablas multicolumna para leer datasheets originales de fabricantes (Mimosa, Cambium, Ubiquiti, SAF, ALGcom).
             </p>
           </div>
-          <label className="w-full py-2 px-3 bg-sky-600 hover:bg-sky-500 text-white rounded-lg text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-colors shadow">
+          <label className="w-full py-2 px-3 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-colors shadow-sm">
             <Upload className="w-3.5 h-3.5" />
             <span>
               Subir Datasheet PDF ({activeTab === 'radios' ? 'Radio' : 'Antena'})
@@ -869,13 +869,13 @@ export const CatalogManager: React.FC = () => {
         </div>
 
         {/* 2. IMPORTADOR EXCEL / CSV (50+ referencias de golpe) */}
-        <div className="bg-slate-950/90 border border-slate-800 rounded-xl p-4 flex flex-col justify-between gap-3">
+        <div className="bg-slate-50/80 dark:bg-slate-950/90 border border-slate-200 dark:border-slate-800 rounded-xl p-4 flex flex-col justify-between gap-3 shadow-sm hover:border-slate-300 dark:hover:border-slate-700 transition-all">
           <div>
-            <div className="flex items-center gap-2 text-emerald-400 font-bold text-xs uppercase tracking-wider mb-1">
+            <div className="flex items-center gap-2 text-emerald-700 dark:text-emerald-400 font-bold text-xs uppercase tracking-wider mb-1">
               <FileSpreadsheet className="w-4 h-4" />
               <span>2. Lote Masivo Excel / CSV</span>
             </div>
-            <p className="text-[11px] text-slate-400 leading-relaxed">
+            <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
               Descarga la plantilla oficial, ingresa 50+ referencias de golpe en Excel o CSV y súbelas directamente a la base de datos.
             </p>
           </div>
@@ -899,7 +899,7 @@ export const CatalogManager: React.FC = () => {
                     notify('error', 'No se pudo descargar la plantilla .XLSX.');
                   }
                 }}
-                className="py-1.5 px-2 bg-slate-900 hover:bg-slate-800 text-emerald-300 border border-emerald-800/70 rounded-lg text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                className="py-1.5 px-2 bg-slate-200 hover:bg-slate-300 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-100 rounded-lg text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer border border-transparent shadow-sm"
               >
                 <Download className="w-3 h-3" />
                 <span>Plantilla .XLSX</span>
@@ -922,13 +922,13 @@ export const CatalogManager: React.FC = () => {
                     notify('error', 'No se pudo descargar la plantilla .CSV.');
                   }
                 }}
-                className="py-1.5 px-2 bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700 rounded-lg text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                className="py-1.5 px-2 bg-slate-200 hover:bg-slate-300 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-100 rounded-lg text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer border border-transparent shadow-sm"
               >
                 <Download className="w-3 h-3" />
                 <span>Plantilla .CSV</span>
               </button>
             </div>
-            <label className="w-full py-2 px-3 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-colors shadow">
+            <label className="w-full py-2 px-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-colors shadow-sm">
               <Upload className="w-3.5 h-3.5" />
               <span>Subir Lote Excel / CSV</span>
               <input
@@ -943,20 +943,20 @@ export const CatalogManager: React.FC = () => {
         </div>
 
         {/* 3. FORMULARIO MANUAL (Modal CRUD) */}
-        <div className="bg-slate-950/90 border border-slate-800 rounded-xl p-4 flex flex-col justify-between gap-3">
+        <div className="bg-slate-50/80 dark:bg-slate-950/90 border border-slate-200 dark:border-slate-800 rounded-xl p-4 flex flex-col justify-between gap-3 shadow-sm hover:border-slate-300 dark:hover:border-slate-700 transition-all">
           <div>
-            <div className="flex items-center gap-2 text-amber-400 font-bold text-xs uppercase tracking-wider mb-1">
+            <div className="flex items-center gap-2 text-amber-700 dark:text-amber-400 font-bold text-xs uppercase tracking-wider mb-1">
               <Sparkles className="w-4 h-4" />
               <span>3. Formulario Técnico Manual</span>
             </div>
-            <p className="text-[11px] text-slate-400 leading-relaxed">
+            <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
               Agrega o edita manualmente cualquier parámetro técnico de radios (curva MCS, sensibilidad RX) o antenas (ganancia, blindaje, CPE).
             </p>
           </div>
           <button
             type="button"
             onClick={activeTab === 'radios' ? handleOpenNewRadio : handleOpenNewAntenna}
-            className="w-full py-2 px-3 bg-amber-600 hover:bg-amber-500 text-white rounded-lg text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-colors shadow"
+            className="w-full py-2 px-3 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-colors shadow-sm"
           >
             <Plus className="w-4 h-4" />
             <span>
@@ -968,13 +968,13 @@ export const CatalogManager: React.FC = () => {
 
       {/* PANEL DE PREVISUALIZACIÓN Y SELECCIÓN DE VARIANTES DE PDF ANALIZADO */}
       {pdfPreviewItems.length > 0 && (
-        <div className="bg-sky-950/30 border border-sky-700/70 rounded-xl p-4 flex flex-col gap-3">
+        <div className="bg-blue-50/60 dark:bg-sky-950/30 border border-blue-200 dark:border-sky-700/70 rounded-xl p-4 flex flex-col gap-3 shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h4 className="text-xs font-bold text-sky-300 uppercase">
+              <h4 className="text-xs font-bold text-blue-800 dark:text-sky-300 uppercase">
                 🔍 Previsualización de Extracción PDF ({pdfFilename}) — {pdfPreviewItems.length} variante(s) detectada(s)
               </h4>
-              <p className="text-[11px] text-slate-400">
+              <p className="text-[11px] text-slate-600 dark:text-slate-400">
                 Selecciona qué variante(s) de la tabla deseas registrar con sus valores específicos (diámetro, ganancia, apertura) o regístralas todas como equipos independientes.
               </p>
             </div>
@@ -989,7 +989,7 @@ export const CatalogManager: React.FC = () => {
                       setSelectedPdfIndices(pdfPreviewItems.map((_, i) => i));
                     }
                   }}
-                  className="px-2.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-sky-300 border border-sky-800 rounded-lg text-xs cursor-pointer"
+                  className="px-2.5 py-1.5 bg-slate-200 hover:bg-slate-300 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-100 rounded-lg text-xs font-medium cursor-pointer transition-colors border border-transparent shadow-sm"
                 >
                   {selectedPdfIndices.length === pdfPreviewItems.length
                     ? 'Deseleccionar Todas'
@@ -1002,7 +1002,7 @@ export const CatalogManager: React.FC = () => {
                   setPdfPreviewItems([]);
                   setSelectedPdfIndices([]);
                 }}
-                className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-xs cursor-pointer"
+                className="px-3 py-1.5 bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 rounded-lg text-xs font-medium cursor-pointer transition-colors"
               >
                 Descartar
               </button>
@@ -1011,7 +1011,7 @@ export const CatalogManager: React.FC = () => {
                   type="button"
                   onClick={() => handleConfirmPdfItems(true)}
                   disabled={busy}
-                  className="px-3.5 py-1.5 bg-sky-600 hover:bg-sky-500 text-white rounded-lg text-xs font-bold cursor-pointer shadow"
+                  className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold cursor-pointer shadow-sm transition-colors"
                 >
                   Guardar Seleccionadas ({selectedPdfIndices.length})
                 </button>
@@ -1020,7 +1020,7 @@ export const CatalogManager: React.FC = () => {
                 type="button"
                 onClick={() => handleConfirmPdfItems(false)}
                 disabled={busy}
-                className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold cursor-pointer shadow"
+                className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold cursor-pointer shadow-sm transition-colors"
               >
                 Guardar Todas en BD ({pdfPreviewItems.length})
               </button>
@@ -1033,12 +1033,14 @@ export const CatalogManager: React.FC = () => {
               return (
                 <div
                   key={idx}
-                  className={`bg-slate-950 border rounded-xl p-3 flex flex-col gap-2 text-xs transition-all ${
-                    isSelected ? 'border-sky-500/80 shadow-md shadow-sky-950/50' : 'border-slate-800 opacity-75'
+                  className={`bg-white dark:bg-slate-950 border rounded-xl p-3 flex flex-col gap-2 text-xs transition-all shadow-sm ${
+                    isSelected
+                      ? 'border-blue-500 dark:border-sky-500/80 ring-1 ring-blue-500/30 dark:ring-sky-500/30 shadow-md'
+                      : 'border-slate-200 dark:border-slate-800'
                   }`}
                 >
-                  <div className="flex items-center justify-between border-b border-slate-800 pb-1.5">
-                    <label className="flex items-center gap-2 cursor-pointer font-bold text-sky-300">
+                  <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-1.5">
+                    <label className="flex items-center gap-2 cursor-pointer font-bold text-blue-800 dark:text-sky-300">
                       <input
                         type="checkbox"
                         checked={isSelected}
@@ -1049,14 +1051,14 @@ export const CatalogManager: React.FC = () => {
                             setSelectedPdfIndices(selectedPdfIndices.filter((i) => i !== idx));
                           }
                         }}
-                        className="rounded border-slate-600 text-sky-500 focus:ring-sky-500"
+                        className="rounded border-slate-300 dark:border-slate-600 text-blue-600 dark:text-sky-500 focus:ring-blue-500"
                       />
                       <span className="font-mono">{item.modelo || `Variante ${idx + 1}`}</span>
                     </label>
                     <button
                       type="button"
                       onClick={() => handleLoadPreviewItemIntoModal(item)}
-                      className="px-2 py-0.5 bg-slate-900 hover:bg-sky-900/70 text-sky-300 border border-sky-800/60 rounded text-[10px] font-semibold cursor-pointer"
+                      className="px-2 py-0.5 bg-slate-50 dark:bg-slate-900 hover:bg-blue-50 dark:hover:bg-sky-900/70 text-blue-700 dark:text-sky-300 border border-slate-200 dark:border-sky-800/60 rounded text-[10px] font-semibold cursor-pointer transition-colors"
                     >
                       Editar / Usar Variante
                     </button>
@@ -1064,7 +1066,7 @@ export const CatalogManager: React.FC = () => {
 
                   <div className="grid grid-cols-2 gap-2">
                     <div>
-                      <label className="text-[10px] text-slate-400 block">Fabricante</label>
+                      <label className="text-[10px] text-slate-600 dark:text-slate-400 block font-medium">Fabricante</label>
                       <input
                         type="text"
                         value={item.fabricante || ''}
@@ -1073,11 +1075,11 @@ export const CatalogManager: React.FC = () => {
                           copy[idx] = { ...copy[idx], fabricante: e.target.value };
                           setPdfPreviewItems(copy);
                         }}
-                        className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-100"
+                        className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded px-2 py-1 text-slate-900 dark:text-slate-100"
                       />
                     </div>
                     <div>
-                      <label className="text-[10px] text-slate-400 block">Modelo</label>
+                      <label className="text-[10px] text-slate-600 dark:text-slate-400 block font-medium">Modelo</label>
                       <input
                         type="text"
                         value={item.modelo || ''}
@@ -1086,13 +1088,13 @@ export const CatalogManager: React.FC = () => {
                           copy[idx] = { ...copy[idx], modelo: e.target.value };
                           setPdfPreviewItems(copy);
                         }}
-                        className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-100 font-bold"
+                        className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded px-2 py-1 text-slate-900 dark:text-slate-100 font-bold"
                       />
                     </div>
                     {activeTab === 'radios' ? (
                       <>
                         <div>
-                          <label className="text-[10px] text-slate-400 block">Potencia TX (dBm)</label>
+                          <label className="text-[10px] text-slate-600 dark:text-slate-400 block font-medium">Potencia TX (dBm)</label>
                           <input
                             type="number"
                             step="0.5"
@@ -1102,11 +1104,11 @@ export const CatalogManager: React.FC = () => {
                               copy[idx] = { ...copy[idx], tx_power_dbm: parseFloat(e.target.value) };
                               setPdfPreviewItems(copy);
                             }}
-                            className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-amber-300 font-mono font-bold"
+                            className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded px-2 py-1 text-amber-700 dark:text-amber-300 font-mono font-bold"
                           />
                         </div>
                         <div>
-                          <label className="text-[10px] text-slate-400 block">Throughput (Gbps)</label>
+                          <label className="text-[10px] text-slate-600 dark:text-slate-400 block font-medium">Throughput (Gbps)</label>
                           <input
                             type="number"
                             step="0.1"
@@ -1116,10 +1118,10 @@ export const CatalogManager: React.FC = () => {
                               copy[idx] = { ...copy[idx], throughput_gbps: parseFloat(e.target.value) };
                               setPdfPreviewItems(copy);
                             }}
-                            className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-100 font-mono"
+                            className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded px-2 py-1 text-slate-900 dark:text-slate-100 font-mono"
                           />
                         </div>
-                        <div className="col-span-2 text-[10px] font-mono text-emerald-300 bg-slate-900/90 px-2 py-1 rounded border border-slate-800">
+                        <div className="col-span-2 text-[10px] font-mono text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-slate-900/90 px-2 py-1 rounded border border-emerald-200 dark:border-slate-800">
                           RX MCS:{' '}
                           {item.sensibilidad_rx_dbm
                             ? Object.entries(item.sensibilidad_rx_dbm)
@@ -1131,7 +1133,7 @@ export const CatalogManager: React.FC = () => {
                     ) : (
                       <>
                         <div>
-                          <label className="text-[10px] text-slate-400 block">Ganancia Alta/Nom. (dBi)</label>
+                          <label className="text-[10px] text-slate-600 dark:text-slate-400 block font-medium">Ganancia Alta/Nom. (dBi)</label>
                           <input
                             type="number"
                             step="0.1"
@@ -1146,11 +1148,11 @@ export const CatalogManager: React.FC = () => {
                               };
                               setPdfPreviewItems(copy);
                             }}
-                            className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-amber-300 font-mono font-bold"
+                            className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded px-2 py-1 text-amber-700 dark:text-amber-300 font-mono font-bold"
                           />
                         </div>
                         <div>
-                          <label className="text-[10px] text-slate-400 block">Diámetro (m)</label>
+                          <label className="text-[10px] text-slate-600 dark:text-slate-400 block font-medium">Diámetro (m)</label>
                           <input
                             type="number"
                             step="0.05"
@@ -1160,11 +1162,11 @@ export const CatalogManager: React.FC = () => {
                               copy[idx] = { ...copy[idx], diametro_m: parseFloat(e.target.value) };
                               setPdfPreviewItems(copy);
                             }}
-                            className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-100 font-mono"
+                            className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded px-2 py-1 text-slate-900 dark:text-slate-100 font-mono"
                           />
                         </div>
                         <div>
-                          <label className="text-[10px] text-slate-400 block">Beamwidth -3dB (°)</label>
+                          <label className="text-[10px] text-slate-600 dark:text-slate-400 block font-medium">Beamwidth -3dB (°)</label>
                           <input
                             type="number"
                             step="0.1"
@@ -1174,11 +1176,11 @@ export const CatalogManager: React.FC = () => {
                               copy[idx] = { ...copy[idx], beamwidth_deg: parseFloat(e.target.value) };
                               setPdfPreviewItems(copy);
                             }}
-                            className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-100 font-mono"
+                            className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded px-2 py-1 text-slate-900 dark:text-slate-100 font-mono"
                           />
                         </div>
                         <div>
-                          <label className="text-[10px] text-slate-400 block">Frente/Espalda (dB)</label>
+                          <label className="text-[10px] text-slate-600 dark:text-slate-400 block font-medium">Frente/Espalda (dB)</label>
                           <input
                             type="number"
                             step="1"
@@ -1191,7 +1193,7 @@ export const CatalogManager: React.FC = () => {
                               };
                               setPdfPreviewItems(copy);
                             }}
-                            className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-100 font-mono"
+                            className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded px-2 py-1 text-slate-900 dark:text-slate-100 font-mono"
                           />
                         </div>
                       </>
@@ -1203,11 +1205,11 @@ export const CatalogManager: React.FC = () => {
           </div>
 
           {pdfTextPreview && (
-            <details className="text-[11px] text-slate-400">
-              <summary className="cursor-pointer hover:text-slate-200">
+            <details className="text-[11px] text-slate-600 dark:text-slate-400">
+              <summary className="cursor-pointer hover:text-slate-900 dark:hover:text-slate-200">
                 Ver texto crudo extraído por pdfplumber
               </summary>
-              <pre className="mt-2 p-2.5 bg-slate-950 rounded border border-slate-800 max-h-36 overflow-y-auto whitespace-pre-wrap font-mono text-[10px] text-slate-400">
+              <pre className="mt-2 p-2.5 bg-white dark:bg-slate-950 rounded-lg border border-slate-200 dark:border-slate-800 max-h-36 overflow-y-auto whitespace-pre-wrap font-mono text-[10px] text-slate-600 dark:text-slate-400">
                 {pdfTextPreview}
               </pre>
             </details>
@@ -1219,26 +1221,26 @@ export const CatalogManager: React.FC = () => {
       <div className="flex flex-col gap-3">
         <div className="flex items-center justify-between gap-3">
           <div className="relative flex-1 max-w-md">
-            <Search className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               placeholder={`Buscar en ${activeTab === 'radios' ? 'radios' : 'antenas'} por marca o modelo...`}
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-9 pr-3 py-1.5 text-xs text-slate-100 focus:border-sky-500 focus:outline-none"
+              className="w-full bg-slate-100 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl pl-9 pr-3 py-1.5 text-xs text-slate-900 dark:text-slate-100 focus:border-blue-500 focus:bg-white dark:focus:bg-slate-950 focus:outline-none transition-colors"
             />
           </div>
-          <span className="text-xs text-slate-400 font-mono">
+          <span className="text-xs text-slate-500 dark:text-slate-400 font-mono">
             {totalItems === 0
               ? '0 registros'
               : `Mostrando ${startIndex + 1} - ${endIndex} de ${totalItems} registro(s)`}
           </span>
         </div>
 
-        <div className="border border-slate-800 rounded-xl overflow-x-auto bg-slate-950/60 shadow-inner">
+        <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-x-auto bg-white dark:bg-slate-950/60 shadow-sm">
           {activeTab === 'radios' ? (
-            <table className="w-full text-left text-xs text-slate-200 border-collapse">
-              <thead className="bg-slate-950 text-[11px] text-slate-400 uppercase border-b border-slate-800">
+            <table className="w-full text-left text-xs border-collapse">
+              <thead className="bg-slate-200/80 dark:bg-slate-950 text-[11px] text-slate-700 dark:text-slate-400 uppercase font-semibold border-b border-slate-300 dark:border-slate-800">
                 <tr>
                   <th className="py-2.5 px-3">Fabricante</th>
                   <th className="py-2.5 px-3">Modelo</th>
@@ -1251,7 +1253,7 @@ export const CatalogManager: React.FC = () => {
                   <th className="py-2.5 px-3 text-right">Acciones</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800/60">
+              <tbody className="divide-y divide-slate-200 dark:divide-slate-800/60">
                 {paginatedRadios.length === 0 ? (
                   <tr>
                     <td colSpan={9} className="py-8 text-center text-slate-500 font-mono">
@@ -1260,25 +1262,25 @@ export const CatalogManager: React.FC = () => {
                   </tr>
                 ) : (
                   paginatedRadios.map((r) => (
-                    <tr key={r.id} className="hover:bg-slate-800/40 transition-colors">
-                      <td className="py-2.5 px-3 text-slate-300 font-medium">{r.fabricante}</td>
-                      <td className="py-2.5 px-3 font-bold text-sky-400 font-mono">{r.modelo}</td>
-                      <td className="py-2.5 px-2 text-right font-mono">
+                    <tr key={r.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 text-slate-800 dark:text-slate-200 transition-colors">
+                      <td className="py-2.5 px-3 text-slate-900 dark:text-slate-300 font-semibold">{r.fabricante}</td>
+                      <td className="py-2.5 px-3 font-bold text-blue-700 dark:text-sky-400 font-mono">{r.modelo}</td>
+                      <td className="py-2.5 px-2 text-right font-mono text-slate-700 dark:text-slate-300">
                         {r.frec_min_ghz ?? '?'} – {r.frec_max_ghz ?? '?'}
                       </td>
-                      <td className="py-2.5 px-2 text-right font-mono text-amber-300 font-bold">
+                      <td className="py-2.5 px-2 text-right font-mono text-amber-700 dark:text-amber-300 font-bold">
                         +{r.tx_power_dbm ?? 28} dBm
                       </td>
-                      <td className="py-2.5 px-2 text-right font-mono text-emerald-400">
+                      <td className="py-2.5 px-2 text-right font-mono text-emerald-700 dark:text-emerald-400 font-semibold">
                         {r.throughput_gbps ?? '?'} Gbps
                       </td>
-                      <td className="py-2.5 px-2 font-mono text-[11px] text-slate-300">
+                      <td className="py-2.5 px-2 font-mono text-[11px] text-slate-600 dark:text-slate-300">
                         {(r.anchos_banda_mhz || []).join(', ')}
                       </td>
-                      <td className="py-2.5 px-2 text-[11px] text-slate-300">
+                      <td className="py-2.5 px-2 text-[11px] text-slate-700 dark:text-slate-300 font-medium">
                         {r.modulacion || '4096-QAM'}
                       </td>
-                      <td className="py-2.5 px-2 font-mono text-[10px] text-slate-400">
+                      <td className="py-2.5 px-2 font-mono text-[10px] text-slate-600 dark:text-slate-400">
                         {r.sensibilidad_rx_dbm
                           ? Object.entries(r.sensibilidad_rx_dbm)
                               .map(([bw, s]) => formatRxSensitivityEntry(bw, s))
@@ -1290,7 +1292,7 @@ export const CatalogManager: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => handleOpenEditRadio(r)}
-                            className="p-1.5 bg-slate-800 hover:bg-sky-900 text-sky-300 rounded-lg cursor-pointer transition-colors"
+                            className="p-1.5 bg-slate-100 hover:bg-blue-100 dark:bg-slate-800 dark:hover:bg-sky-900 text-blue-700 dark:text-sky-300 border border-slate-200 dark:border-transparent rounded-lg cursor-pointer transition-colors shadow-sm"
                             title="Editar radio"
                           >
                             <Edit3 className="w-3.5 h-3.5" />
@@ -1298,7 +1300,7 @@ export const CatalogManager: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => handleDelete(r.id, r.modelo)}
-                            className="p-1.5 bg-slate-800 hover:bg-rose-900 text-rose-300 rounded-lg cursor-pointer transition-colors"
+                            className="p-1.5 bg-slate-100 hover:bg-rose-100 dark:bg-slate-800 dark:hover:bg-rose-900 text-rose-700 dark:text-rose-300 border border-slate-200 dark:border-transparent rounded-lg cursor-pointer transition-colors shadow-sm"
                             title="Eliminar radio"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
@@ -1311,8 +1313,8 @@ export const CatalogManager: React.FC = () => {
               </tbody>
             </table>
           ) : (
-            <table className="w-full text-left text-xs text-slate-200 border-collapse">
-              <thead className="bg-slate-950 text-[11px] text-slate-400 uppercase border-b border-slate-800">
+            <table className="w-full text-left text-xs border-collapse">
+              <thead className="bg-slate-200/80 dark:bg-slate-950 text-[11px] text-slate-700 dark:text-slate-400 uppercase font-semibold border-b border-slate-300 dark:border-slate-800">
                 <tr>
                   <th className="py-2.5 px-3">Fabricante</th>
                   <th className="py-2.5 px-3">Modelo</th>
@@ -1325,7 +1327,7 @@ export const CatalogManager: React.FC = () => {
                   <th className="py-2.5 px-3 text-right">Acciones</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800/60">
+              <tbody className="divide-y divide-slate-200 dark:divide-slate-800/60">
                 {paginatedAntennas.length === 0 ? (
                   <tr>
                     <td colSpan={9} className="py-8 text-center text-slate-500 font-mono">
@@ -1334,25 +1336,25 @@ export const CatalogManager: React.FC = () => {
                   </tr>
                 ) : (
                   paginatedAntennas.map((a) => (
-                    <tr key={a.id} className="hover:bg-slate-800/40 transition-colors">
-                      <td className="py-2.5 px-3 text-slate-300 font-medium">{a.fabricante}</td>
-                      <td className="py-2.5 px-3 font-bold text-emerald-400 font-mono">{a.modelo}</td>
-                      <td className="py-2.5 px-2 text-right font-mono font-bold text-amber-300">
+                    <tr key={a.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 text-slate-800 dark:text-slate-200 transition-colors">
+                      <td className="py-2.5 px-3 text-slate-900 dark:text-slate-300 font-semibold">{a.fabricante}</td>
+                      <td className="py-2.5 px-3 font-bold text-emerald-700 dark:text-emerald-400 font-mono">{a.modelo}</td>
+                      <td className="py-2.5 px-2 text-right font-mono font-bold text-amber-700 dark:text-amber-300">
                         {a.ganancia_dbi} dBi
                       </td>
-                      <td className="py-2.5 px-2 text-right font-mono">
+                      <td className="py-2.5 px-2 text-right font-mono text-slate-700 dark:text-slate-300">
                         {a.beamwidth_deg ? `${a.beamwidth_deg}°` : '—'}
                       </td>
-                      <td className="py-2.5 px-2 text-right font-mono">
+                      <td className="py-2.5 px-2 text-right font-mono text-slate-700 dark:text-slate-300">
                         {a.diametro_m ? `${a.diametro_m} m` : '—'}
                       </td>
-                      <td className="py-2.5 px-2 text-right font-mono">
+                      <td className="py-2.5 px-2 text-right font-mono text-slate-700 dark:text-slate-300">
                         {a.frec_min_ghz ?? '?'} – {a.frec_max_ghz ?? '?'}
                       </td>
-                      <td className="py-2.5 px-2 text-[11px] text-slate-300">
+                      <td className="py-2.5 px-2 text-[11px] text-slate-700 dark:text-slate-300">
                         {a.polarizacion || 'Doble'}
                       </td>
-                      <td className="py-2.5 px-2 text-[11px] text-slate-400">
+                      <td className="py-2.5 px-2 text-[11px] text-slate-600 dark:text-slate-400">
                         {a.blindaje_radomo || 'Estándar'}
                       </td>
                       <td className="py-2.5 px-3 text-right">
@@ -1360,7 +1362,7 @@ export const CatalogManager: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => handleOpenEditAntenna(a)}
-                            className="p-1.5 bg-slate-800 hover:bg-sky-900 text-sky-300 rounded-lg cursor-pointer transition-colors"
+                            className="p-1.5 bg-slate-100 hover:bg-blue-100 dark:bg-slate-800 dark:hover:bg-sky-900 text-blue-700 dark:text-sky-300 border border-slate-200 dark:border-transparent rounded-lg cursor-pointer transition-colors shadow-sm"
                             title="Editar antena"
                           >
                             <Edit3 className="w-3.5 h-3.5" />
@@ -1368,7 +1370,7 @@ export const CatalogManager: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => handleDelete(a.id, a.modelo)}
-                            className="p-1.5 bg-slate-800 hover:bg-rose-900 text-rose-300 rounded-lg cursor-pointer transition-colors"
+                            className="p-1.5 bg-slate-100 hover:bg-rose-100 dark:bg-slate-800 dark:hover:bg-rose-900 text-rose-700 dark:text-rose-300 border border-slate-200 dark:border-transparent rounded-lg cursor-pointer transition-colors shadow-sm"
                             title="Eliminar antena"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
@@ -1384,9 +1386,9 @@ export const CatalogManager: React.FC = () => {
         </div>
 
         {/* BARRA DE PAGINACIÓN */}
-        <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-4 py-2.5 bg-slate-950/80 border border-slate-800 rounded-xl text-xs text-slate-300">
+        <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-4 py-2.5 bg-slate-50 dark:bg-slate-950/80 border border-slate-200 dark:border-slate-800 rounded-xl text-xs text-slate-700 dark:text-slate-300">
           <div className="flex items-center gap-4 flex-wrap">
-            <span className="font-mono text-slate-400">
+            <span className="font-mono text-slate-500 dark:text-slate-400">
               {totalItems === 0
                 ? '0 registros'
                 : `Mostrando ${startIndex + 1} - ${endIndex} de ${totalItems} registro(s)`}
@@ -1397,7 +1399,7 @@ export const CatalogManager: React.FC = () => {
               <select
                 value={pageSize}
                 onChange={(e) => setPageSize(Number(e.target.value))}
-                className="bg-slate-900 border border-slate-800 text-slate-200 text-xs rounded-lg px-2.5 py-1 focus:border-sky-500 focus:outline-none cursor-pointer"
+                className="bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 text-slate-800 dark:text-slate-200 text-xs rounded-lg px-2.5 py-1 focus:border-blue-500 focus:outline-none cursor-pointer"
               >
                 <option value={10}>10</option>
                 <option value={15}>15</option>
@@ -1413,7 +1415,7 @@ export const CatalogManager: React.FC = () => {
                 type="button"
                 onClick={() => setCurrentPage(1)}
                 disabled={safePage <= 1}
-                className="p-1.5 rounded-lg border border-slate-800 bg-slate-900 hover:bg-slate-800 disabled:opacity-30 disabled:cursor-not-allowed text-slate-300 hover:text-white transition-colors cursor-pointer"
+                className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 disabled:cursor-not-allowed text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer shadow-sm"
                 title="Primera página"
               >
                 <ChevronsLeft className="w-3.5 h-3.5" />
@@ -1422,7 +1424,7 @@ export const CatalogManager: React.FC = () => {
                 type="button"
                 onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
                 disabled={safePage <= 1}
-                className="p-1.5 rounded-lg border border-slate-800 bg-slate-900 hover:bg-slate-800 disabled:opacity-30 disabled:cursor-not-allowed text-slate-300 hover:text-white transition-colors cursor-pointer"
+                className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 disabled:cursor-not-allowed text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer shadow-sm"
                 title="Página anterior"
               >
                 <ChevronLeft className="w-3.5 h-3.5" />
@@ -1441,8 +1443,8 @@ export const CatalogManager: React.FC = () => {
                       onClick={() => setCurrentPage(pageNum as number)}
                       className={`min-w-[28px] h-7 px-2 rounded-lg text-xs font-mono font-semibold transition-colors cursor-pointer ${
                         safePage === pageNum
-                          ? 'bg-sky-600 text-white shadow-sm shadow-sky-900/50'
-                          : 'bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white border border-slate-800'
+                          ? 'bg-blue-600 dark:bg-sky-600 text-white shadow-sm font-bold'
+                          : 'bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white border border-slate-200 dark:border-slate-800'
                       }`}
                     >
                       {pageNum}
@@ -1455,7 +1457,7 @@ export const CatalogManager: React.FC = () => {
                 type="button"
                 onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
                 disabled={safePage >= totalPages}
-                className="p-1.5 rounded-lg border border-slate-800 bg-slate-900 hover:bg-slate-800 disabled:opacity-30 disabled:cursor-not-allowed text-slate-300 hover:text-white transition-colors cursor-pointer"
+                className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 disabled:cursor-not-allowed text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer shadow-sm"
                 title="Página siguiente"
               >
                 <ChevronRight className="w-3.5 h-3.5" />
@@ -1464,7 +1466,7 @@ export const CatalogManager: React.FC = () => {
                 type="button"
                 onClick={() => setCurrentPage(totalPages)}
                 disabled={safePage >= totalPages}
-                className="p-1.5 rounded-lg border border-slate-800 bg-slate-900 hover:bg-slate-800 disabled:opacity-30 disabled:cursor-not-allowed text-slate-300 hover:text-white transition-colors cursor-pointer"
+                className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 disabled:cursor-not-allowed text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer shadow-sm"
                 title="Última página"
               >
                 <ChevronsRight className="w-3.5 h-3.5" />
@@ -1477,52 +1479,53 @@ export const CatalogManager: React.FC = () => {
       {/* MODAL DE FORMULARIO MANUAL (AGREGAR / EDITAR RADIO O ANTENA) */}
       {showModal && (
         <div
-          className="fixed inset-0 z-[9999] bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-[9999] bg-slate-950/60 dark:bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-150"
           onClick={() => setShowModal(false)}
         >
           <div
-            className="bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl max-w-2xl w-full max-h-[92vh] flex flex-col overflow-hidden"
+            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl max-w-2xl w-full max-h-[92vh] flex flex-col overflow-hidden text-slate-900 dark:text-slate-100"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="px-5 py-3.5 bg-slate-950 border-b border-slate-800 flex items-center justify-between">
-              <h3 className="font-bold text-slate-100 text-sm">
+            <div className="px-5 py-3.5 bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+              <h3 className="font-bold text-slate-900 dark:text-slate-100 text-sm">
                 {editingId !== null ? '✏️ Editar' : '➕ Registrar'}{' '}
                 {activeTab === 'radios' ? 'Equipo de Radio' : 'Antena Directiva'}
               </h3>
               <button
                 type="button"
                 onClick={() => setShowModal(false)}
-                className="p-1 text-slate-400 hover:text-white cursor-pointer"
+                className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-200/80 dark:text-slate-400 dark:hover:text-white dark:hover:bg-slate-800 cursor-pointer transition-colors"
+                title="Cerrar"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <form onSubmit={handleSaveManual} className="p-5 overflow-y-auto flex flex-col gap-4 text-xs">
+            <form onSubmit={handleSaveManual} className="p-5 overflow-y-auto flex flex-col gap-4 text-xs bg-slate-100/40 dark:bg-slate-900">
               {activeTab === 'radios' ? (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="text-slate-400 block mb-1">Fabricante *</label>
+                    <label className="text-slate-700 dark:text-slate-400 font-medium block mb-1">Fabricante *</label>
                     <input
                       required
                       type="text"
                       value={radioForm.fabricante}
                       onChange={(e) => setRadioForm({ ...radioForm, fabricante: e.target.value })}
-                      className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-100"
+                      className="w-full bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-1.5 text-slate-900 dark:text-slate-100 focus:border-blue-500 focus:outline-none transition-colors"
                     />
                   </div>
                   <div>
-                    <label className="text-slate-400 block mb-1">Modelo del Radio *</label>
+                    <label className="text-slate-700 dark:text-slate-400 font-medium block mb-1">Modelo del Radio *</label>
                     <input
                       required
                       type="text"
                       value={radioForm.modelo}
                       onChange={(e) => setRadioForm({ ...radioForm, modelo: e.target.value })}
-                      className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-100 font-bold"
+                      className="w-full bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-1.5 text-slate-900 dark:text-slate-100 font-bold focus:border-blue-500 focus:outline-none transition-colors"
                     />
                   </div>
                   <div>
-                    <label className="text-slate-400 block mb-1">Frecuencia Mín. (GHz)</label>
+                    <label className="text-slate-700 dark:text-slate-400 font-medium block mb-1">Frecuencia Mín. (GHz)</label>
                     <input
                       type="number"
                       step="0.005"
@@ -1530,11 +1533,11 @@ export const CatalogManager: React.FC = () => {
                       onChange={(e) =>
                         setRadioForm({ ...radioForm, frec_min_ghz: parseFloat(e.target.value) })
                       }
-                      className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-100 font-mono"
+                      className="w-full bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-1.5 text-slate-900 dark:text-slate-100 font-mono focus:border-blue-500 focus:outline-none transition-colors"
                     />
                   </div>
                   <div>
-                    <label className="text-slate-400 block mb-1">Frecuencia Máx. (GHz)</label>
+                    <label className="text-slate-700 dark:text-slate-400 font-medium block mb-1">Frecuencia Máx. (GHz)</label>
                     <input
                       type="number"
                       step="0.005"
@@ -1542,12 +1545,12 @@ export const CatalogManager: React.FC = () => {
                       onChange={(e) =>
                         setRadioForm({ ...radioForm, frec_max_ghz: parseFloat(e.target.value) })
                       }
-                      className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-100 font-mono"
+                      className="w-full bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-1.5 text-slate-900 dark:text-slate-100 font-mono focus:border-blue-500 focus:outline-none transition-colors"
                     />
                   </div>
                   <div>
-                    <label className="text-slate-400 block mb-1">
-                      Potencia TX Máx. (dBm) <span className="text-amber-400 font-mono">(ej. +28 dBm)</span>
+                    <label className="text-slate-700 dark:text-slate-400 font-medium block mb-1">
+                      Potencia TX Máx. (dBm) <span className="text-amber-700 dark:text-amber-400 font-mono font-semibold">(ej. +28 dBm)</span>
                     </label>
                     <input
                       type="number"
@@ -1558,11 +1561,11 @@ export const CatalogManager: React.FC = () => {
                       onChange={(e) =>
                         setRadioForm({ ...radioForm, tx_power_dbm: parseFloat(e.target.value) })
                       }
-                      className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-amber-300 font-mono font-bold"
+                      className="w-full bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-1.5 text-amber-700 dark:text-amber-300 font-mono font-bold focus:border-blue-500 focus:outline-none transition-colors"
                     />
                   </div>
                   <div>
-                    <label className="text-slate-400 block mb-1">Ganancia Integrada (dBi)</label>
+                    <label className="text-slate-700 dark:text-slate-400 font-medium block mb-1">Ganancia Integrada (dBi)</label>
                     <input
                       type="number"
                       step="0.5"
@@ -1573,11 +1576,11 @@ export const CatalogManager: React.FC = () => {
                           ganancia_integrada_dbi: parseFloat(e.target.value),
                         })
                       }
-                      className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-100 font-mono"
+                      className="w-full bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-1.5 text-slate-900 dark:text-slate-100 font-mono focus:border-blue-500 focus:outline-none transition-colors"
                     />
                   </div>
                   <div>
-                    <label className="text-slate-400 block mb-1">Throughput Máx. (Gbps)</label>
+                    <label className="text-slate-700 dark:text-slate-400 font-medium block mb-1">Throughput Máx. (Gbps)</label>
                     <input
                       type="number"
                       step="0.05"
@@ -1585,48 +1588,48 @@ export const CatalogManager: React.FC = () => {
                       onChange={(e) =>
                         setRadioForm({ ...radioForm, throughput_gbps: parseFloat(e.target.value) })
                       }
-                      className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-100 font-mono"
+                      className="w-full bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-1.5 text-slate-900 dark:text-slate-100 font-mono focus:border-blue-500 focus:outline-none transition-colors"
                     />
                   </div>
                   <div>
-                    <label className="text-slate-400 block mb-1">Anchos de Canal (MHz, sep. por coma)</label>
+                    <label className="text-slate-700 dark:text-slate-400 font-medium block mb-1">Anchos de Canal (MHz, sep. por coma)</label>
                     <input
                       type="text"
                       value={radioForm.anchos_banda_str}
                       onChange={(e) =>
                         setRadioForm({ ...radioForm, anchos_banda_str: e.target.value })
                       }
-                      className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-100 font-mono"
+                      className="w-full bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-1.5 text-slate-900 dark:text-slate-100 font-mono focus:border-blue-500 focus:outline-none transition-colors"
                     />
                   </div>
                   <div>
-                    <label className="text-slate-400 block mb-1">Configuración MIMO</label>
+                    <label className="text-slate-700 dark:text-slate-400 font-medium block mb-1">Configuración MIMO</label>
                     <input
                       type="text"
                       value={radioForm.mimo}
                       onChange={(e) => setRadioForm({ ...radioForm, mimo: e.target.value })}
-                      className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-100"
+                      className="w-full bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-1.5 text-slate-900 dark:text-slate-100 focus:border-blue-500 focus:outline-none transition-colors"
                     />
                   </div>
                   <div>
-                    <label className="text-slate-400 block mb-1">Modulación Máxima</label>
+                    <label className="text-slate-700 dark:text-slate-400 font-medium block mb-1">Modulación Máxima</label>
                     <input
                       type="text"
                       value={radioForm.modulacion}
                       onChange={(e) => setRadioForm({ ...radioForm, modulacion: e.target.value })}
-                      className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-100"
+                      className="w-full bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-1.5 text-slate-900 dark:text-slate-100 focus:border-blue-500 focus:outline-none transition-colors"
                     />
                   </div>
 
                   {/* Matriz de Sensibilidad RX por Ancho de Canal y Rango MCS (ITU-R P.530) */}
-                  <div className="sm:col-span-2 bg-slate-950 p-3.5 rounded-xl border border-slate-800 flex flex-col gap-2.5">
+                  <div className="sm:col-span-2 bg-slate-50 dark:bg-slate-950 p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 flex flex-col gap-2.5 shadow-sm">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
-                        <span className="text-[11px] font-bold text-emerald-400 block">
+                        <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400 block">
                           Matriz de Sensibilidad Umbral RX (dBm) por Ancho de Canal y Modulación MCS (ITU-R P.530)
                         </span>
-                        <span className="text-[10px] text-slate-400">
-                          Define <code className="text-sky-300">mcs_min</code> (MCS 0/1 base) y <code className="text-amber-300">mcs_max</code> (MCS 12/13 4096-QAM) para interpolar toda la curva MCS 0 a MCS 13.
+                        <span className="text-[10px] text-slate-600 dark:text-slate-400">
+                          Define <code className="text-blue-700 dark:text-sky-300 bg-white dark:bg-slate-900 px-1 py-0.5 rounded border border-slate-200 dark:border-slate-800 font-mono">mcs_min</code> (MCS 0/1 base) y <code className="text-amber-700 dark:text-amber-300 bg-white dark:bg-slate-900 px-1 py-0.5 rounded border border-slate-200 dark:border-slate-800 font-mono">mcs_max</code> (MCS 12/13 4096-QAM) para interpolar toda la curva MCS 0 a MCS 13.
                         </span>
                       </div>
                       <button
@@ -1647,7 +1650,7 @@ export const CatalogManager: React.FC = () => {
                             sens_160_max: -44.0,
                           })
                         }
-                        className="px-2.5 py-1 bg-sky-950 hover:bg-sky-900 text-sky-300 border border-sky-700/70 rounded-lg text-[10px] font-semibold cursor-pointer"
+                        className="px-2.5 py-1 bg-blue-50 hover:bg-blue-100 dark:bg-sky-950 dark:hover:bg-sky-900 text-blue-700 dark:text-sky-300 border border-blue-200 dark:border-sky-700/70 rounded-lg text-[10px] font-semibold cursor-pointer transition-colors shadow-sm"
                       >
                         Aplicar Perfil Force 4600C (+28 dBm / -83 dBm @ 160MHz)
                       </button>
@@ -1655,12 +1658,12 @@ export const CatalogManager: React.FC = () => {
 
                     {/* Fila MCS Mín (MCS 0 / Base) */}
                     <div>
-                      <span className="text-[10px] font-semibold text-sky-300 block mb-1">
-                        Umbral Base MCS 0 / MCS 1 (<code className="text-sky-400">mcs_min</code> en dBm — Sensibilidad Base)
+                      <span className="text-[10px] font-semibold text-blue-800 dark:text-sky-300 block mb-1">
+                        Umbral Base MCS 0 / MCS 1 (<code className="text-blue-700 dark:text-sky-400">mcs_min</code> en dBm — Sensibilidad Base)
                       </span>
                       <div className="grid grid-cols-4 gap-2">
                         <div>
-                          <label className="text-[10px] text-slate-400 block">20 MHz (MCS 0)</label>
+                          <label className="text-[10px] text-slate-600 dark:text-slate-400 block font-medium">20 MHz (MCS 0)</label>
                           <input
                             type="number"
                             step="0.5"
@@ -1668,11 +1671,11 @@ export const CatalogManager: React.FC = () => {
                             onChange={(e) =>
                               setRadioForm({ ...radioForm, sens_20: parseFloat(e.target.value) })
                             }
-                            className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 font-mono text-slate-100"
+                            className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded px-2 py-1 font-mono text-slate-900 dark:text-slate-100 focus:border-blue-500 focus:outline-none"
                           />
                         </div>
                         <div>
-                          <label className="text-[10px] text-slate-400 block">40 MHz (MCS 0)</label>
+                          <label className="text-[10px] text-slate-600 dark:text-slate-400 block font-medium">40 MHz (MCS 0)</label>
                           <input
                             type="number"
                             step="0.5"
@@ -1680,11 +1683,11 @@ export const CatalogManager: React.FC = () => {
                             onChange={(e) =>
                               setRadioForm({ ...radioForm, sens_40: parseFloat(e.target.value) })
                             }
-                            className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 font-mono text-slate-100"
+                            className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded px-2 py-1 font-mono text-slate-900 dark:text-slate-100 focus:border-blue-500 focus:outline-none"
                           />
                         </div>
                         <div>
-                          <label className="text-[10px] text-slate-400 block">80 MHz (MCS 0)</label>
+                          <label className="text-[10px] text-slate-600 dark:text-slate-400 block font-medium">80 MHz (MCS 0)</label>
                           <input
                             type="number"
                             step="0.5"
@@ -1692,11 +1695,11 @@ export const CatalogManager: React.FC = () => {
                             onChange={(e) =>
                               setRadioForm({ ...radioForm, sens_80: parseFloat(e.target.value) })
                             }
-                            className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 font-mono text-slate-100"
+                            className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded px-2 py-1 font-mono text-slate-900 dark:text-slate-100 focus:border-blue-500 focus:outline-none"
                           />
                         </div>
                         <div>
-                          <label className="text-[10px] text-emerald-300 font-bold block">160 MHz (MCS 0)</label>
+                          <label className="text-[10px] text-emerald-700 dark:text-emerald-300 font-bold block">160 MHz (MCS 0)</label>
                           <input
                             type="number"
                             step="0.5"
@@ -1704,7 +1707,7 @@ export const CatalogManager: React.FC = () => {
                             onChange={(e) =>
                               setRadioForm({ ...radioForm, sens_160: parseFloat(e.target.value) })
                             }
-                            className="w-full bg-slate-900 border border-emerald-600/80 rounded px-2 py-1 font-mono text-emerald-300 font-bold"
+                            className="w-full bg-emerald-50 dark:bg-slate-900 border border-emerald-300 dark:border-emerald-600/80 rounded px-2 py-1 font-mono text-emerald-800 dark:text-emerald-300 font-bold focus:border-emerald-500 focus:outline-none"
                           />
                         </div>
                       </div>
@@ -1712,12 +1715,12 @@ export const CatalogManager: React.FC = () => {
 
                     {/* Fila MCS Máx (MCS 12/13 / 4096-QAM) */}
                     <div>
-                      <span className="text-[10px] font-semibold text-amber-300 block mb-1">
-                        Umbral Modulación Máxima MCS 12 / MCS 13 (<code className="text-amber-400">mcs_max</code> en dBm — 4096-QAM 5/6)
+                      <span className="text-[10px] font-semibold text-amber-800 dark:text-amber-300 block mb-1">
+                        Umbral Modulación Máxima MCS 12 / MCS 13 (<code className="text-amber-700 dark:text-amber-400">mcs_max</code> en dBm — 4096-QAM 5/6)
                       </span>
                       <div className="grid grid-cols-4 gap-2">
                         <div>
-                          <label className="text-[10px] text-slate-400 block">20 MHz (MCS 13)</label>
+                          <label className="text-[10px] text-slate-600 dark:text-slate-400 block font-medium">20 MHz (MCS 13)</label>
                           <input
                             type="number"
                             step="0.5"
@@ -1725,11 +1728,11 @@ export const CatalogManager: React.FC = () => {
                             onChange={(e) =>
                               setRadioForm({ ...radioForm, sens_20_max: parseFloat(e.target.value) })
                             }
-                            className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 font-mono text-amber-200"
+                            className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded px-2 py-1 font-mono text-amber-800 dark:text-amber-200 focus:border-blue-500 focus:outline-none"
                           />
                         </div>
                         <div>
-                          <label className="text-[10px] text-slate-400 block">40 MHz (MCS 13)</label>
+                          <label className="text-[10px] text-slate-600 dark:text-slate-400 block font-medium">40 MHz (MCS 13)</label>
                           <input
                             type="number"
                             step="0.5"
@@ -1737,11 +1740,11 @@ export const CatalogManager: React.FC = () => {
                             onChange={(e) =>
                               setRadioForm({ ...radioForm, sens_40_max: parseFloat(e.target.value) })
                             }
-                            className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 font-mono text-amber-200"
+                            className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded px-2 py-1 font-mono text-amber-800 dark:text-amber-200 focus:border-blue-500 focus:outline-none"
                           />
                         </div>
                         <div>
-                          <label className="text-[10px] text-slate-400 block">80 MHz (MCS 13)</label>
+                          <label className="text-[10px] text-slate-600 dark:text-slate-400 block font-medium">80 MHz (MCS 13)</label>
                           <input
                             type="number"
                             step="0.5"
@@ -1749,11 +1752,11 @@ export const CatalogManager: React.FC = () => {
                             onChange={(e) =>
                               setRadioForm({ ...radioForm, sens_80_max: parseFloat(e.target.value) })
                             }
-                            className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 font-mono text-amber-200"
+                            className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded px-2 py-1 font-mono text-amber-800 dark:text-amber-200 focus:border-blue-500 focus:outline-none"
                           />
                         </div>
                         <div>
-                          <label className="text-[10px] text-amber-300 font-bold block">160 MHz (MCS 13)</label>
+                          <label className="text-[10px] text-amber-800 dark:text-amber-300 font-bold block">160 MHz (MCS 13)</label>
                           <input
                             type="number"
                             step="0.5"
@@ -1761,7 +1764,7 @@ export const CatalogManager: React.FC = () => {
                             onChange={(e) =>
                               setRadioForm({ ...radioForm, sens_160_max: parseFloat(e.target.value) })
                             }
-                            className="w-full bg-slate-900 border border-amber-600/80 rounded px-2 py-1 font-mono text-amber-300 font-bold"
+                            className="w-full bg-amber-50 dark:bg-slate-900 border border-amber-300 dark:border-amber-600/80 rounded px-2 py-1 font-mono text-amber-800 dark:text-amber-300 font-bold focus:border-amber-500 focus:outline-none"
                           />
                         </div>
                       </div>
@@ -1769,21 +1772,21 @@ export const CatalogManager: React.FC = () => {
                   </div>
 
                   <div className="sm:col-span-2">
-                    <label className="text-slate-400 block mb-1">Notas Técnicas</label>
+                    <label className="text-slate-700 dark:text-slate-400 font-medium block mb-1">Notas Técnicas</label>
                     <input
                       type="text"
                       value={radioForm.notas}
                       onChange={(e) => setRadioForm({ ...radioForm, notas: e.target.value })}
-                      className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-100"
+                      className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-1.5 text-slate-900 dark:text-slate-100 focus:border-blue-500 focus:bg-white dark:focus:bg-slate-950 focus:outline-none transition-colors"
                     />
                   </div>
                 </div>
               ) : (
                 <div className="flex flex-col gap-3">
                   {/* Selector rápido de Variante de Tabla Multicolumna (Familia ALGcom UHP-6500) */}
-                  <div className="bg-slate-950 border border-sky-800/70 rounded-xl p-3 flex flex-col gap-2">
+                  <div className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-sky-800/70 rounded-xl p-3 flex flex-col gap-2 shadow-sm">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-1.5 text-sky-300 font-bold text-[11px]">
+                      <div className="flex items-center gap-1.5 text-blue-800 dark:text-sky-300 font-bold text-[11px]">
                         <Layers className="w-3.5 h-3.5" />
                         <span>Selector de Variante de Tabla Multicolumna (Familia ALGcom UHP-6500)</span>
                       </div>
@@ -1791,12 +1794,12 @@ export const CatalogManager: React.FC = () => {
                         type="button"
                         disabled={busy}
                         onClick={handleRegisterAllUhp6500Variants}
-                        className="px-2.5 py-1 bg-emerald-700 hover:bg-emerald-600 text-white rounded-lg text-[10px] font-bold cursor-pointer shadow"
+                        className="px-2.5 py-1 bg-emerald-700 hover:bg-emerald-600 text-white rounded-lg text-[10px] font-bold cursor-pointer shadow-sm transition-colors"
                       >
                         Registrar las 5 Variantes en BD
                       </button>
                     </div>
-                    <p className="text-[10px] text-slate-400">
+                    <p className="text-[10px] text-slate-600 dark:text-slate-400">
                       Selecciona cuál columna de la familia deseas aplicar en este registro (diámetro, ganancia y apertura reales) o registra toda la familia:
                     </p>
                     <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
@@ -1809,15 +1812,15 @@ export const CatalogManager: React.FC = () => {
                             onClick={() => handleApplyUhp6500Variant(v)}
                             className={`p-1.5 rounded-lg border text-left transition-all cursor-pointer ${
                               isCurrent
-                                ? 'bg-sky-900/60 border-sky-400 text-white shadow'
-                                : 'bg-slate-900 hover:bg-slate-800 border-slate-700 text-slate-300'
+                                ? 'bg-blue-100 dark:bg-sky-900/60 border-blue-500 dark:border-sky-400 text-blue-900 dark:text-white shadow-sm'
+                                : 'bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300'
                             }`}
                           >
-                            <div className="font-mono font-bold text-[10px] text-sky-300">{v.code}-DP</div>
-                            <div className="text-[10px] text-amber-300 font-mono font-semibold">
+                            <div className="font-mono font-bold text-[10px] text-blue-700 dark:text-sky-300">{v.code}-DP</div>
+                            <div className="text-[10px] text-amber-700 dark:text-amber-300 font-mono font-semibold">
                               {v.ganancia_high_dbi} dBi · {v.diametro_m}m
                             </div>
-                            <div className="text-[9px] text-slate-400 font-mono">
+                            <div className="text-[9px] text-slate-500 dark:text-slate-400 font-mono">
                               Haz {v.beamwidth_deg}° · F/B {v.relacion_frente_espalda_db}dB
                             </div>
                           </button>
@@ -1828,7 +1831,7 @@ export const CatalogManager: React.FC = () => {
 
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div>
-                      <label className="text-slate-400 block mb-1">Fabricante *</label>
+                      <label className="text-slate-700 dark:text-slate-400 font-medium block mb-1">Fabricante *</label>
                       <input
                         required
                         type="text"
@@ -1836,21 +1839,21 @@ export const CatalogManager: React.FC = () => {
                         onChange={(e) =>
                           setAntennaForm({ ...antennaForm, fabricante: e.target.value })
                         }
-                        className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-100"
+                        className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-1.5 text-slate-900 dark:text-slate-100 focus:border-blue-500 focus:bg-white dark:focus:bg-slate-950 focus:outline-none transition-colors"
                       />
                     </div>
                     <div className="sm:col-span-2">
-                      <label className="text-slate-400 block mb-1">Modelo de la Antena *</label>
+                      <label className="text-slate-700 dark:text-slate-400 font-medium block mb-1">Modelo de la Antena *</label>
                       <input
                         required
                         type="text"
                         value={antennaForm.modelo}
                         onChange={(e) => setAntennaForm({ ...antennaForm, modelo: e.target.value })}
-                        className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-100 font-bold"
+                        className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-1.5 text-slate-900 dark:text-slate-100 font-bold focus:border-blue-500 focus:bg-white dark:focus:bg-slate-950 focus:outline-none transition-colors"
                       />
                     </div>
                     <div>
-                      <label className="text-slate-400 block mb-1">Ganancia Nominal / Alta (dBi) *</label>
+                      <label className="text-slate-700 dark:text-slate-400 font-medium block mb-1">Ganancia Nominal / Alta (dBi) *</label>
                       <input
                         required
                         type="number"
@@ -1864,11 +1867,11 @@ export const CatalogManager: React.FC = () => {
                             ganancia_high_dbi: val,
                           });
                         }}
-                        className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-amber-300 font-mono font-bold"
+                        className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-1.5 text-amber-700 dark:text-amber-300 font-mono font-bold focus:border-blue-500 focus:bg-white dark:focus:bg-slate-950 focus:outline-none transition-colors"
                       />
                     </div>
                     <div>
-                      <label className="text-slate-400 block mb-1">Ganancia Frec. Media (dBi)</label>
+                      <label className="text-slate-700 dark:text-slate-400 font-medium block mb-1">Ganancia Frec. Media (dBi)</label>
                       <input
                         type="number"
                         step="0.1"
@@ -1879,11 +1882,11 @@ export const CatalogManager: React.FC = () => {
                             ganancia_mid_dbi: parseFloat(e.target.value),
                           })
                         }
-                        className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-100 font-mono"
+                        className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-1.5 text-slate-900 dark:text-slate-100 font-mono focus:border-blue-500 focus:bg-white dark:focus:bg-slate-950 focus:outline-none transition-colors"
                       />
                     </div>
                     <div>
-                      <label className="text-slate-400 block mb-1">Ganancia Frec. Baja (dBi)</label>
+                      <label className="text-slate-700 dark:text-slate-400 font-medium block mb-1">Ganancia Frec. Baja (dBi)</label>
                       <input
                         type="number"
                         step="0.1"
@@ -1894,11 +1897,11 @@ export const CatalogManager: React.FC = () => {
                             ganancia_low_dbi: parseFloat(e.target.value),
                           })
                         }
-                        className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-100 font-mono"
+                        className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-1.5 text-slate-900 dark:text-slate-100 font-mono focus:border-blue-500 focus:bg-white dark:focus:bg-slate-950 focus:outline-none transition-colors"
                       />
                     </div>
                     <div>
-                      <label className="text-slate-400 block mb-1">Beamwidth -3 dB (°)</label>
+                      <label className="text-slate-700 dark:text-slate-400 font-medium block mb-1">Beamwidth -3 dB (°)</label>
                       <input
                         type="number"
                         step="0.1"
@@ -1909,11 +1912,11 @@ export const CatalogManager: React.FC = () => {
                             beamwidth_deg: parseFloat(e.target.value),
                           })
                         }
-                        className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-100 font-mono"
+                        className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-1.5 text-slate-900 dark:text-slate-100 font-mono focus:border-blue-500 focus:bg-white dark:focus:bg-slate-950 focus:outline-none transition-colors"
                       />
                     </div>
                     <div>
-                      <label className="text-slate-400 block mb-1">Diámetro Plato (m)</label>
+                      <label className="text-slate-700 dark:text-slate-400 font-medium block mb-1">Diámetro Plato (m)</label>
                       <input
                         type="number"
                         step="0.05"
@@ -1921,11 +1924,11 @@ export const CatalogManager: React.FC = () => {
                         onChange={(e) =>
                           setAntennaForm({ ...antennaForm, diametro_m: parseFloat(e.target.value) })
                         }
-                        className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-100 font-mono"
+                        className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-1.5 text-slate-900 dark:text-slate-100 font-mono focus:border-blue-500 focus:bg-white dark:focus:bg-slate-950 focus:outline-none transition-colors"
                       />
                     </div>
                     <div>
-                      <label className="text-slate-400 block mb-1">Frente/Espalda (dB)</label>
+                      <label className="text-slate-700 dark:text-slate-400 font-medium block mb-1">Frente/Espalda (dB)</label>
                       <input
                         type="number"
                         step="1"
@@ -1936,11 +1939,11 @@ export const CatalogManager: React.FC = () => {
                             relacion_frente_espalda_db: parseFloat(e.target.value),
                           })
                         }
-                        className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-100 font-mono"
+                        className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-1.5 text-slate-900 dark:text-slate-100 font-mono focus:border-blue-500 focus:bg-white dark:focus:bg-slate-950 focus:outline-none transition-colors"
                       />
                     </div>
                     <div>
-                      <label className="text-slate-400 block mb-1">Frec. Mín (GHz)</label>
+                      <label className="text-slate-700 dark:text-slate-400 font-medium block mb-1">Frec. Mín (GHz)</label>
                       <input
                         type="number"
                         step="0.01"
@@ -1951,11 +1954,11 @@ export const CatalogManager: React.FC = () => {
                             frec_min_ghz: parseFloat(e.target.value),
                           })
                         }
-                        className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-100 font-mono"
+                        className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-1.5 text-slate-900 dark:text-slate-100 font-mono focus:border-blue-500 focus:bg-white dark:focus:bg-slate-950 focus:outline-none transition-colors"
                       />
                     </div>
                     <div>
-                      <label className="text-slate-400 block mb-1">Frec. Máx (GHz)</label>
+                      <label className="text-slate-700 dark:text-slate-400 font-medium block mb-1">Frec. Máx (GHz)</label>
                       <input
                         type="number"
                         step="0.01"
@@ -1966,67 +1969,67 @@ export const CatalogManager: React.FC = () => {
                             frec_max_ghz: parseFloat(e.target.value),
                           })
                         }
-                        className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-100 font-mono"
+                        className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-1.5 text-slate-900 dark:text-slate-100 font-mono focus:border-blue-500 focus:bg-white dark:focus:bg-slate-950 focus:outline-none transition-colors"
                       />
                     </div>
                     <div>
-                      <label className="text-slate-400 block mb-1">Polarización</label>
+                      <label className="text-slate-700 dark:text-slate-400 font-medium block mb-1">Polarización</label>
                       <input
                         type="text"
                         value={antennaForm.polarizacion}
                         onChange={(e) =>
                           setAntennaForm({ ...antennaForm, polarizacion: e.target.value })
                         }
-                        className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-100"
+                        className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-1.5 text-slate-900 dark:text-slate-100 focus:border-blue-500 focus:bg-white dark:focus:bg-slate-950 focus:outline-none transition-colors"
                       />
                     </div>
                     <div>
-                      <label className="text-slate-400 block mb-1">Conector RF</label>
+                      <label className="text-slate-700 dark:text-slate-400 font-medium block mb-1">Conector RF</label>
                       <input
                         type="text"
                         value={antennaForm.tipo_conector}
                         onChange={(e) =>
                           setAntennaForm({ ...antennaForm, tipo_conector: e.target.value })
                         }
-                        className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-100"
+                        className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-1.5 text-slate-900 dark:text-slate-100 focus:border-blue-500 focus:bg-white dark:focus:bg-slate-950 focus:outline-none transition-colors"
                       />
                     </div>
                     <div>
-                      <label className="text-slate-400 block mb-1">Blindaje / Radomo</label>
+                      <label className="text-slate-700 dark:text-slate-400 font-medium block mb-1">Blindaje / Radomo</label>
                       <input
                         type="text"
                         value={antennaForm.blindaje_radomo}
                         onChange={(e) =>
                           setAntennaForm({ ...antennaForm, blindaje_radomo: e.target.value })
                         }
-                        className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-100"
+                        className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-1.5 text-slate-900 dark:text-slate-100 focus:border-blue-500 focus:bg-white dark:focus:bg-slate-950 focus:outline-none transition-colors"
                       />
                     </div>
                     <div className="sm:col-span-2">
-                      <label className="text-slate-400 block mb-1">Notas Técnicas</label>
+                      <label className="text-slate-700 dark:text-slate-400 font-medium block mb-1">Notas Técnicas</label>
                       <input
                         type="text"
                         value={antennaForm.notas}
                         onChange={(e) => setAntennaForm({ ...antennaForm, notas: e.target.value })}
-                        className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-100"
+                        className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-1.5 text-slate-900 dark:text-slate-100 focus:border-blue-500 focus:bg-white dark:focus:bg-slate-950 focus:outline-none transition-colors"
                       />
                     </div>
                   </div>
                 </div>
               )}
 
-              <div className="flex justify-end gap-2 pt-3 border-t border-slate-800">
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
                 <button
                   type="button"
                   onClick={() => setShowModal(false)}
-                  className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl font-medium cursor-pointer"
+                  className="px-4 py-2 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 rounded-xl font-medium cursor-pointer border border-slate-300 dark:border-slate-700 transition-colors"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
                   disabled={busy}
-                  className="px-5 py-2 bg-sky-600 hover:bg-sky-500 text-white rounded-xl font-bold cursor-pointer shadow"
+                  className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold cursor-pointer shadow-sm transition-colors"
                 >
                   {editingId !== null ? 'Guardar Cambios' : 'Crear Registro'}
                 </button>

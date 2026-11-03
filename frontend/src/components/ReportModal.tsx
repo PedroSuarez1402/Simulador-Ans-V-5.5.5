@@ -484,54 +484,51 @@ export const ReportModal: React.FC<ReportModalProps> = ({ isOpen, onClose }) => 
 
   return (
     <div
-      className="fixed inset-0 z-[9999] bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6"
+      className="fixed inset-0 z-[9999] bg-slate-950/60 dark:bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6"
       onClick={onClose}
     >
       <div
-        className="bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl max-w-6xl w-full max-h-[92vh] flex flex-col overflow-hidden"
+        className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl max-w-6xl w-full max-h-[92vh] flex flex-col overflow-hidden text-slate-900 dark:text-slate-100"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Cabecera del Modal */}
-        <div className="px-6 py-4 bg-slate-950 border-b border-slate-800 flex items-center justify-between gap-4">
+        <div className="px-6 py-4 bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <div className="p-2 rounded-xl bg-sky-500/10 border border-sky-500/30 text-sky-400">
+            <div className="p-2 rounded-xl bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 text-blue-600 dark:text-sky-400">
               <FileText className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="font-bold text-slate-100 text-sm sm:text-base">
+              <h2 className="font-bold text-slate-900 dark:text-slate-100 text-sm sm:text-base">
                 Reporte Ejecutivo de Instalación en PDF y Lista de Materiales (BOM)
               </h2>
-              <p className="text-xs text-slate-400">
-                Formato profesional estilo <strong>LINKPlanner</strong> con perfil de alta resolución (300 DPI),
-                azimut/tilt de antenas, disponibilidad 99.99% (ITU-R P.530-17) y BOM para compras.
-              </p>
             </div>
           </div>
 
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
+            className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-200/80 dark:text-slate-400 dark:hover:text-white dark:hover:bg-slate-800 cursor-pointer transition-colors"
+            title="Cerrar"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Contenido Principal Desplazable */}
-        <div className="flex-1 overflow-y-auto p-5 space-y-5">
+        <div className="flex-1 overflow-y-auto p-5 space-y-5 bg-slate-100/50 dark:bg-slate-900">
           {sites.length > 2 && (
-            <div className="bg-sky-950/40 border border-sky-800/80 rounded-xl p-3 flex flex-wrap items-center justify-between gap-3 shadow-md">
+            <div className="bg-blue-50/70 dark:bg-sky-950/40 border border-blue-200 dark:border-sky-800/80 rounded-xl p-3 flex flex-wrap items-center justify-between gap-3 shadow-sm">
               <div className="flex items-center gap-2.5">
-                <Link2 className="w-4 h-4 text-sky-400" />
-                <span className="text-xs font-bold text-sky-300">Alcance de Generación:</span>
-                <div className="flex bg-slate-900 p-0.5 rounded-lg border border-slate-700 text-xs">
+                <Link2 className="w-4 h-4 text-blue-600 dark:text-sky-400" />
+                <span className="text-xs font-bold text-blue-900 dark:text-sky-300">Alcance de Generación:</span>
+                <div className="flex bg-slate-100 dark:bg-slate-900 p-0.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs">
                   <button
                     type="button"
                     onClick={() => setReportScope('chain')}
                     className={`px-3 py-1 rounded cursor-pointer transition-colors ${
                       reportScope === 'chain'
-                        ? 'bg-sky-600 text-white font-bold shadow'
-                        : 'text-slate-400 hover:text-white'
+                        ? 'bg-blue-600 dark:bg-sky-600 text-white font-bold shadow-sm'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                     }`}
                   >
                     Toda la Cadena ({sites.length - 1} Saltos)
@@ -541,15 +538,15 @@ export const ReportModal: React.FC<ReportModalProps> = ({ isOpen, onClose }) => 
                     onClick={() => setReportScope('single')}
                     className={`px-3 py-1 rounded cursor-pointer transition-colors ${
                       reportScope === 'single'
-                        ? 'bg-sky-600 text-white font-bold shadow'
-                        : 'text-slate-400 hover:text-white'
+                        ? 'bg-blue-600 dark:bg-sky-600 text-white font-bold shadow-sm'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                     }`}
                   >
                     Solo Salto Activo ({displaySiteAName} ➔ {displaySiteBName})
                   </button>
                 </div>
               </div>
-              <span className="text-[11px] text-slate-400 hidden md:inline">
+              <span className="text-[11px] text-slate-600 dark:text-slate-400 hidden md:inline">
                 {reportScope === 'chain'
                   ? 'Genera resumen E2E, perfiles individuales de todos los saltos y BOM consolidado con repetidores'
                   : 'Genera el informe técnico de ingeniería para este vano específico'}
@@ -558,84 +555,84 @@ export const ReportModal: React.FC<ReportModalProps> = ({ isOpen, onClose }) => 
           )}
 
           {/* 1. Datos del Cliente, Proyecto e Ingeniero */}
-          <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-4 space-y-3">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-sky-400 flex items-center gap-2">
+          <div className="bg-white dark:bg-slate-950/80 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-3 shadow-sm">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-blue-700 dark:text-sky-400 flex items-center gap-2">
               <FileText className="w-3.5 h-3.5" />
               1. Datos del Proyecto, Cliente e Ingeniería Responsable (Portada)
             </h3>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
               <div className="sm:col-span-2">
-                <label className="text-[11px] text-slate-400 block mb-1">
+                <label className="text-[11px] text-slate-700 dark:text-slate-400 font-medium block mb-1">
                   Nombre del Proyecto / Ticket
                 </label>
                 <input
                   type="text"
                   value={projectName}
                   onChange={(e) => setProjectName(e.target.value)}
-                  className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-100 focus:border-sky-500 focus:outline-none"
+                  className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-1.5 text-slate-900 dark:text-slate-100 focus:border-blue-500 focus:bg-white dark:focus:bg-slate-900 focus:outline-none transition-colors"
                 />
               </div>
 
               <div>
-                <label className="text-[11px] text-slate-400 block mb-1">Cliente</label>
+                <label className="text-[11px] text-slate-700 dark:text-slate-400 font-medium block mb-1">Cliente</label>
                 <input
                   type="text"
                   value={clientName}
                   onChange={(e) => setClientName(e.target.value)}
-                  className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-100 focus:border-sky-500 focus:outline-none"
+                  className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-1.5 text-slate-900 dark:text-slate-100 focus:border-blue-500 focus:bg-white dark:focus:bg-slate-900 focus:outline-none transition-colors"
                 />
               </div>
 
               <div>
-                <label className="text-[11px] text-slate-400 block mb-1">
+                <label className="text-[11px] text-slate-700 dark:text-slate-400 font-medium block mb-1">
                   Ingeniero de Diseño
                 </label>
                 <input
                   type="text"
                   value={engineerName}
                   onChange={(e) => setEngineerName(e.target.value)}
-                  className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-100 focus:border-sky-500 focus:outline-none"
+                  className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-1.5 text-slate-900 dark:text-slate-100 focus:border-blue-500 focus:bg-white dark:focus:bg-slate-900 focus:outline-none transition-colors"
                 />
               </div>
 
               <div>
-                <label className="text-[11px] text-slate-400 block mb-1">Organización</label>
+                <label className="text-[11px] text-slate-700 dark:text-slate-400 font-medium block mb-1">Organización</label>
                 <input
                   type="text"
                   value={organization}
                   onChange={(e) => setOrganization(e.target.value)}
-                  className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-100 focus:border-sky-500 focus:outline-none"
+                  className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-1.5 text-slate-900 dark:text-slate-100 focus:border-blue-500 focus:bg-white dark:focus:bg-slate-900 focus:outline-none transition-colors"
                 />
               </div>
 
               <div>
-                <label className="text-[11px] text-slate-400 block mb-1">Fecha del Reporte</label>
+                <label className="text-[11px] text-slate-700 dark:text-slate-400 font-medium block mb-1">Fecha del Reporte</label>
                 <input
                   type="text"
                   value={reportDate}
                   onChange={(e) => setReportDate(e.target.value)}
-                  className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-100 font-mono focus:border-sky-500 focus:outline-none"
+                  className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-1.5 text-slate-900 dark:text-slate-100 font-mono focus:border-blue-500 focus:bg-white dark:focus:bg-slate-900 focus:outline-none transition-colors"
                 />
               </div>
 
               <div>
-                <label className="text-[11px] text-slate-400 block mb-1">Teléfono</label>
+                <label className="text-[11px] text-slate-700 dark:text-slate-400 font-medium block mb-1">Teléfono</label>
                 <input
                   type="text"
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
-                  className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-100 font-mono focus:border-sky-500 focus:outline-none"
+                  className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-1.5 text-slate-900 dark:text-slate-100 font-mono focus:border-blue-500 focus:bg-white dark:focus:bg-slate-900 focus:outline-none transition-colors"
                 />
               </div>
 
               <div className="sm:col-span-2">
-                <label className="text-[11px] text-slate-400 block mb-1">Correo Electrónico</label>
+                <label className="text-[11px] text-slate-700 dark:text-slate-400 font-medium block mb-1">Correo Electrónico</label>
                 <input
                   type="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-100 font-mono focus:border-sky-500 focus:outline-none"
+                  className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-1.5 text-slate-900 dark:text-slate-100 font-mono focus:border-blue-500 focus:bg-white dark:focus:bg-slate-900 focus:outline-none transition-colors"
                 />
               </div>
             </div>
@@ -643,96 +640,96 @@ export const ReportModal: React.FC<ReportModalProps> = ({ isOpen, onClose }) => 
 
           {/* 2. Resumen Técnico de Instalación en Campo */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
-            <div className="bg-slate-950/90 border border-sky-900/50 rounded-xl p-3.5 space-y-1.5">
-              <div className="flex items-center justify-between border-b border-slate-800 pb-1.5">
-                <span className="font-bold text-sky-400 flex items-center gap-1.5">
+            <div className="bg-white dark:bg-slate-950/90 border border-slate-200 dark:border-sky-900/50 rounded-xl p-3.5 space-y-1.5 shadow-sm">
+              <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-1.5">
+                <span className="font-bold text-blue-700 dark:text-sky-400 flex items-center gap-1.5">
                   <Compass className="w-3.5 h-3.5" />
                   Master: {displaySiteAName}
                 </span>
-                <span className="text-[10px] font-mono bg-sky-950 text-sky-300 px-2 py-0.5 rounded">
+                <span className="text-[10px] font-mono bg-blue-50 dark:bg-sky-950 text-blue-700 dark:text-sky-300 border border-blue-200 dark:border-sky-800 px-2 py-0.5 rounded font-semibold">
                   Torre {siteA.height_m}m AGL
                 </span>
               </div>
               <div className="grid grid-cols-2 gap-1 text-[11px] pt-1">
-                <span className="text-slate-400">Coord. DMS:</span>
-                <span className="font-mono text-slate-200 text-right">
+                <span className="text-slate-600 dark:text-slate-400 font-medium">Coord. DMS:</span>
+                <span className="font-mono text-slate-900 dark:text-slate-200 text-right font-medium">
                   {toDMS(siteA.lat, true)}, {toDMS(siteA.lon, false)}
                 </span>
-                <span className="text-slate-400">Elevación Sitio:</span>
-                <span className="font-mono text-slate-200 text-right">
+                <span className="text-slate-600 dark:text-slate-400 font-medium">Elevación Sitio:</span>
+                <span className="font-mono text-slate-900 dark:text-slate-200 text-right font-medium">
                   {geoPreview.elevA.toFixed(0)} msnm
                 </span>
-                <span className="text-slate-400">Azimut A → B:</span>
-                <span className="font-mono text-emerald-400 font-bold text-right">
+                <span className="text-slate-600 dark:text-slate-400 font-medium">Azimut A → B:</span>
+                <span className="font-mono text-emerald-700 dark:text-emerald-400 font-bold text-right">
                   {geoPreview.azAB.toFixed(2)}° N
                 </span>
-                <span className="text-slate-400">Ángulo Tilt Antena:</span>
-                <span className="font-mono text-amber-300 font-bold text-right">
+                <span className="text-slate-600 dark:text-slate-400 font-medium">Ángulo Tilt Antena:</span>
+                <span className="font-mono text-amber-700 dark:text-amber-300 font-bold text-right">
                   {geoPreview.tiltAB}
                 </span>
               </div>
             </div>
 
-            <div className="bg-slate-950/90 border border-rose-900/50 rounded-xl p-3.5 space-y-1.5">
-              <div className="flex items-center justify-between border-b border-slate-800 pb-1.5">
-                <span className="font-bold text-rose-400 flex items-center gap-1.5">
+            <div className="bg-white dark:bg-slate-950/90 border border-slate-200 dark:border-rose-900/50 rounded-xl p-3.5 space-y-1.5 shadow-sm">
+              <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-1.5">
+                <span className="font-bold text-rose-700 dark:text-rose-400 flex items-center gap-1.5">
                   <Compass className="w-3.5 h-3.5" />
                   Slave: {displaySiteBName}
                 </span>
-                <span className="text-[10px] font-mono bg-rose-950 text-rose-300 px-2 py-0.5 rounded">
+                <span className="text-[10px] font-mono bg-rose-50 dark:bg-rose-950 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 px-2 py-0.5 rounded font-semibold">
                   Torre {siteB.height_m}m AGL
                 </span>
               </div>
               <div className="grid grid-cols-2 gap-1 text-[11px] pt-1">
-                <span className="text-slate-400">Coord. DMS:</span>
-                <span className="font-mono text-slate-200 text-right">
+                <span className="text-slate-600 dark:text-slate-400 font-medium">Coord. DMS:</span>
+                <span className="font-mono text-slate-900 dark:text-slate-200 text-right font-medium">
                   {toDMS(siteB.lat, true)}, {toDMS(siteB.lon, false)}
                 </span>
-                <span className="text-slate-400">Elevación Sitio:</span>
-                <span className="font-mono text-slate-200 text-right">
+                <span className="text-slate-600 dark:text-slate-400 font-medium">Elevación Sitio:</span>
+                <span className="font-mono text-slate-900 dark:text-slate-200 text-right font-medium">
                   {geoPreview.elevB.toFixed(0)} msnm
                 </span>
-                <span className="text-slate-400">Azimut B → A:</span>
-                <span className="font-mono text-emerald-400 font-bold text-right">
+                <span className="text-slate-600 dark:text-slate-400 font-medium">Azimut B → A:</span>
+                <span className="font-mono text-emerald-700 dark:text-emerald-400 font-bold text-right">
                   {geoPreview.azBA.toFixed(2)}° N
                 </span>
-                <span className="text-slate-400">Ángulo Tilt Antena:</span>
-                <span className="font-mono text-amber-300 font-bold text-right">
+                <span className="text-slate-600 dark:text-slate-400 font-medium">Ángulo Tilt Antena:</span>
+                <span className="font-mono text-amber-700 dark:text-amber-300 font-bold text-right">
                   {geoPreview.tiltBA}
                 </span>
               </div>
             </div>
 
-            <div className="bg-slate-950/90 border border-emerald-900/50 rounded-xl p-3.5 space-y-1.5">
-              <div className="flex items-center justify-between border-b border-slate-800 pb-1.5">
-                <span className="font-bold text-emerald-400 flex items-center gap-1.5">
+            <div className="bg-white dark:bg-slate-950/90 border border-slate-200 dark:border-emerald-900/50 rounded-xl p-3.5 space-y-1.5 shadow-sm">
+              <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-1.5">
+                <span className="font-bold text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5">
                   {budget?.cumple_99_99 ? (
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
                   ) : (
-                    <AlertTriangle className="w-3.5 h-3.5 text-amber-400" />
+                    <AlertTriangle className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
                   )}
                   Disponibilidad ITU-R
                 </span>
-                <span className="text-[10px] font-mono bg-emerald-950 text-emerald-300 px-2 py-0.5 rounded">
+                <span className="text-[10px] font-mono bg-emerald-100 dark:bg-emerald-900/40 text-emerald-800 dark:text-emerald-200 border border-transparent px-2 py-0.5 rounded font-semibold">
                   {budget?.disponibilidad_estimada_pct?.toFixed(4) ?? '99.9950'}%
                 </span>
               </div>
               <div className="grid grid-cols-2 gap-1 text-[11px] pt-1">
-                <span className="text-slate-400">Distancia Enlace:</span>
-                <span className="font-mono text-slate-200 text-right">
+                <span className="text-slate-600 dark:text-slate-400 font-medium">Distancia Enlace:</span>
+                <span className="font-mono text-slate-900 dark:text-slate-200 text-right font-semibold">
                   {geoPreview.distKm.toFixed(3)} km
                 </span>
-                <span className="text-slate-400">Nivel RX / Fade Margin:</span>
-                <span className="font-mono text-slate-200 text-right">
+                <span className="text-slate-600 dark:text-slate-400 font-medium">Nivel RX / Fade Margin:</span>
+                <span className="font-mono text-slate-900 dark:text-slate-200 text-right font-semibold">
                   {budget?.nivel_rx_dbm?.toFixed(1) ?? '-50.0'} dBm (
                   {budget?.fade_margin_db?.toFixed(1) ?? '30.0'} dB)
                 </span>
-                <span className="text-slate-400">Modulación Garantizada:</span>
-                <span className="font-mono text-sky-300 font-bold text-right">
+                <span className="text-slate-600 dark:text-slate-400 font-medium">Modulación Garantizada:</span>
+                <span className="font-mono text-blue-700 dark:text-sky-300 font-bold text-right">
                   {budget?.modo_mcs_alcanzable ?? '1024-QAM 5/6'}
                 </span>
-                <span className="text-slate-400">Throughput Neto:</span>
-                <span className="font-mono text-emerald-400 font-bold text-right">
+                <span className="text-slate-600 dark:text-slate-400 font-medium">Throughput Neto:</span>
+                <span className="font-mono text-emerald-700 dark:text-emerald-400 font-bold text-right">
                   {budget?.capacidad_util_mbps?.toFixed(1) ?? '238.0'} Mbps
                 </span>
               </div>
@@ -740,14 +737,14 @@ export const ReportModal: React.FC<ReportModalProps> = ({ isOpen, onClose }) => 
           </div>
 
           {/* 3. Lista de Materiales (BOM) editable */}
-          <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-4 space-y-3">
+          <div className="bg-white dark:bg-slate-950/80 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-3 shadow-sm">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h3 className="text-xs font-bold uppercase tracking-wider text-emerald-400 flex items-center gap-2">
-                  <PackageCheck className="w-4 h-4" />
+                <h3 className="text-xs font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-400 flex items-center gap-2">
+                  <PackageCheck className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
                   2. Bill of Materials (BOM) — Lista de Equipos para Logística y Compras
                 </h3>
-                <p className="text-[11px] text-slate-400">
+                <p className="text-[11px] text-slate-600 dark:text-slate-400">
                   Lista editable (opcional). Inicia en blanco para que puedas agregar o quitar libremente los ítems deseados.
                 </p>
               </div>
@@ -757,7 +754,7 @@ export const ReportModal: React.FC<ReportModalProps> = ({ isOpen, onClose }) => 
                   <button
                     type="button"
                     onClick={handleClearBom}
-                    className="flex items-center gap-1 px-2.5 py-1.5 bg-rose-950/70 hover:bg-rose-900 border border-rose-800/80 text-rose-300 rounded-lg text-xs font-medium cursor-pointer transition-colors"
+                    className="flex items-center gap-1 px-2.5 py-1.5 bg-slate-200 hover:bg-slate-300 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-100 rounded-lg text-xs font-semibold cursor-pointer transition-colors border border-transparent shadow-sm"
                     title="Vaciar toda la lista de materiales"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
@@ -768,7 +765,7 @@ export const ReportModal: React.FC<ReportModalProps> = ({ isOpen, onClose }) => 
                   type="button"
                   onClick={loadDefaultBom}
                   disabled={loadingBom}
-                  className="flex items-center gap-1 px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-xs font-medium cursor-pointer transition-colors"
+                  className="flex items-center gap-1 px-2.5 py-1.5 bg-slate-200 hover:bg-slate-300 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-100 rounded-lg text-xs font-semibold cursor-pointer transition-colors border border-transparent shadow-sm"
                   title="Cargar lista sugerida según radios, antenas y alturas de torre"
                 >
                   <RotateCcw className={`w-3.5 h-3.5 ${loadingBom ? 'animate-spin' : ''}`} />
@@ -777,7 +774,7 @@ export const ReportModal: React.FC<ReportModalProps> = ({ isOpen, onClose }) => 
                 <button
                   type="button"
                   onClick={handleAddBomItem}
-                  className="flex items-center gap-1 px-2.5 py-1.5 bg-emerald-700 hover:bg-emerald-600 text-white rounded-lg text-xs font-semibold cursor-pointer transition-colors"
+                  className="flex items-center gap-1 px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold cursor-pointer transition-colors shadow-sm"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>Añadir Ítem</span>
@@ -785,31 +782,31 @@ export const ReportModal: React.FC<ReportModalProps> = ({ isOpen, onClose }) => 
               </div>
             </div>
 
-            <div className="overflow-x-auto border border-slate-800 rounded-lg">
-              <table className="w-full text-left text-xs text-slate-200">
-                <thead className="bg-slate-900 text-[11px] text-slate-400 uppercase border-b border-slate-800">
+            <div className="overflow-x-auto border border-slate-200 dark:border-slate-800 rounded-xl shadow-sm">
+              <table className="w-full text-left text-xs border-collapse">
+                <thead className="bg-slate-200/80 dark:bg-slate-900 text-[11px] text-slate-700 dark:text-slate-400 uppercase font-semibold border-b border-slate-300 dark:border-slate-800">
                   <tr>
-                    <th className="py-2 px-3 w-44">Part Number (Código)</th>
-                    <th className="py-2 px-2 w-20 text-center">Cant.</th>
-                    <th className="py-2 px-3">
+                    <th className="py-2.5 px-3 w-44">Part Number (Código)</th>
+                    <th className="py-2.5 px-2 w-20 text-center">Cant.</th>
+                    <th className="py-2.5 px-3">
                       Descripción Técnica (Radio, Antena, Montaje, Conectores)
                     </th>
-                    <th className="py-2 px-2 w-12 text-right"></th>
+                    <th className="py-2.5 px-2 w-12 text-right"></th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800/70">
+                <tbody className="divide-y divide-slate-200 dark:divide-slate-800/70">
                   {bomItems.length === 0 ? (
                     <tr>
-                      <td colSpan={4} className="py-8 px-4 text-center text-slate-400 bg-slate-950/40">
-                        <PackageCheck className="w-7 h-7 mx-auto mb-1.5 text-slate-600 opacity-70" />
-                        <span className="block text-xs font-semibold text-slate-300">
+                      <td colSpan={4} className="py-8 px-4 text-center bg-slate-50/60 dark:bg-slate-950/40 text-slate-600 dark:text-slate-400">
+                        <PackageCheck className="w-7 h-7 mx-auto mb-1.5 text-slate-400 dark:text-slate-600 opacity-70" />
+                        <span className="block text-xs font-semibold text-slate-800 dark:text-slate-300">
                           Lista de materiales vacía
                         </span>
                         <span className="block text-[11px] text-slate-500 mt-1">
                           No se incluirán materiales en el reporte, salvo que pulses{' '}
                           <button
                             type="button"
-                            className="text-emerald-400 font-semibold hover:underline inline cursor-pointer"
+                            className="text-emerald-700 dark:text-emerald-400 font-semibold hover:underline inline cursor-pointer"
                             onClick={handleAddBomItem}
                           >
                             + Añadir Ítem
@@ -817,7 +814,7 @@ export const ReportModal: React.FC<ReportModalProps> = ({ isOpen, onClose }) => 
                           o desees sugerirlos con{' '}
                           <button
                             type="button"
-                            className="text-slate-300 font-semibold hover:underline inline cursor-pointer"
+                            className="text-blue-700 dark:text-sky-400 font-semibold hover:underline inline cursor-pointer"
                             onClick={loadDefaultBom}
                           >
                             Autogenerar según equipos
@@ -827,14 +824,14 @@ export const ReportModal: React.FC<ReportModalProps> = ({ isOpen, onClose }) => 
                     </tr>
                   ) : (
                     bomItems.map((item, idx) => (
-                      <tr key={idx} className="hover:bg-slate-900/50">
+                      <tr key={idx} className="hover:bg-slate-50 dark:hover:bg-slate-900/50 transition-colors">
                         <td className="p-2">
                           <input
                             type="text"
                             placeholder="Código / Part Number"
                             value={item.part_number}
                             onChange={(e) => handleUpdateBomItem(idx, 'part_number', e.target.value)}
-                            className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 font-mono text-xs text-sky-300 font-bold focus:border-sky-500 focus:outline-none"
+                            className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded px-2 py-1 font-mono text-xs text-blue-700 dark:text-sky-300 font-bold focus:border-blue-500 focus:bg-white dark:focus:bg-slate-900 focus:outline-none transition-colors"
                           />
                         </td>
                         <td className="p-2">
@@ -849,7 +846,7 @@ export const ReportModal: React.FC<ReportModalProps> = ({ isOpen, onClose }) => 
                                 Math.max(1, parseInt(e.target.value, 10) || 1)
                               )
                             }
-                            className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 font-mono text-xs text-center text-slate-100 focus:border-sky-500 focus:outline-none"
+                            className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded px-2 py-1 font-mono text-xs text-center text-slate-900 dark:text-slate-100 focus:border-blue-500 focus:bg-white dark:focus:bg-slate-900 focus:outline-none transition-colors"
                           />
                         </td>
                         <td className="p-2">
@@ -858,14 +855,14 @@ export const ReportModal: React.FC<ReportModalProps> = ({ isOpen, onClose }) => 
                             placeholder="Descripción técnica del equipo o accesorio..."
                             value={item.description}
                             onChange={(e) => handleUpdateBomItem(idx, 'description', e.target.value)}
-                            className="w-full bg-slate-900 border border-slate-700 rounded px-2.5 py-1 text-xs text-slate-200 focus:border-sky-500 focus:outline-none"
+                            className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded px-2.5 py-1 text-xs text-slate-900 dark:text-slate-200 focus:border-blue-500 focus:bg-white dark:focus:bg-slate-900 focus:outline-none transition-colors"
                           />
                         </td>
                         <td className="p-2 text-right">
                           <button
                             type="button"
                             onClick={() => handleRemoveBomItem(idx)}
-                            className="p-1 text-slate-500 hover:text-rose-400 cursor-pointer"
+                            className="p-1 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 cursor-pointer transition-colors"
                             title="Eliminar fila"
                           >
                             <Trash2 className="w-4 h-4" />
@@ -880,15 +877,15 @@ export const ReportModal: React.FC<ReportModalProps> = ({ isOpen, onClose }) => 
           </div>
 
           {errorMsg && (
-            <div className="p-3 rounded-lg bg-rose-950/80 border border-rose-800 text-rose-200 text-xs">
+            <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/80 border border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200 text-xs font-medium">
               {errorMsg}
             </div>
           )}
         </div>
 
         {/* Pie del Modal */}
-        <div className="px-6 py-4 bg-slate-950 border-t border-slate-800 flex flex-wrap items-center justify-between gap-3">
-          <span className="text-xs text-slate-400">
+        <div className="px-6 py-4 bg-slate-50 dark:bg-slate-950 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+          <span className="text-xs text-slate-600 dark:text-slate-400 font-medium">
             Incluye 5 páginas: Portada + Summary, Gráfico Path Profile 300 DPI + BOM, Instalación Física A/B, Comisionamiento e ITU-R P.530-17 MCS.
           </span>
 
@@ -896,7 +893,7 @@ export const ReportModal: React.FC<ReportModalProps> = ({ isOpen, onClose }) => 
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-xs font-semibold cursor-pointer"
+              className="px-4 py-2 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 rounded-xl text-xs font-semibold cursor-pointer transition-colors shadow-sm"
             >
               Cancelar
             </button>
@@ -905,7 +902,7 @@ export const ReportModal: React.FC<ReportModalProps> = ({ isOpen, onClose }) => 
               type="button"
               onClick={handleDownloadKmz}
               disabled={generatingKmz}
-              className="flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white rounded-lg text-xs font-bold shadow-lg cursor-pointer transition-all"
+              className="flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold shadow-sm cursor-pointer transition-all"
             >
               <Globe className={`w-4 h-4 ${generatingKmz ? 'animate-spin' : ''}`} />
               <span>
@@ -919,7 +916,7 @@ export const ReportModal: React.FC<ReportModalProps> = ({ isOpen, onClose }) => 
               type="button"
               onClick={handleDownloadPdf}
               disabled={generatingPdf}
-              className="flex items-center gap-2 px-5 py-2 bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white rounded-lg text-xs font-bold shadow-lg cursor-pointer transition-all"
+              className="flex items-center gap-2 px-5 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold shadow-sm cursor-pointer transition-all"
             >
               <Download className={`w-4 h-4 ${generatingPdf ? 'animate-bounce' : ''}`} />
               <span>

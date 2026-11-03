@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { useAuthStore } from '../store/useAuthStore';
 import { getGoogleLoginRedirectUrl } from '../services/api';
+import ansLogo from '../assets/ans-logo.png';
 
 export const LoginPage: React.FC = () => {
   const {
@@ -436,17 +437,12 @@ export const LoginPage: React.FC = () => {
             ========================================================================= */}
         <div className="relative z-10 p-8 lg:p-12">
           <div className="flex items-center gap-3.5">
-            <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-sky-500 to-blue-700 flex items-center justify-center shadow-lg shadow-sky-500/25 border border-sky-400/40 shrink-0">
-              <RadioTower className="w-6 h-6 text-white" />
+            <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-white p-2 flex items-center justify-center shadow-xl shadow-black/30 border border-white/90 shrink-0">
+              <img src={ansLogo} alt="Logo ANS" className="w-full h-full object-contain" />
             </div>
-            <div>
-              <h1 className="text-3xl lg:text-4xl font-black tracking-tight text-white drop-shadow-sm font-sans">
-                ANSLINK
-              </h1>
-              <p className="text-xs text-slate-300 font-medium tracking-wide mt-0.5">
-                Simulador Profesional de Radioenlaces PTP &amp; Multihop
-              </p>
-            </div>
+            <h1 className="text-3xl lg:text-4xl font-black tracking-tight text-white drop-shadow-sm font-sans">
+              ANSLINK
+            </h1>
           </div>
         </div>
       </div>
@@ -471,15 +467,9 @@ export const LoginPage: React.FC = () => {
         <div className="max-w-md w-full mx-auto my-auto py-8">
           {/* Cabecera móvil (muestra logotipo si el panel izquierdo está oculto) */}
           <div className="lg:hidden flex items-center gap-3 mb-8 pb-4 border-b border-gray-100">
-            <svg
-              viewBox="0 0 64 64"
-              className="w-10 h-10 shrink-0"
-              fill="none"
-              xmlns="http://www.w3.org/2000/svg"
-            >
-              <polygon points="18,12 44,12 30,32 4,32" fill="#005BAA" />
-              <polygon points="26,32 52,32 38,52 12,52" fill="#063E75" />
-            </svg>
+            <div className="w-12 h-12 rounded-xl bg-white p-1.5 flex items-center justify-center shadow-sm border border-gray-200 shrink-0">
+              <img src={ansLogo} alt="Logo ANS Comunicaciones" className="w-full h-full object-contain" />
+            </div>
             <div>
               <div className="flex items-baseline gap-1 leading-none">
                 <span className="text-xl font-bold text-gray-700">Grupo</span>

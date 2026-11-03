@@ -2,7 +2,7 @@
 <html lang="es">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/vite.svg" />
+    <link rel="icon" type="image/png" href="/ans-logo.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Simulador de Radioenlaces PTP — ANSLINKS</title>
     <!-- Hoja de estilos de Leaflet -->
@@ -18,6 +18,19 @@
     <!-- Tailwind CSS CDN -->
     <script src="https://cdn.tailwindcss.com"></script>
     <script>
+      // Prevenir destello de tema (FOUC)
+      (function() {
+        try {
+          var saved = localStorage.getItem('anslink_theme');
+          var isDark = saved ? saved === 'dark' : (!window.matchMedia || !window.matchMedia('(prefers-color-scheme: light)').matches);
+          if (isDark) {
+            document.documentElement.classList.add('dark');
+          } else {
+            document.documentElement.classList.remove('dark');
+          }
+        } catch (e) {}
+      })();
+
       tailwind.config = {
         darkMode: 'class',
         theme: {
@@ -28,11 +41,11 @@
             },
             colors: {
               ans: {
-                blue: '#0284c7',
+                primary: '#0B5ED7',
+                blue: '#2563eb',
                 navy: '#0f172a',
-                dark: '#090d16',
+                dark: '#0b1120',
                 card: '#1e293b',
-                magenta: '#ff00ff'
               }
             }
           }

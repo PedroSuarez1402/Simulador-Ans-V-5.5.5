@@ -137,14 +137,14 @@ export const LinkHeader: React.FC = () => {
   const destLetter = String.fromCharCode(65 + activeHopIndex + 1);
 
   return (
-    <div className="w-full bg-slate-900 border-b border-slate-800 shadow-md">
+    <div className="w-full bg-white dark:bg-slate-900 border-b border-gray-200 dark:border-slate-800 shadow-sm transition-colors duration-150">
       {/* Barra superior de métricas del enlace */}
-      <div className="max-w-7xl mx-auto px-4 py-2.5 border-b border-slate-800/80 flex flex-wrap items-center justify-between gap-3 text-xs">
+      <div className="max-w-7xl mx-auto px-4 py-2.5 border-b border-gray-200 dark:border-slate-800/80 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-700 dark:text-slate-300">
         <div className="flex items-center gap-4 flex-wrap">
-          <div className="flex items-center gap-1.5 font-bold text-sky-400">
-            <RadioTower className="w-4 h-4 text-sky-400" />
+          <div className="flex items-center gap-1.5 font-bold text-blue-600 dark:text-sky-400">
+            <RadioTower className="w-4 h-4 text-blue-600 dark:text-sky-400" />
             <span className="tracking-wide">ANSLINKS</span>
-            <span className="text-[10px] bg-sky-950 text-sky-300 border border-sky-800 px-1.5 py-0.2 rounded font-mono">
+            <span className="text-[10px] bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 px-1.5 py-0.5 rounded font-mono">
               PTP PRO
             </span>
           </div>
@@ -156,25 +156,25 @@ export const LinkHeader: React.FC = () => {
           )}
 
           {distanceKm !== undefined && bothActiveValid && (
-            <div className="flex items-center gap-1 text-slate-300 font-mono">
+            <div className="flex items-center gap-1 text-slate-600 dark:text-slate-300 font-mono">
               <span className="text-slate-500">Distancia:</span>
-              <strong className="text-white bg-slate-800 px-2 py-0.5 rounded border border-slate-700">
+              <strong className="text-slate-900 dark:text-white bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700 font-bold">
                 {distanceKm.toFixed(3)} km
               </strong>
             </div>
           )}
 
           {azimuthAB !== undefined && bothActiveValid && (
-            <div className="flex items-center gap-2 text-slate-300 font-mono">
+            <div className="flex items-center gap-2 text-slate-600 dark:text-slate-300 font-mono">
               <Compass className="w-3.5 h-3.5 text-slate-500" />
               <span>
                 {originLetter}&rarr;{destLetter}:{' '}
-                <strong className="text-white">{azimuthAB.toFixed(1)}°</strong>
+                <strong className="text-slate-900 dark:text-white font-bold">{azimuthAB.toFixed(1)}°</strong>
               </span>
-              <span className="text-slate-600">|</span>
+              <span className="text-slate-300 dark:text-slate-600">|</span>
               <span>
                 {destLetter}&rarr;{originLetter}:{' '}
-                <strong className="text-white">{azimuthBA?.toFixed(1)}°</strong>
+                <strong className="text-slate-900 dark:text-white font-bold">{azimuthBA?.toFixed(1)}°</strong>
               </span>
             </div>
           )}
@@ -200,7 +200,7 @@ export const LinkHeader: React.FC = () => {
               if (obsCount === 0 && warnCount === 0) {
                 return (
                   <div className="flex items-center gap-1.5 font-medium">
-                    <span className="flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-950/90 text-emerald-300 border border-emerald-700 text-[11px]">
+                    <span className="flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900/40 text-emerald-800 dark:text-emerald-200 border border-transparent text-[11px] font-semibold">
                       <CheckCircle className="w-3.5 h-3.5" /> Línea de Vista Despejada
                     </span>
                   </div>
@@ -209,7 +209,7 @@ export const LinkHeader: React.FC = () => {
               if (obsCount === 0 && warnCount > 0) {
                 return (
                   <div className="flex items-center gap-1.5 font-medium">
-                    <span className="flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-950/90 text-amber-300 border border-amber-700 text-[11px]">
+                    <span className="flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-200 border border-transparent text-[11px] font-semibold">
                       <AlertTriangle className="w-3.5 h-3.5" /> Intrusión 60% Fresnel ({warnCount})
                     </span>
                   </div>
@@ -217,7 +217,7 @@ export const LinkHeader: React.FC = () => {
               }
               return (
                 <div className="flex items-center gap-1.5 font-medium">
-                  <span className="flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-rose-950/90 text-rose-300 border border-rose-700 text-[11px]">
+                  <span className="flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-red-100 dark:bg-red-900/40 text-red-800 dark:text-red-200 border border-transparent text-[11px] font-semibold">
                     <XCircle className="w-3.5 h-3.5" /> Obstrucción Directa LOS ({obsCount})
                   </span>
                 </div>
@@ -229,7 +229,7 @@ export const LinkHeader: React.FC = () => {
               type="button"
               onClick={handleClearWorkspace}
               title="Limpiar coordenadas y empezar un enlace nuevo en blanco"
-              className="flex items-center gap-1 px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 rounded text-xs font-medium transition-all cursor-pointer"
+              className="flex items-center gap-1 px-2.5 py-1 bg-slate-200 hover:bg-slate-300 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-100 rounded text-xs font-medium transition-all cursor-pointer border border-transparent"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               <span>Limpiar</span>
@@ -245,7 +245,7 @@ export const LinkHeader: React.FC = () => {
                 ? 'Recalcular perfil topográfico y presupuesto RF'
                 : 'Ingresa coordenadas válidas en ambos sitios para calcular'
             }
-            className="flex items-center gap-1.5 px-3 py-1 bg-sky-600 hover:bg-sky-500 disabled:opacity-45 disabled:cursor-not-allowed text-white rounded text-xs font-semibold shadow transition-all cursor-pointer"
+            className="flex items-center gap-1.5 px-3 py-1 bg-blue-600 hover:bg-blue-700 disabled:opacity-45 disabled:cursor-not-allowed text-white rounded text-xs font-semibold shadow-sm transition-all cursor-pointer"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loadingProfile ? 'animate-spin' : ''}`} />
             <span>{loadingProfile ? 'Calculando...' : 'Recalcular'}</span>
@@ -254,9 +254,9 @@ export const LinkHeader: React.FC = () => {
       </div>
 
       {/* BARRA DE NAVEGACIÓN Y GESTIÓN MULTI-SALTO (A -> B -> C ...) */}
-      <div className="max-w-7xl mx-auto px-4 pt-2.5 pb-1 flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/60">
+      <div className="max-w-7xl mx-auto px-4 pt-2.5 pb-1 flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800/60">
         <div className="flex items-center gap-1.5 flex-wrap">
-          <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1 mr-1">
+          <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider flex items-center gap-1 mr-1">
             <Link2 className="w-3.5 h-3.5 text-sky-400" />
             <span>Saltos:</span>
           </span>
@@ -273,13 +273,13 @@ export const LinkHeader: React.FC = () => {
                 onClick={() => setActiveHopIndex(idx)}
                 className={`flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold cursor-pointer transition-all border ${
                   isActive
-                    ? 'bg-sky-600 text-white border-sky-400 shadow-md ring-1 ring-sky-400/50'
-                    : 'bg-slate-950/80 text-slate-300 border-slate-800 hover:border-slate-700 hover:text-white'
+                    ? 'bg-blue-600 text-white border-blue-500 shadow-sm ring-1 ring-blue-400/50'
+                    : 'bg-slate-200 hover:bg-slate-300 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-100 border-transparent'
                 }`}
               >
                 <span
                   className={`w-4 h-4 rounded-full text-[10px] flex items-center justify-center font-bold ${
-                    isActive ? 'bg-white text-sky-700' : 'bg-slate-800 text-slate-300'
+                    isActive ? 'bg-white text-blue-700' : 'bg-slate-300 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
                   }`}
                 >
                   {idx + 1}
@@ -294,7 +294,7 @@ export const LinkHeader: React.FC = () => {
           <button
             type="button"
             onClick={() => addSite()}
-            className="flex items-center gap-1 px-2.5 py-1 bg-emerald-950/80 hover:bg-emerald-900 text-emerald-300 border border-emerald-800/80 hover:border-emerald-600 rounded-lg text-xs font-semibold cursor-pointer transition-all shadow-sm"
+            className="flex items-center gap-1 px-2.5 py-1 bg-slate-200 hover:bg-slate-300 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-100 rounded-lg text-xs font-semibold cursor-pointer transition-all shadow-sm border border-transparent"
             title="Añadir un nuevo punto consecutivo a la cadena (Salto consecutivo)"
           >
             <Plus className="w-3.5 h-3.5" />
@@ -305,7 +305,7 @@ export const LinkHeader: React.FC = () => {
             <button
               type="button"
               onClick={() => removeSite(activeHopIndex + 1)}
-              className="flex items-center gap-1 px-2 py-1 bg-rose-950/60 hover:bg-rose-900 text-rose-300 border border-rose-800/60 rounded-lg text-xs cursor-pointer transition-all"
+              className="flex items-center gap-1 px-2 py-1 bg-slate-200 hover:bg-slate-300 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-100 rounded-lg text-xs cursor-pointer transition-all border border-transparent"
               title="Eliminar el extremo destino de este salto y compactar la cadena"
             >
               <Trash2 className="w-3 h-3" />
@@ -316,17 +316,17 @@ export const LinkHeader: React.FC = () => {
 
         {/* Resumen Global E2E si hay más de 1 salto */}
         {sites.length > 2 && (
-          <div className="flex items-center gap-3 text-xs flex-wrap bg-slate-950/90 px-3 py-1 rounded-lg border border-slate-800">
-            <div className="flex items-center gap-1 text-slate-300 font-mono">
+          <div className="flex items-center gap-3 text-xs flex-wrap bg-slate-50 dark:bg-slate-950/90 px-3 py-1 rounded-lg border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300">
+            <div className="flex items-center gap-1 text-slate-600 dark:text-slate-300 font-mono">
               <span className="text-slate-500 font-sans">Cadena Total:</span>
-              <strong className="text-sky-300">
+              <strong className="text-blue-700 dark:text-sky-300 font-bold">
                 {sites.length - 1} saltos ({sites.length} sitios)
               </strong>
             </div>
             {chainProfile?.distancia_total_cadena_km !== undefined && (
               <div className="flex items-center gap-1 font-mono text-slate-300">
                 <span className="text-slate-500 font-sans">Dist. Acum:</span>
-                <strong className="text-white">
+                <strong className="text-slate-900 dark:text-white font-bold">
                   {chainProfile.distancia_total_cadena_km.toFixed(2)} km
                 </strong>
               </div>
@@ -345,7 +345,7 @@ export const LinkHeader: React.FC = () => {
                 </div>
                 <div className="flex items-center gap-1 font-mono text-slate-300">
                   <span className="text-slate-500 font-sans">Cuello Botella:</span>
-                  <strong className="text-sky-400">
+                  <strong className="text-blue-700 dark:text-sky-400 font-bold">
                     {chainBudget.capacidad_cuello_botella_mbps} Mbps
                   </strong>
                 </div>
@@ -355,7 +355,7 @@ export const LinkHeader: React.FC = () => {
               type="button"
               onClick={() => recalculateChain()}
               disabled={loadingChain || !areAllSitesValid(sites)}
-              className="text-[11px] text-sky-400 hover:text-sky-300 disabled:opacity-40 cursor-pointer flex items-center gap-1 font-semibold"
+              className="text-[11px] px-2 py-0.5 rounded bg-slate-200 hover:bg-slate-300 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-100 disabled:opacity-40 cursor-pointer flex items-center gap-1 font-semibold transition-colors border border-transparent"
               title="Recalcular métricas de toda la cadena multi-salto"
             >
               <RefreshCw className={`w-3 h-3 ${loadingChain ? 'animate-spin' : ''}`} />
@@ -369,10 +369,10 @@ export const LinkHeader: React.FC = () => {
       <div className="max-w-7xl mx-auto px-4 py-3">
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           {/* SITIO A / ORIGEN */}
-          <div className="bg-slate-950/70 border border-sky-900/50 rounded-xl p-3 flex flex-col gap-2">
+          <div className="bg-white dark:bg-slate-950/70 border border-gray-200 dark:border-slate-800 rounded-xl p-3 flex flex-col gap-2 shadow-sm">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2 flex-1 mr-2">
-                <span className="w-5 h-5 rounded-full bg-sky-600 text-white text-[11px] font-bold flex items-center justify-center shrink-0">
+                <span className="w-5 h-5 rounded-full bg-blue-600 text-white text-[11px] font-bold flex items-center justify-center shrink-0">
                   {originLetter}
                 </span>
                 <input
@@ -380,14 +380,14 @@ export const LinkHeader: React.FC = () => {
                   value={siteA.name}
                   onChange={(e) => setSiteA({ name: e.target.value })}
                   placeholder={`Nombre Nodo ${originLetter} (ej. Torre Principal)`}
-                  className="w-full bg-transparent font-semibold text-sky-200 placeholder-slate-500 text-xs focus:outline-none border-b border-transparent hover:border-slate-700 focus:border-sky-500"
+                  className="w-full bg-transparent font-semibold text-gray-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 text-xs focus:outline-none border-b border-transparent hover:border-gray-300 dark:hover:border-slate-700 focus:border-blue-600"
                 />
               </div>
 
               <button
                 type="button"
                 onClick={() => openPasteModal('A')}
-                className="flex items-center gap-1 text-[11px] text-sky-400 hover:text-sky-300 bg-sky-950/80 border border-sky-800/80 px-2 py-0.5 rounded cursor-pointer shrink-0"
+                className="flex items-center gap-1 text-[11px] text-slate-700 dark:text-slate-100 bg-slate-200 hover:bg-slate-300 dark:bg-slate-700 dark:hover:bg-slate-600 px-2 py-0.5 rounded cursor-pointer shrink-0 transition-colors font-medium border border-transparent"
               >
                 <ClipboardPaste className="w-3 h-3" />
                 <span>Pegar Coords</span>
@@ -396,35 +396,35 @@ export const LinkHeader: React.FC = () => {
 
             <div className="grid grid-cols-3 gap-2">
               <div>
-                <label className="text-[10px] text-slate-400 block mb-0.5">Latitud (°)</label>
+                <label className="text-[10px] text-gray-600 dark:text-slate-400 block mb-0.5 font-medium">Latitud (°)</label>
                 <input
                   type="number"
                   step="0.000001"
                   value={siteA.lat ?? ''}
                   placeholder="En blanco"
                   onChange={(e) => handleCoordinateInput('A', 'lat', e.target.value)}
-                  className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-slate-100 placeholder-slate-600 font-mono focus:border-sky-500 focus:outline-none"
+                  className="w-full bg-white dark:bg-slate-900 border border-gray-300 dark:border-slate-700 rounded px-2 py-1 text-xs text-gray-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-600 font-mono focus:ring-2 focus:ring-blue-600 focus:border-blue-600 focus:outline-none"
                 />
               </div>
               <div>
-                <label className="text-[10px] text-slate-400 block mb-0.5">Longitud (°)</label>
+                <label className="text-[10px] text-gray-600 dark:text-slate-400 block mb-0.5 font-medium">Longitud (°)</label>
                 <input
                   type="number"
                   step="0.000001"
                   value={siteA.lon ?? ''}
                   placeholder="En blanco"
                   onChange={(e) => handleCoordinateInput('A', 'lon', e.target.value)}
-                  className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-slate-100 placeholder-slate-600 font-mono focus:border-sky-500 focus:outline-none"
+                  className="w-full bg-white dark:bg-slate-900 border border-gray-300 dark:border-slate-700 rounded px-2 py-1 text-xs text-gray-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-600 font-mono focus:ring-2 focus:ring-blue-600 focus:border-blue-600 focus:outline-none"
                 />
               </div>
               <div>
-                <label className="text-[10px] text-slate-400 block mb-0.5">Altura Torre (m)</label>
+                <label className="text-[10px] text-gray-600 dark:text-slate-400 block mb-0.5 font-medium">Altura Torre (m)</label>
                 <div className="flex items-center">
                   <button
                     type="button"
                     title="Bajar 1 m"
                     onClick={() => setSiteA({ height_m: Math.max(1, (siteA.height_m || 1) - 1) })}
-                    className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 active:bg-sky-600 text-slate-200 rounded-l border border-slate-700 font-bold text-xs select-none transition-colors cursor-pointer"
+                    className="px-2.5 py-1 bg-slate-200 hover:bg-slate-300 dark:bg-slate-700 dark:hover:bg-slate-600 active:bg-blue-600 text-slate-700 dark:text-slate-100 rounded-l border border-slate-300 dark:border-slate-600 font-bold text-xs select-none transition-colors cursor-pointer"
                   >
                     -
                   </button>
@@ -437,7 +437,7 @@ export const LinkHeader: React.FC = () => {
                     onChange={(e) =>
                       setSiteA({ height_m: Math.max(1, parseFloat(e.target.value) || 1) })
                     }
-                    className="w-full text-center bg-slate-900 border-y border-slate-700 py-1 text-xs text-slate-100 font-mono focus:border-sky-500 focus:outline-none"
+                    className="w-full text-center bg-white dark:bg-slate-900 border-y border-gray-300 dark:border-slate-700 py-1 text-xs text-gray-900 dark:text-slate-100 font-mono focus:ring-2 focus:ring-blue-600 focus:border-blue-600 focus:outline-none"
                   />
                   <button
                     type="button"
@@ -445,7 +445,7 @@ export const LinkHeader: React.FC = () => {
                     onClick={() =>
                       setSiteA({ height_m: Math.min(300, (siteA.height_m || 1) + 1) })
                     }
-                    className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 active:bg-sky-600 text-slate-200 rounded-r border border-slate-700 font-bold text-xs select-none transition-colors cursor-pointer"
+                    className="px-2.5 py-1 bg-slate-200 hover:bg-slate-300 dark:bg-slate-700 dark:hover:bg-slate-600 active:bg-blue-600 text-slate-700 dark:text-slate-100 rounded-r border border-slate-300 dark:border-slate-600 font-bold text-xs select-none transition-colors cursor-pointer"
                   >
                     +
                   </button>
@@ -455,10 +455,10 @@ export const LinkHeader: React.FC = () => {
           </div>
 
           {/* SITIO B / DESTINO */}
-          <div className="bg-slate-950/70 border border-red-900/50 rounded-xl p-3 flex flex-col gap-2">
+          <div className="bg-white dark:bg-slate-950/70 border border-gray-200 dark:border-slate-800 rounded-xl p-3 flex flex-col gap-2 shadow-sm">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2 flex-1 mr-2">
-                <span className="w-5 h-5 rounded-full bg-red-600 text-white text-[11px] font-bold flex items-center justify-center shrink-0">
+                <span className="w-5 h-5 rounded-full bg-rose-600 text-white text-[11px] font-bold flex items-center justify-center shrink-0">
                   {destLetter}
                 </span>
                 <input
@@ -466,14 +466,14 @@ export const LinkHeader: React.FC = () => {
                   value={siteB.name}
                   onChange={(e) => setSiteB({ name: e.target.value })}
                   placeholder={`Nombre Nodo ${destLetter} (ej. Sede Remota)`}
-                  className="w-full bg-transparent font-semibold text-red-200 placeholder-slate-500 text-xs focus:outline-none border-b border-transparent hover:border-slate-700 focus:border-red-500"
+                  className="w-full bg-transparent font-semibold text-gray-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 text-xs focus:outline-none border-b border-transparent hover:border-gray-300 dark:hover:border-slate-700 focus:border-rose-600"
                 />
               </div>
 
               <button
                 type="button"
                 onClick={() => openPasteModal('B')}
-                className="flex items-center gap-1 text-[11px] text-red-400 hover:text-red-300 bg-red-950/80 border border-red-800/80 px-2 py-0.5 rounded cursor-pointer shrink-0"
+                className="flex items-center gap-1 text-[11px] text-slate-700 dark:text-slate-100 bg-slate-200 hover:bg-slate-300 dark:bg-slate-700 dark:hover:bg-slate-600 px-2 py-0.5 rounded cursor-pointer shrink-0 transition-colors font-medium border border-transparent"
               >
                 <ClipboardPaste className="w-3 h-3" />
                 <span>Pegar Coords</span>
@@ -482,35 +482,35 @@ export const LinkHeader: React.FC = () => {
 
             <div className="grid grid-cols-3 gap-2">
               <div>
-                <label className="text-[10px] text-slate-400 block mb-0.5">Latitud (°)</label>
+                <label className="text-[10px] text-gray-600 dark:text-slate-400 block mb-0.5 font-medium">Latitud (°)</label>
                 <input
                   type="number"
                   step="0.000001"
                   value={siteB.lat ?? ''}
                   placeholder="En blanco"
                   onChange={(e) => handleCoordinateInput('B', 'lat', e.target.value)}
-                  className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-slate-100 placeholder-slate-600 font-mono focus:border-red-500 focus:outline-none"
+                  className="w-full bg-white dark:bg-slate-900 border border-gray-300 dark:border-slate-700 rounded px-2 py-1 text-xs text-gray-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-600 font-mono focus:ring-2 focus:ring-blue-600 focus:border-blue-600 focus:outline-none"
                 />
               </div>
               <div>
-                <label className="text-[10px] text-slate-400 block mb-0.5">Longitud (°)</label>
+                <label className="text-[10px] text-gray-600 dark:text-slate-400 block mb-0.5 font-medium">Longitud (°)</label>
                 <input
                   type="number"
                   step="0.000001"
                   value={siteB.lon ?? ''}
                   placeholder="En blanco"
                   onChange={(e) => handleCoordinateInput('B', 'lon', e.target.value)}
-                  className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-slate-100 placeholder-slate-600 font-mono focus:border-red-500 focus:outline-none"
+                  className="w-full bg-white dark:bg-slate-900 border border-gray-300 dark:border-slate-700 rounded px-2 py-1 text-xs text-gray-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-600 font-mono focus:ring-2 focus:ring-blue-600 focus:border-blue-600 focus:outline-none"
                 />
               </div>
               <div>
-                <label className="text-[10px] text-slate-400 block mb-0.5">Altura Torre (m)</label>
+                <label className="text-[10px] text-gray-600 dark:text-slate-400 block mb-0.5 font-medium">Altura Torre (m)</label>
                 <div className="flex items-center">
                   <button
                     type="button"
                     title="Bajar 1 m"
                     onClick={() => setSiteB({ height_m: Math.max(1, (siteB.height_m || 1) - 1) })}
-                    className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 active:bg-red-600 text-slate-200 rounded-l border border-slate-700 font-bold text-xs select-none transition-colors cursor-pointer"
+                    className="px-2.5 py-1 bg-slate-200 hover:bg-slate-300 dark:bg-slate-700 dark:hover:bg-slate-600 active:bg-rose-600 text-slate-700 dark:text-slate-100 rounded-l border border-slate-300 dark:border-slate-600 font-bold text-xs select-none transition-colors cursor-pointer"
                   >
                     -
                   </button>
@@ -523,7 +523,7 @@ export const LinkHeader: React.FC = () => {
                     onChange={(e) =>
                       setSiteB({ height_m: Math.max(1, parseFloat(e.target.value) || 1) })
                     }
-                    className="w-full text-center bg-slate-900 border-y border-slate-700 py-1 text-xs text-slate-100 font-mono focus:border-red-500 focus:outline-none"
+                    className="w-full text-center bg-white dark:bg-slate-900 border-y border-gray-300 dark:border-slate-700 py-1 text-xs text-gray-900 dark:text-slate-100 font-mono focus:ring-2 focus:ring-blue-600 focus:border-blue-600 focus:outline-none"
                   />
                   <button
                     type="button"
@@ -531,7 +531,7 @@ export const LinkHeader: React.FC = () => {
                     onClick={() =>
                       setSiteB({ height_m: Math.min(300, (siteB.height_m || 1) + 1) })
                     }
-                    className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 active:bg-red-600 text-slate-200 rounded-r border border-slate-700 font-bold text-xs select-none transition-colors cursor-pointer"
+                    className="px-2.5 py-1 bg-slate-200 hover:bg-slate-300 dark:bg-slate-700 dark:hover:bg-slate-600 active:bg-rose-600 text-slate-700 dark:text-slate-100 rounded-r border border-slate-300 dark:border-slate-600 font-bold text-xs select-none transition-colors cursor-pointer"
                   >
                     +
                   </button>
@@ -544,10 +544,10 @@ export const LinkHeader: React.FC = () => {
 
       {/* Modal Inteligente de Pegado de Coordenadas */}
       {pasteModalOpen && (
-        <div className="fixed inset-0 z-[9999] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-slate-700 rounded-xl max-w-md w-full p-5 shadow-2xl flex flex-col gap-3">
-            <div className="flex items-center justify-between pb-2 border-b border-slate-800">
-              <h3 className="text-sm font-bold text-white flex items-center gap-2">
+        <div className="fixed inset-0 z-[9999] bg-slate-950/60 dark:bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl max-w-md w-full p-5 shadow-2xl flex flex-col gap-3">
+            <div className="flex items-center justify-between pb-2 border-b border-slate-200 dark:border-slate-800">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
                 <MapPin className="w-4 h-4 text-sky-400" />
                 Pegar Coordenadas para Sitio {targetSite === 'A' ? originLetter : destLetter}
               </h3>
