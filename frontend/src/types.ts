@@ -40,6 +40,8 @@ export interface Antenna {
   notas?: string | null;
 }
 
+export type TopologyMode = 'PTP_MULTIHOP' | 'PMP';
+
 export interface SiteConfig {
   name: string;
   lat: number | null;
@@ -287,4 +289,146 @@ export interface ChainHopReportConfig {
   capacidad_requerida_mbps: number;
   margen_disponibilidad_min_db: number;
   puntos: ProfilePoint[];
+}
+
+// =============================================================================
+// MODELOS PARA IMPORTADOR KMZ, PROYECTO NATIVO (.ansp) Y MULTIPUNTO (PMP)
+// =============================================================================
+
+export interface KmzPlacemark {
+  name: string;
+  lat: number;
+  lon: number;
+}
+
+export interface PmpCpeNode {
+  id: string;
+  name: string;
+  lat: number | null;
+  lon: number | null;
+  height_m: number;
+  radio_id?: number | null;
+  antenna_id?: number | null;
+}
+
+export interface PmpApInput {
+  name: string;
+  lat: number;
+  lon: number;
+  height_m: number;
+  radio_id?: number | null;
+  antenna_id?: number | null;
+  antenna_gain_dbi: number;
+  potencia_tx_dbm: number;
+  frecuencia_ghz: number;
+  ancho_canal_mhz: number;
+  perdidas_adicionales_db: number;
+  factor_k: number;
+  margen_disponibilidad_min_db: number;
+  sensibilidad_rx_dbm: number;
+}
+
+export interface PmpCpeInput {
+  cpe_id: string;
+  name: string;
+  lat: number;
+  lon: number;
+  height_m: number;
+  radio_id?: number | null;
+  antenna_id?: number | null;
+  antenna_gain_dbi: number;
+  sensibilidad_rx_dbm?: number | null;
+}
+
+export interface PmpCpeBudgetResult {
+  cpe_id: string;
+  cpe_name: string;
+  ap_name: string;
+  lat: number;
+  lon: number;
+  height_m: number;
+  distancia_km: number;
+  azimut_ap_cpe_deg: number;
+  azimut_cpe_ap_deg: number;
+  despeje_minimo_m: number;
+  puntos_obstruidos: number;
+  estado_los: 'DESPEJADO' | 'ADVERTENCIA_FRESNEL' | 'OBSTRUIDO' | string;
+  fspl_db: number;
+  eirp_ap_dbm: number;
+  nivel_rx_dbm: number;
+  sensibilidad_rx_dbm: number;
+  fade_margin_db: number;
+  margen_requerido_99_99_db: number;
+  disponibilidad_itu_pct: number;
+  tiempo_fuera_servicio_min_anual: number;
+  cumple_99_99: boolean;
+  modulacion_alcanzable: string;
+  modo_mcs_alcanzable: string;
+  capacidad_util_mbps: number;
+  profile: ProfileResponse;
+  budget: RFBudgetResponse;
+}
+
+export interface PmpBudgetResponse {
+  ap_name: string;
+  total_cpes: number;
+  cpes_despejados_los: number;
+  cpes_cumplen_99_99: number;
+  disponibilidad_minima_pct: number;
+  capacidad_promedio_mbps: number;
+  evaluacion_sector: string;
+  results: PmpCpeBudgetResult[];
+}
+
+export interface EquipmentIdentitySnapshot {
+  fabricante: string;
+  modelo: string;
+}
+
+export interface AnsProjectFile {
+  format: 'ANSLINKS_PROJECT';
+  version: string;
+  saved_at: string;
+  project_name: string;
+  state: {
+    topologyMode: TopologyMode;
+    siteA: SiteConfig;
+    siteB: SiteConfig;
+    sites: SiteConfig[];
+    activeHopIndex: number;
+    pmpAp: SiteConfig;
+    pmpCpes: PmpCpeNode[];
+    activeCpeId: string;
+    freqGhz: number;
+    factorK: number;
+    samples: number;
+    smoothing: boolean;
+    selectedRadioAId: number | null;
+    selectedRadioBId: number | null;
+    selectedAntennaAId: number | null;
+    selectedAntennaBId: number | null;
+    equipmentSnapshots?: {
+      radioA?: EquipmentIdentitySnapshot | null;
+      radioB?: EquipmentIdentitySnapshot | null;
+      antennaA?: EquipmentIdentitySnapshot | null;
+      antennaB?: EquipmentIdentitySnapshot | null;
+    };
+    symmetricEquipment: boolean;
+    txPowerDbm: number;
+    channelMhz: number;
+    requiredCapacityMbps: number;
+    additionalLossesDb: number;
+    rxSensitivityDbm: number;
+    minFadeMarginDb: number;
+    obstacles: ManualObstacle[];
+    exclusionZones: ExclusionZone[];
+    pointTreeOverrides: Record<number, number>;
+    pointBuildingOverrides: Record<number, number>;
+    eeProject: string;
+    profile?: ProfileResponse | null;
+    budget?: RFBudgetResponse | null;
+    chainProfile?: ChainProfileResponse | null;
+    chainBudget?: ChainRFBudgetResponse | null;
+    pmpResults?: PmpBudgetResponse | null;
+  };
 }

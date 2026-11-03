@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import {
+  AnsProjectFile,
   Antenna,
   areAllSitesValid,
   ChainProfileResponse,
@@ -8,10 +9,14 @@ import {
   ExclusionZone,
   hasValidSiteCoords,
   ManualObstacle,
+  PmpBudgetResponse,
+  PmpCpeInput,
+  PmpCpeNode,
   ProfileResponse,
   Radio,
   RFBudgetResponse,
   SiteConfig,
+  TopologyMode,
   ValidatedSiteConfig,
 } from '../types';
 import {
@@ -19,6 +24,7 @@ import {
   computeChainProfile,
   computeChainRFBudget,
   computeElevationProfile,
+  computePmpBudget,
   computeRFBudget,
   fetchAntennas,
   fetchRadios,
@@ -36,8 +42,53 @@ export function createBlankSite(heightM: number = 24.0): SiteConfig {
   };
 }
 
+export function createBlankCpeNode(
+  index: number,
+  custom?: Partial<PmpCpeNode>
+): PmpCpeNode {
+  const letter = String.fromCharCode(66 + Math.max(0, index)); // 0 -> B, 1 -> C, 2 -> D...
+  return {
+    id: custom?.id || `cpe_${Date.now()}_${index}_${Math.random().toString(36).slice(2, 6)}`,
+    name: custom?.name ?? `Nodo ${letter}`,
+    lat: custom?.lat ?? null,
+    lon: custom?.lon ?? null,
+    height_m: custom?.height_m ?? 15.0,
+    radio_id: custom?.radio_id ?? null,
+    antenna_id: custom?.antenna_id ?? null,
+  };
+}
+
+export function hasValidCpeCoords(
+  cpe?: PmpCpeNode | null
+): cpe is PmpCpeNode & { lat: number; lon: number } {
+  if (!cpe) return false;
+  return (
+    typeof cpe.lat === 'number' &&
+    Number.isFinite(cpe.lat) &&
+    cpe.lat >= -90 &&
+    cpe.lat <= 90 &&
+    typeof cpe.lon === 'number' &&
+    Number.isFinite(cpe.lon) &&
+    cpe.lon >= -180 &&
+    cpe.lon <= 180
+  );
+}
+
+function cpeToSiteConfig(cpe?: PmpCpeNode | null): SiteConfig {
+  if (!cpe) return createBlankSite(15.0);
+  return {
+    name: cpe.name,
+    lat: cpe.lat,
+    lon: cpe.lon,
+    height_m: cpe.height_m,
+  };
+}
+
 interface LinkState {
-  // Sitios A y B (compatibilidad directa con salto activo)
+  // Modo de Topología Activo (Coexistencia estricta PTP_MULTIHOP | PMP)
+  topologyMode: TopologyMode;
+
+  // Sitios A y B (compatibilidad directa con salto activo o enlace AP->CPE activo)
   siteA: SiteConfig;
   siteB: SiteConfig;
 
@@ -48,6 +99,14 @@ interface LinkState {
   chainBudget: ChainRFBudgetResponse | null;
   loadingChain: boolean;
   chainError: string | null;
+
+  // Estado Multipunto Radial (PMP: Estación Base AP -> Múltiples CPEs)
+  pmpAp: SiteConfig;
+  pmpCpes: PmpCpeNode[];
+  activeCpeId: string;
+  pmpResults: PmpBudgetResponse | null;
+  loadingPmp: boolean;
+  pmpError: string | null;
 
   // Parámetros de Propagación
   freqGhz: number;
@@ -73,7 +132,7 @@ interface LinkState {
   rxSensitivityDbm: number;
   minFadeMarginDb: number;
 
-  // Resultados de Cálculos
+  // Resultados de Cálculos del enlace en inspección activa
   profile: ProfileResponse | null;
   loadingProfile: boolean;
   profileError: string | null;
@@ -90,7 +149,25 @@ interface LinkState {
   selectedSampleIndex: number | null;
   eeProject: string;
 
-  // Acciones
+  // Acciones de Topología, Proyectos Nativos (.ansp) e Importación KMZ
+  setTopologyMode: (mode: TopologyMode) => void;
+  setPmpAp: (updates: Partial<SiteConfig>) => void;
+  addPmpCpe: (custom?: Partial<PmpCpeNode>) => string;
+  updatePmpCpe: (cpeId: string, updates: Partial<PmpCpeNode>) => void;
+  removePmpCpe: (cpeId: string) => void;
+  setActiveCpeId: (cpeId: string) => void;
+  recalculatePmp: () => Promise<void>;
+
+  exportProjectAnsp: (customProjectName?: string) => AnsProjectFile;
+  loadProjectAnsp: (rawPayload: any) => { ok: boolean; projectName: string; error?: string };
+  applyKmzToPtpSites: (assignedSites: SiteConfig[]) => void;
+  applyKmzToPmp: (
+    apSite: SiteConfig | null,
+    newCpes: PmpCpeNode[],
+    replaceExistingCpes?: boolean
+  ) => void;
+
+  // Acciones PTP & Generales
   setSiteA: (updates: Partial<SiteConfig>) => void;
   setSiteB: (updates: Partial<SiteConfig>) => void;
   clearSites: () => void;
@@ -204,8 +281,7 @@ export function getRadioRxSensitivity(radio?: Radio, channelMhz: number = 80): n
 
 /**
  * Recalcula instantáneamente la geometría del perfil (LOS, curvatura, Fresnel, árboles, edificios y despejes)
- * en el frontend (0 ms de latencia) ante cambios de altura de antenas, factor K o edición de árboles/edificios,
- * sin necesidad de re-consultar las cotas de terreno ni esperar al backend.
+ * en el frontend (0 ms de latencia) ante cambios de altura de antenas, factor K o edición de árboles/edificios.
  */
 function recalculateProfileHeights(
   profile: ProfileResponse,
@@ -239,21 +315,17 @@ function recalculateProfileHeights(
     const d1 = p.distancia_km;
     const d2 = Math.max(totalDist - d1, 0);
 
-    // Línea de vista recta geométrica (haz electromagnético recto idéntico a LinkPlanner)
     const losStraight = endpointA + (endpointB - endpointA) * (d1 / totalDist);
 
-    // Abombamiento terrestre en metros sobre el terreno (WGS-84 / ITU-R P.530-17)
     const bulgeK = ((d1 * d2) / (2.0 * earthRadiusKm * kEff)) * 1000.0;
     const bulgeWorst = ((d1 * d2) / (2.0 * earthRadiusKm * kWorst)) * 1000.0;
 
-    // Radio de la primera zona de Fresnel (60%) proyectado simétricamente sobre LOS recta
     const f1 = 17.32 * Math.sqrt((d1 * d2) / (Math.max(freqGhz, 0.1) * totalDist));
     const fresnel60 = 0.60 * f1;
 
     const fresnelUpper = losStraight + fresnel60;
     const fresnelLower = losStraight - fresnel60;
 
-    // Cota del obstáculo con abombamiento terrestre aplicado sobre el terreno
     const treeH = Math.max(0, p.altura_arbol_m || 0);
     let bldgH = Math.max(0, p.altura_edificio_m || 0);
 
@@ -267,7 +339,6 @@ function recalculateProfileHeights(
     const obsTop = p.elevacion_terreno_m + bulgeK + Math.max(treeH, bldgH);
     const obsTopWorst = p.elevacion_terreno_m + bulgeWorst + Math.max(treeH, bldgH);
 
-    // Holguras respecto a LOS recta (con K crítico) y 60% Fresnel
     const margenLos = Math.round((losStraight - obsTopWorst) * 100) / 100;
     const margenFresnel = Math.round((fresnelLower - obsTop) * 100) / 100;
     const clearance = Math.min(margenLos, margenFresnel);
@@ -322,9 +393,14 @@ function recalculateProfileHeights(
   };
 }
 
+const initialCpe1 = createBlankCpeNode(0, { id: 'cpe_init_b', name: 'Nodo B' });
+const initialCpe2 = createBlankCpeNode(1, { id: 'cpe_init_c', name: 'Nodo C' });
+
 export const useLinkStore = create<LinkState>()(
   persist(
     (set, get) => ({
+      topologyMode: 'PTP_MULTIHOP',
+
       // Nodos inicialmente en blanco (sin coordenadas quemadas); se persisten en localStorage conforme el usuario trabaja
       siteA: createBlankSite(24.0),
       siteB: createBlankSite(30.0),
@@ -336,6 +412,14 @@ export const useLinkStore = create<LinkState>()(
       chainBudget: null,
       loadingChain: false,
       chainError: null,
+
+      // Estado Multipunto Radial (PMP: AP -> Múltiples CPEs)
+      pmpAp: { name: 'Estación Base (AP)', lat: null, lon: null, height_m: 30.0 },
+      pmpCpes: [initialCpe1, initialCpe2],
+      activeCpeId: initialCpe1.id,
+      pmpResults: null,
+      loadingPmp: false,
+      pmpError: null,
 
       freqGhz: 6.14,
       factorK: 1.333,
@@ -373,8 +457,766 @@ export const useLinkStore = create<LinkState>()(
       selectedSampleIndex: null,
       eeProject: 'proyecto-radio-enlace',
 
-      // Actualizar Sitio A (con recálculo automático reactivo si cambia la altura)
+      // =======================================================================
+      // CAMBIO DE TOPOLOGÍA: PTP_MULTIHOP <-> PMP (COEXISTENCIA ESTRICTA)
+      // =======================================================================
+      setTopologyMode: (mode) => {
+        const state = get();
+        if (mode === state.topologyMode) return;
+
+        if (mode === 'PMP') {
+          let nextAp = state.pmpAp;
+          let nextCpes = state.pmpCpes.length > 0 ? [...state.pmpCpes] : [createBlankCpeNode(0)];
+
+          // Si el usuario aún no ha ingresado datos en PMP pero ya ubicó sitios en PTP, inicializar PMP suavemente sin alterar sites[]
+          const pmpIsBlank =
+            !hasValidSiteCoords(state.pmpAp) && state.pmpCpes.every((c) => !hasValidCpeCoords(c));
+          if (pmpIsBlank && state.sites.some((s) => hasValidSiteCoords(s))) {
+            const firstSite = state.sites[0];
+            nextAp = {
+              name: firstSite.name.trim() || 'Estación Base (AP)',
+              lat: firstSite.lat,
+              lon: firstSite.lon,
+              height_m: firstSite.height_m || 30.0,
+            };
+            const otherSites = state.sites.slice(1);
+            if (otherSites.length > 0) {
+              nextCpes = otherSites.map((s, idx) =>
+                createBlankCpeNode(idx, {
+                  id: state.pmpCpes[idx]?.id || `cpe_sync_${idx}`,
+                  name: s.name.trim() || `Nodo ${String.fromCharCode(66 + idx)}`,
+                  lat: s.lat,
+                  lon: s.lon,
+                  height_m: s.height_m || 15.0,
+                })
+              );
+            }
+          }
+
+          const targetCpe =
+            nextCpes.find((c) => c.id === state.activeCpeId) || nextCpes[0];
+          const cachedRes = state.pmpResults?.results.find((r) => r.cpe_id === targetCpe.id);
+
+          set({
+            topologyMode: 'PMP',
+            pmpAp: nextAp,
+            pmpCpes: nextCpes,
+            activeCpeId: targetCpe.id,
+            siteA: nextAp,
+            siteB: cpeToSiteConfig(targetCpe),
+            profile: cachedRes ? cachedRes.profile : null,
+            budget: cachedRes ? cachedRes.budget : null,
+            profileError: null,
+            budgetError: null,
+          });
+
+          if (hasValidSiteCoords(nextAp) && nextCpes.some((c) => hasValidCpeCoords(c))) {
+            get().recalculatePmp();
+          }
+        } else {
+          // Retornar a PTP_MULTIHOP preservando intacta toda la cadena A -> B -> C
+          const hopIdx = Math.min(
+            Math.max(0, state.activeHopIndex),
+            Math.max(0, state.sites.length - 2)
+          );
+          const restoredA = state.sites[hopIdx] || createBlankSite(24.0);
+          const restoredB = state.sites[hopIdx + 1] || createBlankSite(30.0);
+
+          set({
+            topologyMode: 'PTP_MULTIHOP',
+            activeHopIndex: hopIdx,
+            siteA: restoredA,
+            siteB: restoredB,
+            profile: null,
+            budget: null,
+            profileError: null,
+            budgetError: null,
+          });
+
+          if (hasValidSiteCoords(restoredA) && hasValidSiteCoords(restoredB)) {
+            get().recalculateProfile();
+          }
+          if (state.sites.length > 2 && areAllSitesValid(state.sites)) {
+            get().recalculateChain();
+          }
+        }
+      },
+
+      // =======================================================================
+      // ACCIONES MULTIPUNTO RADIAL (PMP: AP -> MÚLTIPLES CPEs)
+      // =======================================================================
+      setPmpAp: (updates) => {
+        set((state) => {
+          const nextAp = { ...state.pmpAp, ...updates };
+          const isPmp = state.topologyMode === 'PMP';
+          let nextProfile = state.profile;
+          let nextBudget = state.budget;
+
+          if (isPmp) {
+            const activeCpe = state.pmpCpes.find((c) => c.id === state.activeCpeId);
+            if (!hasValidSiteCoords(nextAp) || !hasValidCpeCoords(activeCpe)) {
+              nextProfile = null;
+              nextBudget = null;
+            } else if (
+              updates.height_m !== undefined &&
+              state.profile &&
+              state.profile.puntos &&
+              state.profile.puntos.length > 0
+            ) {
+              nextProfile = recalculateProfileHeights(
+                state.profile,
+                nextAp.height_m,
+                activeCpe.height_m,
+                state.factorK,
+                state.freqGhz,
+                state.obstacles
+              );
+            }
+          }
+
+          return {
+            pmpAp: nextAp,
+            siteA: isPmp ? nextAp : state.siteA,
+            profile: isPmp ? nextProfile : state.profile,
+            budget: isPmp ? nextBudget : state.budget,
+          };
+        });
+
+        if (updates.height_m !== undefined && get().topologyMode === 'PMP') {
+          get().recalculatePmp();
+        }
+      },
+
+      addPmpCpe: (custom) => {
+        const state = get();
+        const newCpe = createBlankCpeNode(state.pmpCpes.length, custom);
+        const nextCpes = [...state.pmpCpes, newCpe];
+        const isPmp = state.topologyMode === 'PMP';
+
+        set({
+          pmpCpes: nextCpes,
+          activeCpeId: newCpe.id,
+          siteB: isPmp ? cpeToSiteConfig(newCpe) : state.siteB,
+          profile: isPmp ? null : state.profile,
+          budget: isPmp ? null : state.budget,
+        });
+
+        if (hasValidSiteCoords(state.pmpAp) && hasValidCpeCoords(newCpe)) {
+          get().recalculatePmp();
+        }
+        return newCpe.id;
+      },
+
+      updatePmpCpe: (cpeId, updates) => {
+        set((state) => {
+          const nextCpes = state.pmpCpes.map((c) =>
+            c.id === cpeId ? { ...c, ...updates } : c
+          );
+          const updatedCpe = nextCpes.find((c) => c.id === cpeId);
+          const isPmpActive = state.topologyMode === 'PMP' && state.activeCpeId === cpeId;
+
+          let nextProfile = state.profile;
+          let nextBudget = state.budget;
+
+          if (isPmpActive && updatedCpe) {
+            if (!hasValidSiteCoords(state.pmpAp) || !hasValidCpeCoords(updatedCpe)) {
+              nextProfile = null;
+              nextBudget = null;
+            } else if (
+              updates.height_m !== undefined &&
+              state.profile &&
+              state.profile.puntos &&
+              state.profile.puntos.length > 0
+            ) {
+              nextProfile = recalculateProfileHeights(
+                state.profile,
+                state.pmpAp.height_m,
+                updatedCpe.height_m,
+                state.factorK,
+                state.freqGhz,
+                state.obstacles
+              );
+            }
+          }
+
+          return {
+            pmpCpes: nextCpes,
+            siteB: isPmpActive && updatedCpe ? cpeToSiteConfig(updatedCpe) : state.siteB,
+            profile: isPmpActive ? nextProfile : state.profile,
+            budget: isPmpActive ? nextBudget : state.budget,
+          };
+        });
+
+        if (updates.height_m !== undefined) {
+          get().recalculatePmp();
+        }
+      },
+
+      removePmpCpe: (cpeId) => {
+        const state = get();
+        if (state.pmpCpes.length <= 1) return;
+
+        const nextCpes = state.pmpCpes.filter((c) => c.id !== cpeId);
+        const nextActive =
+          state.activeCpeId === cpeId ? nextCpes[0] : nextCpes.find((c) => c.id === state.activeCpeId) || nextCpes[0];
+        const nextResults = state.pmpResults
+          ? {
+              ...state.pmpResults,
+              total_cpes: state.pmpResults.results.filter((r) => r.cpe_id !== cpeId).length,
+              results: state.pmpResults.results.filter((r) => r.cpe_id !== cpeId),
+            }
+          : null;
+        const cachedActive = nextResults?.results.find((r) => r.cpe_id === nextActive.id);
+        const isPmp = state.topologyMode === 'PMP';
+
+        set({
+          pmpCpes: nextCpes,
+          activeCpeId: nextActive.id,
+          pmpResults: nextResults && nextResults.results.length > 0 ? nextResults : null,
+          siteB: isPmp ? cpeToSiteConfig(nextActive) : state.siteB,
+          profile: isPmp ? (cachedActive ? cachedActive.profile : null) : state.profile,
+          budget: isPmp ? (cachedActive ? cachedActive.budget : null) : state.budget,
+        });
+
+        if (hasValidSiteCoords(state.pmpAp) && nextCpes.some((c) => hasValidCpeCoords(c))) {
+          get().recalculatePmp();
+        }
+      },
+
+      setActiveCpeId: (cpeId) => {
+        const state = get();
+        const target = state.pmpCpes.find((c) => c.id === cpeId);
+        if (!target) return;
+
+        const cached = state.pmpResults?.results.find((r) => r.cpe_id === cpeId);
+        const isPmp = state.topologyMode === 'PMP';
+
+        let syncedProfile: ProfileResponse | null = null;
+        if (cached && cached.profile) {
+          syncedProfile = recalculateProfileHeights(
+            cached.profile,
+            state.pmpAp.height_m,
+            target.height_m,
+            state.factorK,
+            state.freqGhz,
+            state.obstacles
+          );
+        }
+
+        set({
+          activeCpeId: cpeId,
+          siteA: isPmp ? state.pmpAp : state.siteA,
+          siteB: isPmp ? cpeToSiteConfig(target) : state.siteB,
+          profile: isPmp ? syncedProfile : state.profile,
+          budget: isPmp ? (cached ? cached.budget : null) : state.budget,
+          profileError: null,
+          budgetError: null,
+        });
+
+        if (isPmp && !cached && hasValidSiteCoords(state.pmpAp) && hasValidCpeCoords(target)) {
+          get().recalculatePmp();
+        }
+      },
+
+      recalculatePmp: async () => {
+        const state = get();
+        const {
+          pmpAp,
+          pmpCpes,
+          activeCpeId,
+          radios,
+          antennas,
+          selectedRadioAId,
+          selectedRadioBId,
+          selectedAntennaAId,
+          selectedAntennaBId,
+          symmetricEquipment,
+          freqGhz,
+          channelMhz,
+          txPowerDbm,
+          additionalLossesDb,
+          factorK,
+          minFadeMarginDb,
+          samples,
+          smoothing,
+          exclusionZones,
+          obstacles,
+          pointTreeOverrides,
+          pointBuildingOverrides,
+          eeProject,
+        } = state;
+
+        const validCpes = pmpCpes.filter((c): c is PmpCpeNode & { lat: number; lon: number } =>
+          hasValidCpeCoords(c)
+        );
+
+        if (!hasValidSiteCoords(pmpAp) || validCpes.length === 0) {
+          set((curr) => ({
+            pmpResults: null,
+            loadingPmp: false,
+            pmpError: null,
+            profile: curr.topologyMode === 'PMP' ? null : curr.profile,
+            budget: curr.topologyMode === 'PMP' ? null : curr.budget,
+            loadingProfile: curr.topologyMode === 'PMP' ? false : curr.loadingProfile,
+          }));
+          return;
+        }
+
+        const rA = radios.find((r) => r.id === selectedRadioAId);
+        const effRadioBId = symmetricEquipment ? selectedRadioAId : selectedRadioBId;
+        const rB = radios.find((r) => r.id === effRadioBId) || rA;
+
+        const aA = antennas.find((a) => a.id === selectedAntennaAId);
+        const effAntBId = symmetricEquipment ? selectedAntennaAId : selectedAntennaBId;
+        const aB = antennas.find((a) => a.id === effAntBId) || aA;
+
+        const gainAp = aA ? aA.ganancia_dbi : (rA?.ganancia_integrada_dbi ?? 17.0);
+        const gainCpeDefault = aB ? aB.ganancia_dbi : (rB?.ganancia_integrada_dbi ?? 25.0);
+
+        const sensAp = getRadioRxSensitivity(rA, channelMhz);
+        const sensCpe = getRadioRxSensitivity(rB, channelMhz);
+
+        const cpeInputs: PmpCpeInput[] = validCpes.map((c, idx) => {
+          const customAnt = c.antenna_id ? antennas.find((a) => a.id === c.antenna_id) : undefined;
+          const customRad = c.radio_id ? radios.find((r) => r.id === c.radio_id) : undefined;
+          return {
+            cpe_id: c.id,
+            name: c.name.trim() || `Nodo ${String.fromCharCode(66 + idx)}`,
+            lat: c.lat,
+            lon: c.lon,
+            height_m: c.height_m || 15.0,
+            radio_id: c.radio_id ?? effRadioBId,
+            antenna_id: c.antenna_id ?? effAntBId,
+            antenna_gain_dbi: customAnt ? customAnt.ganancia_dbi : gainCpeDefault,
+            sensibilidad_rx_dbm: customRad
+              ? getRadioRxSensitivity(customRad, channelMhz)
+              : Math.max(sensAp, sensCpe),
+          };
+        });
+
+        set((curr) => ({
+          loadingPmp: true,
+          pmpError: null,
+          loadingProfile: curr.topologyMode === 'PMP' ? true : curr.loadingProfile,
+          profileError: curr.topologyMode === 'PMP' ? null : curr.profileError,
+        }));
+
+        try {
+          const pmpResp = await computePmpBudget({
+            ap: {
+              name: pmpAp.name.trim() || 'Estación Base (AP)',
+              lat: pmpAp.lat,
+              lon: pmpAp.lon,
+              height_m: pmpAp.height_m || 30.0,
+              radio_id: selectedRadioAId,
+              antenna_id: selectedAntennaAId,
+              antenna_gain_dbi: gainAp,
+              potencia_tx_dbm: txPowerDbm,
+              frecuencia_ghz: freqGhz,
+              ancho_canal_mhz: channelMhz,
+              perdidas_adicionales_db: additionalLossesDb,
+              factor_k: factorK,
+              margen_disponibilidad_min_db: minFadeMarginDb,
+              sensibilidad_rx_dbm: sensAp,
+            },
+            cpes: cpeInputs,
+            samples_per_cpe: Math.min(256, Math.max(64, samples)),
+            suavizado: smoothing,
+          });
+
+          const latestState = get();
+          const activeResult =
+            pmpResp.results.find((r) => r.cpe_id === latestState.activeCpeId) ||
+            pmpResp.results[0] ||
+            null;
+
+          let activeProfile = activeResult ? activeResult.profile : null;
+
+          // Enriquecer con dosel arbóreo y edificaciones 2.5D el CPE activo si estamos en modo PMP
+          if (
+            latestState.topologyMode === 'PMP' &&
+            activeProfile &&
+            activeProfile.puntos &&
+            activeProfile.puntos.length > 0
+          ) {
+            try {
+              const canopyRes = await computeCanopyProfile({
+                puntos: activeProfile.puntos,
+                exclusiones: exclusionZones.map((z) => ({
+                  inicio_km: z.inicio_km,
+                  fin_km: z.fin_km,
+                })),
+                sobreescrituras_puntuales: pointTreeOverrides,
+                sobreescrituras_edificios_puntuales: pointBuildingOverrides,
+                obstaculos_manuales: obstacles
+                  .filter((o) => o.activo)
+                  .map((o) => ({
+                    distancia_km: o.distancia_km,
+                    altura_m: o.altura_m,
+                    ancho_m: o.ancho_m,
+                    nombre: o.nombre,
+                  })),
+                ee_project: eeProject,
+              });
+              activeProfile = {
+                ...activeProfile,
+                puntos: canopyRes.puntos,
+                resumen_despeje: {
+                  ...activeProfile.resumen_despeje,
+                  puntos_con_obstruccion: canopyRes.total_obstrucciones_los,
+                  estado_linea_vista: canopyRes.estado_general,
+                },
+              };
+              if (activeResult) {
+                activeResult.profile = activeProfile;
+                activeResult.puntos_obstruidos = canopyRes.total_obstrucciones_los;
+                if (canopyRes.total_obstrucciones_los > 0) {
+                  activeResult.estado_los = 'OBSTRUIDO';
+                } else if (canopyRes.total_intrusiones_fresnel > 0) {
+                  activeResult.estado_los = 'ADVERTENCIA_FRESNEL';
+                }
+              }
+            } catch {
+              // Conservar perfil topográfico limpio si GEE no está configurado localmente
+            }
+          }
+
+          set((curr) => ({
+            pmpResults: pmpResp,
+            loadingPmp: false,
+            loadingProfile: false,
+            activeCpeId: activeResult ? activeResult.cpe_id : activeCpeId,
+            profile: curr.topologyMode === 'PMP' ? activeProfile : curr.profile,
+            budget: curr.topologyMode === 'PMP' ? (activeResult?.budget ?? null) : curr.budget,
+          }));
+        } catch (err: any) {
+          console.error('Error calculando sector PMP:', err);
+          const msg =
+            err?.response?.data?.detail ||
+            'Error calculando presupuesto Multipunto (PMP). Verifica las coordenadas e intenta nuevamente.';
+          set((curr) => ({
+            loadingPmp: false,
+            pmpError: msg,
+            loadingProfile: curr.topologyMode === 'PMP' ? false : curr.loadingProfile,
+            profileError: curr.topologyMode === 'PMP' ? msg : curr.profileError,
+          }));
+        }
+      },
+
+      // =======================================================================
+      // GUARDAR Y CARGAR PROYECTO NATIVO (.ansp) + ASIGNACIÓN DE KMZ
+      // =======================================================================
+      exportProjectAnsp: (customProjectName) => {
+        const st = get();
+        const rA = st.radios.find((r) => r.id === st.selectedRadioAId);
+        const rB = st.radios.find((r) => r.id === st.selectedRadioBId);
+        const aA = st.antennas.find((a) => a.id === st.selectedAntennaAId);
+        const aB = st.antennas.find((a) => a.id === st.selectedAntennaBId);
+
+        let defaultName = 'Proyecto_ANSLINKS';
+        if (st.topologyMode === 'PMP') {
+          const apLabel = (st.pmpAp.name || 'AP').trim();
+          defaultName = `Sector_PMP_${apLabel}`;
+        } else if (st.sites.length > 2) {
+          const first = (st.sites[0]?.name || 'Sitio_A').trim();
+          const last = (st.sites[st.sites.length - 1]?.name || 'Destino').trim();
+          defaultName = `Red_MultiSalto_${first}_a_${last}`;
+        } else {
+          const sA = (st.siteA.name || 'Nodo_A').trim();
+          const sB = (st.siteB.name || 'Nodo_B').trim();
+          defaultName = `Enlace_${sA}_a_${sB}`;
+        }
+
+        return {
+          format: 'ANSLINKS_PROJECT',
+          version: '2.0',
+          saved_at: new Date().toISOString(),
+          project_name: (customProjectName || defaultName).trim(),
+          state: {
+            topologyMode: st.topologyMode,
+            siteA: st.siteA,
+            siteB: st.siteB,
+            sites: st.sites,
+            activeHopIndex: st.activeHopIndex,
+            pmpAp: st.pmpAp,
+            pmpCpes: st.pmpCpes,
+            activeCpeId: st.activeCpeId,
+            freqGhz: st.freqGhz,
+            factorK: st.factorK,
+            samples: st.samples,
+            smoothing: st.smoothing,
+            selectedRadioAId: st.selectedRadioAId,
+            selectedRadioBId: st.selectedRadioBId,
+            selectedAntennaAId: st.selectedAntennaAId,
+            selectedAntennaBId: st.selectedAntennaBId,
+            equipmentSnapshots: {
+              radioA: rA ? { fabricante: rA.fabricante, modelo: rA.modelo } : null,
+              radioB: rB ? { fabricante: rB.fabricante, modelo: rB.modelo } : null,
+              antennaA: aA ? { fabricante: aA.fabricante, modelo: aA.modelo } : null,
+              antennaB: aB ? { fabricante: aB.fabricante, modelo: aB.modelo } : null,
+            },
+            symmetricEquipment: st.symmetricEquipment,
+            txPowerDbm: st.txPowerDbm,
+            channelMhz: st.channelMhz,
+            requiredCapacityMbps: st.requiredCapacityMbps,
+            additionalLossesDb: st.additionalLossesDb,
+            rxSensitivityDbm: st.rxSensitivityDbm,
+            minFadeMarginDb: st.minFadeMarginDb,
+            obstacles: st.obstacles,
+            exclusionZones: st.exclusionZones,
+            pointTreeOverrides: st.pointTreeOverrides,
+            pointBuildingOverrides: st.pointBuildingOverrides,
+            eeProject: st.eeProject,
+            profile: st.profile,
+            budget: st.budget,
+            chainProfile: st.chainProfile,
+            chainBudget: st.chainBudget,
+            pmpResults: st.pmpResults,
+          },
+        };
+      },
+
+      loadProjectAnsp: (rawPayload) => {
+        if (!rawPayload || typeof rawPayload !== 'object') {
+          return { ok: false, projectName: '', error: 'El archivo .ansp no contiene un JSON válido.' };
+        }
+
+        const incoming =
+          rawPayload.format === 'ANSLINKS_PROJECT' && rawPayload.state
+            ? rawPayload.state
+            : rawPayload;
+
+        if (
+          typeof incoming !== 'object' ||
+          (!Array.isArray(incoming.sites) && !incoming.siteA && !incoming.pmpAp)
+        ) {
+          return {
+            ok: false,
+            projectName: '',
+            error: 'Estructura de proyecto .ansp no reconocida o incompleta.',
+          };
+        }
+
+        const current = get();
+        const resolveRadioId = (
+          savedId: number | null | undefined,
+          snap?: { fabricante: string; modelo: string } | null
+        ): number | null => {
+          if (savedId !== null && savedId !== undefined && current.radios.some((r) => r.id === savedId)) {
+            return savedId;
+          }
+          if (snap) {
+            const match = current.radios.find(
+              (r) =>
+                r.fabricante.toLowerCase() === snap.fabricante.toLowerCase() &&
+                r.modelo.toLowerCase() === snap.modelo.toLowerCase()
+            );
+            if (match) return match.id;
+          }
+          return savedId ?? current.selectedRadioAId;
+        };
+
+        const resolveAntennaId = (
+          savedId: number | null | undefined,
+          snap?: { fabricante: string; modelo: string } | null
+        ): number | null => {
+          if (savedId !== null && savedId !== undefined && current.antennas.some((a) => a.id === savedId)) {
+            return savedId;
+          }
+          if (snap) {
+            const match = current.antennas.find(
+              (a) =>
+                a.fabricante.toLowerCase() === snap.fabricante.toLowerCase() &&
+                a.modelo.toLowerCase() === snap.modelo.toLowerCase()
+            );
+            if (match) return match.id;
+          }
+          return savedId ?? current.selectedAntennaAId;
+        };
+
+        const mode: TopologyMode =
+          incoming.topologyMode === 'PMP' ? 'PMP' : 'PTP_MULTIHOP';
+
+        const restoredSites: SiteConfig[] =
+          Array.isArray(incoming.sites) && incoming.sites.length >= 2
+            ? incoming.sites
+            : [
+                incoming.siteA || createBlankSite(24.0),
+                incoming.siteB || createBlankSite(30.0),
+              ];
+
+        const hopIdx = Math.min(
+          Math.max(0, Number(incoming.activeHopIndex) || 0),
+          restoredSites.length - 2
+        );
+
+        const restoredPmpAp: SiteConfig = incoming.pmpAp || {
+          name: 'Estación Base (AP)',
+          lat: null,
+          lon: null,
+          height_m: 30.0,
+        };
+        const restoredPmpCpes: PmpCpeNode[] =
+          Array.isArray(incoming.pmpCpes) && incoming.pmpCpes.length > 0
+            ? incoming.pmpCpes
+            : [createBlankCpeNode(0), createBlankCpeNode(1)];
+        const restoredActiveCpe =
+          restoredPmpCpes.find((c) => c.id === incoming.activeCpeId) || restoredPmpCpes[0];
+
+        const activeSiteA = mode === 'PMP' ? restoredPmpAp : restoredSites[hopIdx];
+        const activeSiteB =
+          mode === 'PMP' ? cpeToSiteConfig(restoredActiveCpe) : restoredSites[hopIdx + 1];
+
+        const snaps = incoming.equipmentSnapshots || {};
+        const rAId = resolveRadioId(incoming.selectedRadioAId, snaps.radioA);
+        const rBId = resolveRadioId(incoming.selectedRadioBId, snaps.radioB);
+        const aAId = resolveAntennaId(incoming.selectedAntennaAId, snaps.antennaA);
+        const aBId = resolveAntennaId(incoming.selectedAntennaBId, snaps.antennaB);
+
+        set({
+          topologyMode: mode,
+          sites: restoredSites,
+          activeHopIndex: hopIdx,
+          siteA: activeSiteA,
+          siteB: activeSiteB,
+          pmpAp: restoredPmpAp,
+          pmpCpes: restoredPmpCpes,
+          activeCpeId: restoredActiveCpe.id,
+          freqGhz: Number(incoming.freqGhz) || 6.14,
+          factorK: Number(incoming.factorK) || 1.333,
+          samples: Number(incoming.samples) || 256,
+          smoothing: incoming.smoothing !== undefined ? Boolean(incoming.smoothing) : true,
+          selectedRadioAId: rAId,
+          selectedRadioBId: rBId,
+          selectedAntennaAId: aAId,
+          selectedAntennaBId: aBId,
+          symmetricEquipment:
+            incoming.symmetricEquipment !== undefined ? Boolean(incoming.symmetricEquipment) : true,
+          txPowerDbm: Number.isFinite(Number(incoming.txPowerDbm))
+            ? Number(incoming.txPowerDbm)
+            : 24.0,
+          channelMhz: Number(incoming.channelMhz) || 80,
+          requiredCapacityMbps: Number(incoming.requiredCapacityMbps) || 500.0,
+          additionalLossesDb: Number.isFinite(Number(incoming.additionalLossesDb))
+            ? Number(incoming.additionalLossesDb)
+            : 2.0,
+          rxSensitivityDbm: Number(incoming.rxSensitivityDbm) || -86.0,
+          minFadeMarginDb: Number(incoming.minFadeMarginDb) || 28.0,
+          obstacles: Array.isArray(incoming.obstacles) ? incoming.obstacles : [],
+          exclusionZones: Array.isArray(incoming.exclusionZones) ? incoming.exclusionZones : [],
+          pointTreeOverrides:
+            incoming.pointTreeOverrides && typeof incoming.pointTreeOverrides === 'object'
+              ? incoming.pointTreeOverrides
+              : {},
+          pointBuildingOverrides:
+            incoming.pointBuildingOverrides && typeof incoming.pointBuildingOverrides === 'object'
+              ? incoming.pointBuildingOverrides
+              : {},
+          eeProject: incoming.eeProject || 'proyecto-radio-enlace',
+          profile: incoming.profile || null,
+          budget: incoming.budget || null,
+          chainProfile: incoming.chainProfile || null,
+          chainBudget: incoming.chainBudget || null,
+          pmpResults: incoming.pmpResults || null,
+          profileError: null,
+          budgetError: null,
+          chainError: null,
+          pmpError: null,
+        });
+
+        // Si el archivo no traía los resultados precalculados, disparar recálculo inmediato
+        if (mode === 'PMP') {
+          if (
+            !incoming.pmpResults &&
+            hasValidSiteCoords(restoredPmpAp) &&
+            restoredPmpCpes.some((c) => hasValidCpeCoords(c))
+          ) {
+            get().recalculatePmp();
+          }
+        } else {
+          if (!incoming.profile && hasValidSiteCoords(activeSiteA) && hasValidSiteCoords(activeSiteB)) {
+            get().recalculateProfile();
+          }
+          if (!incoming.chainProfile && restoredSites.length > 2 && areAllSitesValid(restoredSites)) {
+            get().recalculateChain();
+          }
+        }
+
+        return {
+          ok: true,
+          projectName: rawPayload.project_name || 'Proyecto Restaurado',
+        };
+      },
+
+      applyKmzToPtpSites: (assignedSites) => {
+        if (!assignedSites || assignedSites.length === 0) return;
+        const state = get();
+        let nextSites = [...assignedSites];
+        if (nextSites.length === 1) {
+          nextSites.push(state.sites[1] || createBlankSite(30.0));
+        }
+
+        set({
+          topologyMode: 'PTP_MULTIHOP',
+          sites: nextSites,
+          activeHopIndex: 0,
+          siteA: nextSites[0],
+          siteB: nextSites[1],
+          profile: null,
+          budget: null,
+          chainProfile: null,
+          chainBudget: null,
+          profileError: null,
+          budgetError: null,
+        });
+
+        if (hasValidSiteCoords(nextSites[0]) && hasValidSiteCoords(nextSites[1])) {
+          get().recalculateProfile();
+        }
+        if (nextSites.length > 2 && areAllSitesValid(nextSites)) {
+          get().recalculateChain();
+        }
+      },
+
+      applyKmzToPmp: (apSite, newCpes, replaceExistingCpes = true) => {
+        const state = get();
+        const nextAp = apSite || state.pmpAp;
+        const baseCpes = replaceExistingCpes
+          ? []
+          : state.pmpCpes.filter((c) => hasValidCpeCoords(c));
+        const mergedCpes = [...baseCpes, ...newCpes];
+        const finalCpes =
+          mergedCpes.length > 0 ? mergedCpes : [createBlankCpeNode(0)];
+        const firstActive = finalCpes[0];
+
+        set({
+          topologyMode: 'PMP',
+          pmpAp: nextAp,
+          pmpCpes: finalCpes,
+          activeCpeId: firstActive.id,
+          siteA: nextAp,
+          siteB: cpeToSiteConfig(firstActive),
+          pmpResults: null,
+          profile: null,
+          budget: null,
+          pmpError: null,
+          profileError: null,
+        });
+
+        if (hasValidSiteCoords(nextAp) && finalCpes.some((c) => hasValidCpeCoords(c))) {
+          get().recalculatePmp();
+        }
+      },
+
+      // =======================================================================
+      // ACCIONES PTP MULTI-SALTO Y PARÁMETROS GENERALES
+      // =======================================================================
       setSiteA: (updates) => {
+        if (get().topologyMode === 'PMP') {
+          get().setPmpAp(updates);
+          return;
+        }
+
         set((state) => {
           const nextSiteA = { ...state.siteA, ...updates };
           const nextSites = [...state.sites];
@@ -416,8 +1258,12 @@ export const useLinkStore = create<LinkState>()(
         }
       },
 
-      // Actualizar Sitio B (con recálculo automático reactivo si cambia la altura)
       setSiteB: (updates) => {
+        if (get().topologyMode === 'PMP') {
+          get().updatePmpCpe(get().activeCpeId, updates);
+          return;
+        }
+
         set((state) => {
           const nextSiteB = { ...state.siteB, ...updates };
           const nextSites = [...state.sites];
@@ -459,8 +1305,38 @@ export const useLinkStore = create<LinkState>()(
         }
       },
 
-      // Limpiar todos los sitios y resultados para comenzar un nuevo enlace en blanco
       clearSites: () => {
+        const mode = get().topologyMode;
+        if (mode === 'PMP') {
+          const blankAp: SiteConfig = {
+            name: 'Estación Base (AP)',
+            lat: null,
+            lon: null,
+            height_m: 30.0,
+          };
+          const c1 = createBlankCpeNode(0, { name: 'Nodo B' });
+          const c2 = createBlankCpeNode(1, { name: 'Nodo C' });
+          set({
+            pmpAp: blankAp,
+            pmpCpes: [c1, c2],
+            activeCpeId: c1.id,
+            pmpResults: null,
+            pmpError: null,
+            siteA: blankAp,
+            siteB: cpeToSiteConfig(c1),
+            profile: null,
+            profileError: null,
+            budget: null,
+            budgetError: null,
+            obstacles: [],
+            exclusionZones: [],
+            pointTreeOverrides: {},
+            pointBuildingOverrides: {},
+            selectedSampleIndex: null,
+          });
+          return;
+        }
+
         const blankA = createBlankSite(24.0);
         const blankB = createBlankSite(30.0);
         set({
@@ -483,7 +1359,6 @@ export const useLinkStore = create<LinkState>()(
         });
       },
 
-      // Añadir un nuevo sitio consecutivo a la cadena (e.g. Sitio C, Sitio D...)
       addSite: (customSite) => {
         const state = get();
         const newSite: SiteConfig = {
@@ -514,7 +1389,6 @@ export const useLinkStore = create<LinkState>()(
         }
       },
 
-      // Eliminar un sitio de la cadena
       removeSite: (index) => {
         const state = get();
         if (state.sites.length <= 2) return;
@@ -541,7 +1415,6 @@ export const useLinkStore = create<LinkState>()(
         }
       },
 
-      // Actualizar cualquier sitio específico por índice
       updateSite: (index, updates) => {
         set((state) => {
           const nextSites = [...state.sites];
@@ -550,11 +1423,13 @@ export const useLinkStore = create<LinkState>()(
 
           let nextSiteA = state.siteA;
           let nextSiteB = state.siteB;
-          if (index === state.activeHopIndex) {
-            nextSiteA = nextSites[index];
-          }
-          if (index === state.activeHopIndex + 1) {
-            nextSiteB = nextSites[index];
+          if (state.topologyMode === 'PTP_MULTIHOP') {
+            if (index === state.activeHopIndex) {
+              nextSiteA = nextSites[index];
+            }
+            if (index === state.activeHopIndex + 1) {
+              nextSiteB = nextSites[index];
+            }
           }
 
           return {
@@ -565,7 +1440,6 @@ export const useLinkStore = create<LinkState>()(
         });
       },
 
-      // Cambiar de salto activo en inspección
       setActiveHopIndex: (index) => {
         const state = get();
         if (index < 0 || index >= state.sites.length - 1) return;
@@ -588,7 +1462,6 @@ export const useLinkStore = create<LinkState>()(
         }
       },
 
-      // Recalcular métricas consolidadas de la cadena completa (DEM + ITU-R P0)
       recalculateChain: async () => {
         const state = get();
         if (state.sites.length < 2 || !areAllSitesValid(state.sites)) {
@@ -615,6 +1488,9 @@ export const useLinkStore = create<LinkState>()(
             samples_per_hop: 100,
           });
 
+          const aA = state.antennas.find((a) => a.id === state.selectedAntennaAId);
+          const aB = state.antennas.find((a) => a.id === state.selectedAntennaBId) || aA;
+
           const hopInputs = chainProf.hops.map((h) => {
             const pts = h.profile.puntos || [];
             const elevFrom = pts.length > 0 ? Number(pts[0].elevacion_terreno_m || 0) : 0;
@@ -626,8 +1502,8 @@ export const useLinkStore = create<LinkState>()(
               distancia_km: h.profile.distancia_total_km,
               frecuencia_ghz: state.freqGhz,
               potencia_tx_dbm: state.txPowerDbm,
-              ganancia_antena_a_dbi: 30.0,
-              ganancia_antena_b_dbi: 30.0,
+              ganancia_antena_a_dbi: aA?.ganancia_dbi ?? 30.0,
+              ganancia_antena_b_dbi: aB?.ganancia_dbi ?? 30.0,
               perdidas_adicionales_db: state.additionalLossesDb,
               altitud_a_m: elevFrom + Number(h.site_from.height_m || 25),
               altitud_b_m: elevTo + Number(h.site_to.height_m || 25),
@@ -663,7 +1539,6 @@ export const useLinkStore = create<LinkState>()(
         set({ selectedSampleIndex: idx });
       },
 
-      // Edición instantánea (0ms) de la altura de un árbol puntual en la tabla
       setPointTreeHeight: (sampleIndex, heightM) => {
         const cleanHeight = Math.max(0, Number.isFinite(heightM) ? heightM : 0);
         set((state) => {
@@ -692,7 +1567,6 @@ export const useLinkStore = create<LinkState>()(
         });
       },
 
-      // Aplicación masiva de cambios de alturas desde la tabla de vegetación
       applyBulkPointTreeHeights: (edits) => {
         set((state) => {
           const nextOverrides = { ...state.pointTreeOverrides, ...edits };
@@ -724,7 +1598,6 @@ export const useLinkStore = create<LinkState>()(
         });
       },
 
-      // Restaurar un punto específico a su altura automática satelital
       restorePointTreeHeight: (sampleIndex) => {
         set((state) => {
           const nextOverrides = { ...state.pointTreeOverrides };
@@ -756,7 +1629,6 @@ export const useLinkStore = create<LinkState>()(
         });
       },
 
-      // Restaurar todos los puntos a las alturas automáticas satelitales
       restoreAllPointTreeHeights: () => {
         set((state) => {
           if (!state.profile || !state.profile.puntos) {
@@ -784,7 +1656,6 @@ export const useLinkStore = create<LinkState>()(
         });
       },
 
-      // Edición instantánea (0ms) de la altura de una edificación/estructura puntual (en rojo)
       setPointBuildingHeight: (sampleIndex, heightM) => {
         const cleanHeight = Math.max(0, Number.isFinite(heightM) ? heightM : 0);
         set((state) => {
@@ -819,7 +1690,6 @@ export const useLinkStore = create<LinkState>()(
         });
       },
 
-      // Restaurar un edificio puntual a su altura automática satelital
       restorePointBuildingHeight: (sampleIndex) => {
         set((state) => {
           const nextOverrides = { ...state.pointBuildingOverrides };
@@ -851,7 +1721,6 @@ export const useLinkStore = create<LinkState>()(
         });
       },
 
-      // Restaurar todas las edificaciones a las alturas automáticas satelitales
       restoreAllPointBuildingHeights: () => {
         set((state) => {
           if (!state.profile || !state.profile.puntos) {
@@ -879,7 +1748,6 @@ export const useLinkStore = create<LinkState>()(
         });
       },
 
-      // Actualizar parámetros de enlace (con recálculo instantáneo de factor K / frecuencia)
       setLinkParams: (params) => {
         set((state) => {
           const newFreq = params.freqGhz !== undefined ? params.freqGhz : state.freqGhz;
@@ -913,11 +1781,14 @@ export const useLinkStore = create<LinkState>()(
           };
         });
         if (params.freqGhz !== undefined || params.factorK !== undefined) {
-          get().recalculateBudget();
+          if (get().topologyMode === 'PMP') {
+            get().recalculatePmp();
+          } else {
+            get().recalculateBudget();
+          }
         }
       },
 
-      // Actualizar configuración de equipos
       setEquipment: (data) => {
         set((state) => {
           const isSymmetric = data.symmetric !== undefined ? data.symmetric : state.symmetricEquipment;
@@ -984,10 +1855,14 @@ export const useLinkStore = create<LinkState>()(
             profile: nextProfile,
           };
         });
-        get().recalculateBudget();
+
+        if (get().topologyMode === 'PMP') {
+          get().recalculatePmp();
+        } else {
+          get().recalculateBudget();
+        }
       },
 
-      // Cargar catálogo desde la API
       initCatalog: async () => {
         set({ loadingCatalog: true });
         try {
@@ -1012,7 +1887,6 @@ export const useLinkStore = create<LinkState>()(
           const initialRadioId = selectedRadio ? selectedRadio.id : null;
           const initialAntennaId = selectedAntenna ? selectedAntenna.id : null;
 
-          // Respetar frecuencia/potencia/canal ya persistidos si el radio guardado sigue siendo el mismo
           const hadSavedRadio =
             currentRadioAId !== null && rads.some((r) => r.id === currentRadioAId);
           const defaultFreq = hadSavedRadio ? state.freqGhz : getRadioDefaultFreq(selectedRadio);
@@ -1047,8 +1921,13 @@ export const useLinkStore = create<LinkState>()(
             loadingCatalog: false,
           });
 
-          if (get().profile) {
-            get().recalculateBudget();
+          const latest = get();
+          if (latest.topologyMode === 'PMP') {
+            if (hasValidSiteCoords(latest.pmpAp) && latest.pmpCpes.some((c) => hasValidCpeCoords(c))) {
+              latest.recalculatePmp();
+            }
+          } else if (latest.profile) {
+            latest.recalculateBudget();
           }
         } catch (err: any) {
           console.error('Error cargando catálogo:', err);
@@ -1056,8 +1935,11 @@ export const useLinkStore = create<LinkState>()(
         }
       },
 
-      // Recalcular elevación topográfica desde la API solo cuando ambos sitios tengan coordenadas válidas
       recalculateProfile: async () => {
+        if (get().topologyMode === 'PMP') {
+          return get().recalculatePmp();
+        }
+
         const {
           siteA,
           siteB,
@@ -1140,7 +2022,6 @@ export const useLinkStore = create<LinkState>()(
         }
       },
 
-      // Recalcular ÚNICAMENTE Canopia y Obstáculos sin tocar la API de elevación
       reapplyCanopyAndObstacles: async () => {
         const {
           profile,
@@ -1188,7 +2069,6 @@ export const useLinkStore = create<LinkState>()(
         }
       },
 
-      // Recalcular presupuesto de potencia RF solo cuando exista un perfil válido calculado
       recalculateBudget: async () => {
         const {
           profile,
@@ -1314,10 +2194,14 @@ export const useLinkStore = create<LinkState>()(
       name: LINK_WORKSPACE_STORAGE_KEY,
       storage: createJSONStorage(() => localStorage),
       partialize: (state) => ({
+        topologyMode: state.topologyMode,
         siteA: state.siteA,
         siteB: state.siteB,
         sites: state.sites,
         activeHopIndex: state.activeHopIndex,
+        pmpAp: state.pmpAp,
+        pmpCpes: state.pmpCpes,
+        activeCpeId: state.activeCpeId,
         freqGhz: state.freqGhz,
         factorK: state.factorK,
         samples: state.samples,
@@ -1342,17 +2226,37 @@ export const useLinkStore = create<LinkState>()(
         if (!persistedState || typeof persistedState !== 'object') {
           return currentState;
         }
-        const merged = { ...currentState, ...persistedState };
-        // Garantizar coherencia entre sites, activeHopIndex, siteA y siteB al hidratar desde localStorage
+        const merged: LinkState = { ...currentState, ...persistedState };
+        merged.topologyMode =
+          merged.topologyMode === 'PMP' ? 'PMP' : 'PTP_MULTIHOP';
+
+        if (!Array.isArray(merged.pmpCpes) || merged.pmpCpes.length === 0) {
+          merged.pmpCpes = [initialCpe1, initialCpe2];
+        }
+        if (!merged.pmpAp || typeof merged.pmpAp !== 'object') {
+          merged.pmpAp = { name: 'Estación Base (AP)', lat: null, lon: null, height_m: 30.0 };
+        }
+
         if (Array.isArray(merged.sites) && merged.sites.length >= 2) {
           const hopIdx = Math.min(
             Math.max(0, Number(merged.activeHopIndex) || 0),
             merged.sites.length - 2
           );
           merged.activeHopIndex = hopIdx;
-          merged.siteA = merged.sites[hopIdx];
-          merged.siteB = merged.sites[hopIdx + 1];
+          if (merged.topologyMode === 'PTP_MULTIHOP') {
+            merged.siteA = merged.sites[hopIdx];
+            merged.siteB = merged.sites[hopIdx + 1];
+          }
         }
+
+        if (merged.topologyMode === 'PMP') {
+          const targetCpe =
+            merged.pmpCpes.find((c) => c.id === merged.activeCpeId) || merged.pmpCpes[0];
+          merged.activeCpeId = targetCpe.id;
+          merged.siteA = merged.pmpAp;
+          merged.siteB = cpeToSiteConfig(targetCpe);
+        }
+
         return merged;
       },
     }

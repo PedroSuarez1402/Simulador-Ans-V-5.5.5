@@ -16,27 +16,46 @@ export const ProfileChart: React.FC<ProfileChartProps> = ({ onPointClick }) => {
   const isDark = theme === 'dark';
 
   const {
+    topologyMode,
     profile,
     siteA,
     siteB,
     sites,
     activeHopIndex,
     setActiveHopIndex,
+    pmpCpes,
+    activeCpeId,
+    setActiveCpeId,
     loadingProfile,
+    loadingPmp,
     profileError,
+    pmpError,
     obstacles,
     factorK,
     setSelectedSampleIndex,
   } = useLinkStore();
 
+  const isPmp = topologyMode === 'PMP';
+  const activeCpeIndex = Math.max(
+    0,
+    pmpCpes.findIndex((c) => c.id === activeCpeId)
+  );
+
   const points = profile?.puntos || [];
   const distanceKm = profile?.distancia_total_km || 0;
   const siteALabel =
     (siteA.name || '').trim() ||
-    (sites.length > 2 ? `Sitio ${activeHopIndex + 1}` : 'Nodo A');
+    (isPmp ? 'Estación Base (AP)' : sites.length > 2 ? `Sitio ${activeHopIndex + 1}` : 'Nodo A');
   const siteBLabel =
     (siteB.name || '').trim() ||
-    (sites.length > 2 ? `Sitio ${activeHopIndex + 2}` : 'Nodo B');
+    (isPmp
+      ? `CPE ${String.fromCharCode(66 + activeCpeIndex)}`
+      : sites.length > 2
+      ? `Sitio ${activeHopIndex + 2}`
+      : 'Nodo B');
+
+  const isBusy = loadingProfile || (isPmp && loadingPmp);
+  const effectiveError = profileError || (isPmp ? pmpError : null);
 
   // Estadísticas del despeje
   const stats = useMemo(() => {
@@ -195,7 +214,6 @@ export const ProfileChart: React.FC<ProfileChartProps> = ({ onPointClick }) => {
       let ysTop = yCanopy.slice(seg.start, seg.end);
       let ysGround = yTerrain.slice(seg.start, seg.end);
 
-      // Si es un único punto aislado, expandir medio paso para que sea visible el polígono
       if (xs.length === 1) {
         const x0 = xs[0];
         xs = [Math.max(0, x0 - halfStepKm), x0 + halfStepKm];
@@ -206,7 +224,6 @@ export const ProfileChart: React.FC<ProfileChartProps> = ({ onPointClick }) => {
       const polyX = [...xs, ...xs.slice().reverse()];
       const polyY = [...ysTop, ...ysGround.slice().reverse()];
 
-      // Relleno verde del follaje
       traces.push({
         x: polyX,
         y: polyY,
@@ -220,7 +237,6 @@ export const ProfileChart: React.FC<ProfileChartProps> = ({ onPointClick }) => {
         hoverinfo: 'skip',
       });
 
-      // Línea de la copa / cota superior
       traces.push({
         x: xs,
         y: ysTop,
@@ -253,7 +269,6 @@ export const ProfileChart: React.FC<ProfileChartProps> = ({ onPointClick }) => {
     }
 
     bldgSegments.forEach((seg, bIdx) => {
-      // Construir silueta escalonada tipo edificio (bloques rectangulares rojos sobre el terreno)
       const polyXLeftToRight: number[] = [];
       const polyYTop: number[] = [];
       const polyXRightToLeft: number[] = [];
@@ -287,7 +302,6 @@ export const ProfileChart: React.FC<ProfileChartProps> = ({ onPointClick }) => {
       const polyX = [...polyXLeftToRight, ...polyXRightToLeft];
       const polyY = [...polyYTop, ...polyYBottom];
 
-      // Bloque sólido rojo para edificaciones / estructuras
       traces.push({
         x: polyX,
         y: polyY,
@@ -301,7 +315,6 @@ export const ProfileChart: React.FC<ProfileChartProps> = ({ onPointClick }) => {
         hoverinfo: 'skip',
       });
 
-      // Línea de techo interactiva con tooltip detallado
       traces.push({
         x: polyXLeftToRight,
         y: polyYTop,
@@ -452,7 +465,7 @@ export const ProfileChart: React.FC<ProfileChartProps> = ({ onPointClick }) => {
       },
       hovermode: 'closest',
       xaxis: {
-        title: { text: 'Distancia desde A (km)', font: { size: 12, color: isDark ? '#cbd5e1' : '#475569' } },
+        title: { text: isPmp ? 'Distancia desde AP (km)' : 'Distancia desde A (km)', font: { size: 12, color: isDark ? '#cbd5e1' : '#475569' } },
         gridcolor: isDark ? 'rgba(255, 255, 255, 0.12)' : '#e2e8f0',
         zeroline: false,
         showline: true,
@@ -500,7 +513,6 @@ export const ProfileChart: React.FC<ProfileChartProps> = ({ onPointClick }) => {
         },
       ],
       shapes: [
-        // Mástil vertical de la torre en Sitio A
         {
           type: 'line',
           x0: 0,
@@ -509,7 +521,6 @@ export const ProfileChart: React.FC<ProfileChartProps> = ({ onPointClick }) => {
           y1: points[0]?.cota_los_m ?? ymin,
           line: { color: '#0284c7', width: 3 },
         },
-        // Mástil vertical de la torre en Sitio B
         {
           type: 'line',
           x0: distanceKm,
@@ -520,7 +531,7 @@ export const ProfileChart: React.FC<ProfileChartProps> = ({ onPointClick }) => {
         },
       ],
     };
-  }, [points, siteA.height_m, siteB.height_m, siteALabel, siteBLabel, distanceKm, ymin, ymax, isDark]);
+  }, [points, siteA.height_m, siteB.height_m, siteALabel, siteBLabel, distanceKm, ymin, ymax, isDark, isPmp]);
 
   // Manejador de clics en puntos: selecciona el árbol/punto en la tabla inferior
   const handleClick = (e: any) => {
@@ -547,19 +558,22 @@ export const ProfileChart: React.FC<ProfileChartProps> = ({ onPointClick }) => {
 
   return (
     <div className="w-full bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-800 rounded-xl p-4 shadow-md flex flex-col gap-3 transition-colors duration-150">
-      {/* Header con indicadores de despeje y navegación de saltos */}
+      {/* Header con indicadores de despeje y navegación de saltos / CPEs */}
       <div className="flex flex-wrap items-center justify-between gap-3 pb-2 border-b border-gray-200 dark:border-slate-800">
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 flex-wrap">
           <div className="flex items-center gap-2">
             <Activity className="w-4 h-4 text-blue-600 dark:text-sky-400" />
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <h3 className="font-semibold text-gray-800 dark:text-slate-100 text-xs tracking-wider uppercase">
-                  Perfil Topográfico {sites.length > 2 ? `— Salto ${activeHopIndex + 1} de ${sites.length - 1}` : ''}
+                  Perfil Topográfico{' '}
+                  {!isPmp && sites.length > 2
+                    ? `— Salto ${activeHopIndex + 1} de ${sites.length - 1}`
+                    : ''}
                 </h3>
-                {sites.length > 2 && (
+                {(isPmp || sites.length > 2) && (
                   <span className="text-[11px] font-mono text-slate-700 dark:text-slate-100 bg-slate-200 dark:bg-slate-700 px-2 py-0.5 rounded border border-transparent font-medium">
-                    {siteALabel} ➔ {siteBLabel}
+                    {isPmp ? `Sector PMP: ${siteALabel} ➔ ${siteBLabel}` : `${siteALabel} ➔ ${siteBLabel}`}
                   </span>
                 )}
               </div>
@@ -569,14 +583,14 @@ export const ProfileChart: React.FC<ProfileChartProps> = ({ onPointClick }) => {
             </div>
           </div>
 
-          {/* Botones de navegación rápida entre saltos */}
-          {sites.length > 2 && (
+          {/* Botones de navegación rápida entre saltos PTP */}
+          {!isPmp && sites.length > 2 && (
             <div className="flex items-center gap-1 bg-gray-100 dark:bg-slate-950 p-0.5 rounded border border-gray-300 dark:border-slate-800">
               <button
                 type="button"
                 disabled={activeHopIndex === 0}
                 onClick={() => setActiveHopIndex(activeHopIndex - 1)}
-                className="p-1 rounded text-gray-600 dark:text-slate-400 hover:text-gray-900 dark:hover:text-white hover:bg-gray-200 dark:hover:bg-slate-800 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+                className="p-1 rounded text-gray-600 dark:text-slate-400 hover:text-gray-900 dark:hover:text-white hover:bg-gray-200 dark:hover:bg-slate-800 disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer"
                 title="Salto Anterior"
               >
                 <ChevronLeft className="w-4 h-4" />
@@ -588,8 +602,41 @@ export const ProfileChart: React.FC<ProfileChartProps> = ({ onPointClick }) => {
                 type="button"
                 disabled={activeHopIndex >= sites.length - 2}
                 onClick={() => setActiveHopIndex(activeHopIndex + 1)}
-                className="p-1 rounded text-gray-600 dark:text-slate-400 hover:text-gray-900 dark:hover:text-white hover:bg-gray-200 dark:hover:bg-slate-800 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+                className="p-1 rounded text-gray-600 dark:text-slate-400 hover:text-gray-900 dark:hover:text-white hover:bg-gray-200 dark:hover:bg-slate-800 disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer"
                 title="Salto Siguiente"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+
+          {/* Botones de navegación rápida entre CPEs en modo PMP */}
+          {isPmp && pmpCpes.length > 1 && (
+            <div className="flex items-center gap-1 bg-gray-100 dark:bg-slate-950 p-0.5 rounded border border-gray-300 dark:border-slate-800">
+              <button
+                type="button"
+                disabled={activeCpeIndex <= 0}
+                onClick={() => {
+                  const prev = pmpCpes[activeCpeIndex - 1];
+                  if (prev) setActiveCpeId(prev.id);
+                }}
+                className="p-1 rounded text-gray-600 dark:text-slate-400 hover:text-gray-900 dark:hover:text-white hover:bg-gray-200 dark:hover:bg-slate-800 disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                title="CPE Anterior"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <span className="text-[10px] font-bold text-gray-700 dark:text-slate-400 px-1 font-mono">
+                CPE {activeCpeIndex + 1}/{pmpCpes.length}
+              </span>
+              <button
+                type="button"
+                disabled={activeCpeIndex >= pmpCpes.length - 1}
+                onClick={() => {
+                  const next = pmpCpes[activeCpeIndex + 1];
+                  if (next) setActiveCpeId(next.id);
+                }}
+                className="p-1 rounded text-gray-600 dark:text-slate-400 hover:text-gray-900 dark:hover:text-white hover:bg-gray-200 dark:hover:bg-slate-800 disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                title="CPE Siguiente"
               >
                 <ChevronRight className="w-4 h-4" />
               </button>
@@ -645,21 +692,25 @@ export const ProfileChart: React.FC<ProfileChartProps> = ({ onPointClick }) => {
 
       {/* Gráfico Plotly */}
       <div className="relative w-full h-[520px]">
-        {loadingProfile && (
-          <div className="absolute inset-0 z-10 bg-slate-950/75 backdrop-blur-sm flex flex-col items-center justify-center gap-2 text-slate-300">
-            <div className="w-8 h-8 border-3 border-sky-500 border-t-transparent rounded-full animate-spin" />
-            <span className="text-xs font-medium">Calculando elevación, canopia ETH 10m y edificaciones Google 2.5D...</span>
+        {isBusy && (
+          <div className="absolute inset-0 z-10 bg-white/80 dark:bg-slate-950/75 backdrop-blur-sm flex flex-col items-center justify-center gap-2 text-slate-700 dark:text-slate-300">
+            <div className="w-8 h-8 border-3 border-blue-600 dark:border-sky-500 border-t-transparent rounded-full animate-spin" />
+            <span className="text-xs font-medium">
+              {isPmp
+                ? 'Calculando simultáneamente perfiles y presupuesto RF del sector Multipunto...'
+                : 'Calculando elevación, canopia ETH 10m y edificaciones Google 2.5D...'}
+            </span>
           </div>
         )}
 
-        {profileError && (
-          <div className="w-full h-full flex flex-col items-center justify-center text-rose-400 text-xs p-4 text-center">
+        {effectiveError && (
+          <div className="w-full h-full flex flex-col items-center justify-center text-rose-600 dark:text-rose-400 text-xs p-4 text-center">
             <ShieldAlert className="w-8 h-8 mb-2" />
-            <span>{profileError}</span>
+            <span>{effectiveError}</span>
           </div>
         )}
 
-        {!profileError && points.length > 0 && (
+        {!effectiveError && points.length > 0 && (
           <Plot
             data={plotData}
             layout={layout}
@@ -675,12 +726,16 @@ export const ProfileChart: React.FC<ProfileChartProps> = ({ onPointClick }) => {
           />
         )}
 
-        {!profileError && points.length === 0 && !loadingProfile && (
-          <div className="w-full h-full flex flex-col items-center justify-center text-slate-400 text-xs gap-2 p-6 text-center bg-slate-950/40 rounded-lg border border-dashed border-slate-800">
-            <Activity className="w-7 h-7 text-slate-600" />
-            <span className="font-medium text-slate-300">Lienzo de Perfil Topográfico en Blanco</span>
+        {!effectiveError && points.length === 0 && !isBusy && (
+          <div className="w-full h-full flex flex-col items-center justify-center text-slate-500 dark:text-slate-400 text-xs gap-2 p-6 text-center bg-slate-50 dark:bg-slate-950/40 rounded-lg border border-dashed border-slate-300 dark:border-slate-800">
+            <Activity className="w-7 h-7 text-slate-400 dark:text-slate-600" />
+            <span className="font-medium text-slate-700 dark:text-slate-300">
+              Lienzo de Perfil Topográfico en Blanco
+            </span>
             <span className="text-[11px] text-slate-500 max-w-md">
-              Ingresa las coordenadas de los nodos en el panel superior o haz clic sobre el mapa interactivo para trazar el radioenlace y calcular su despeje.
+              {isPmp
+                ? 'Configura las coordenadas de la Estación Base (AP) y tus suscriptores CPE en el panel superior o impórtalos desde un archivo KMZ.'
+                : 'Ingresa las coordenadas de los nodos en el panel superior o haz clic sobre el mapa interactivo para trazar el radioenlace y calcular su despeje.'}
             </span>
           </div>
         )}

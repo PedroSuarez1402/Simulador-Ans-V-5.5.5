@@ -1,11 +1,21 @@
 """Enrutador central de la API v1.
 
 Agrupa todos los sub-enrutadores de endpoints modulares:
-autenticación híbrida corporativa, catálogos, topografía, arborización y presupuesto RF.
+autenticación híbrida corporativa, catálogos, topografía, arborización, importación KMZ y presupuesto RF.
 """
 
 from fastapi import APIRouter, Depends
-from app.api.v1.endpoints import antennas, auth, canopy, catalog, elevation, radios, report, rf
+from app.api.v1.endpoints import (
+    antennas,
+    auth,
+    canopy,
+    catalog,
+    elevation,
+    import_export,
+    radios,
+    report,
+    rf,
+)
 from app.core.security import get_current_user
 
 api_router = APIRouter()
@@ -36,7 +46,7 @@ api_router.include_router(
     dependencies=protected_deps,
 )
 
-# Registro de rutas protegidas de cálculo de ingeniería de enlace y reportes ejecutivos
+# Registro de rutas protegidas de cálculo de ingeniería de enlace, interoperabilidad y reportes ejecutivos
 api_router.include_router(
     elevation.router,
     prefix="/elevation",
@@ -59,5 +69,11 @@ api_router.include_router(
     report.router,
     prefix="/report",
     tags=["Reporte Ejecutivo PDF y BOM"],
+    dependencies=protected_deps,
+)
+api_router.include_router(
+    import_export.router,
+    prefix="/import",
+    tags=["Importación e Interoperabilidad"],
     dependencies=protected_deps,
 )

@@ -9,6 +9,10 @@ import {
   ChainProfileResponse,
   ChainRFBudgetResponse,
   HopRFBudgetInput,
+  KmzPlacemark,
+  PmpApInput,
+  PmpBudgetResponse,
+  PmpCpeInput,
   ProfilePoint,
   ProfileResponse,
   Radio,
@@ -413,5 +417,29 @@ export async function downloadChainKmz3D(params: {
   const res = await api.post('/report/chain-kmz', params, {
     responseType: 'blob',
   });
+  return res.data;
+}
+
+// =============================================================================
+// SERVICIOS DE INTEROPERABILIDAD KMZ Y TOPOLOGÍA MULTIPUNTO RADIAL (PMP)
+// =============================================================================
+
+export async function importKmzPlacemarks(file: File): Promise<KmzPlacemark[]> {
+  const formData = new FormData();
+  formData.append('file', file);
+  const res = await api.post<KmzPlacemark[]>('/import/kmz', formData, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  });
+  return res.data;
+}
+
+export async function computePmpBudget(params: {
+  ap: PmpApInput;
+  cpes: PmpCpeInput[];
+  samples_per_cpe?: number;
+  provider?: string;
+  suavizado?: boolean;
+}): Promise<PmpBudgetResponse> {
+  const res = await api.post<PmpBudgetResponse>('/rf/pmp-budget', params);
   return res.data;
 }

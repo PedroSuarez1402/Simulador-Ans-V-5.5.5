@@ -1,7 +1,9 @@
-"""Esquemas Pydantic para el cálculo de presupuesto RF (Link Budget), multitrayecto ITU-R y MCS automático."""
+"""Esquemas Pydantic para el cálculo de presupuesto RF (Link Budget), multitrayecto ITU-R, Multi-Salto y Multipunto (PMP)."""
 
 from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, Field
+
+from app.schemas.profile import ProfileResponse
 
 
 class MCSModeResult(BaseModel):
@@ -160,3 +162,94 @@ class ChainRFBudgetResponse(BaseModel):
     cumple_99_99_global: bool
     evaluacion_global: str
     hops: List[HopRFBudgetResult]
+
+
+# =============================================================================
+# ESQUEMAS PARA TOPOLOGÍA MULTIPUNTO RADIAL (PMP: AP -> MÚLTIPLES CPE)
+# =============================================================================
+
+class PmpApInput(BaseModel):
+    """Parámetros técnicos y geográficos de la Estación Base (AP) en modo Multipunto."""
+
+    name: str = Field(default="Estación Base (AP)", max_length=120)
+    lat: float = Field(..., ge=-90.0, le=90.0, description="Latitud WGS-84 de la Estación Base")
+    lon: float = Field(..., ge=-180.0, le=180.0, description="Longitud WGS-84 de la Estación Base")
+    height_m: float = Field(default=30.0, ge=0.0, description="Altura de antena sectorial del AP en m AGL")
+    radio_id: Optional[int] = Field(default=None, description="ID del radio AP en catálogo")
+    antenna_id: Optional[int] = Field(default=None, description="ID de la antena sectorial en catálogo")
+    antenna_gain_dbi: float = Field(default=17.0, ge=0.0, description="Ganancia de antena sectorial del AP en dBi")
+    potencia_tx_dbm: float = Field(default=27.0, description="Potencia TX del AP en dBm")
+    frecuencia_ghz: float = Field(default=5.80, gt=0.1, description="Frecuencia central del sector en GHz")
+    ancho_canal_mhz: int = Field(default=40, gt=0, description="Ancho de canal del sector en MHz")
+    perdidas_adicionales_db: float = Field(default=2.0, ge=0.0, description="Pérdidas acumuladas por enlace en dB")
+    factor_k: float = Field(default=1.333, gt=0.1, description="Factor de refracción atmosférica K")
+    margen_disponibilidad_min_db: float = Field(default=28.0, ge=0.0, description="Meta de Fade Margin 99.99% en dB")
+    sensibilidad_rx_dbm: float = Field(default=-88.0, description="Sensibilidad RX base de respaldo en dBm")
+
+
+class PmpCpeInput(BaseModel):
+    """Parámetros técnicos y geográficos de un Suscriptor (CPE) conectado a la Estación Base."""
+
+    cpe_id: str = Field(..., description="Identificador único del nodo CPE en el proyecto")
+    name: str = Field(default="CPE Suscriptor", max_length=120)
+    lat: float = Field(..., ge=-90.0, le=90.0, description="Latitud WGS-84 del CPE")
+    lon: float = Field(..., ge=-180.0, le=180.0, description="Longitud WGS-84 del CPE")
+    height_m: float = Field(default=12.0, ge=0.0, description="Altura de instalación del CPE en m AGL")
+    radio_id: Optional[int] = Field(default=None, description="ID opcional del radio CPE en catálogo")
+    antenna_id: Optional[int] = Field(default=None, description="ID opcional de la antena directiva del CPE")
+    antenna_gain_dbi: float = Field(default=25.0, ge=0.0, description="Ganancia de antena del CPE en dBi")
+    sensibilidad_rx_dbm: Optional[float] = Field(default=None, description="Sensibilidad umbral RX del CPE en dBm")
+
+
+class PmpBudgetRequest(BaseModel):
+    """Solicitud de simulación simultánea de perfil topográfico y presupuesto RF para modo PMP."""
+
+    ap: PmpApInput
+    cpes: List[PmpCpeInput] = Field(..., min_length=1, description="Lista de CPEs conectados al AP")
+    samples_per_cpe: int = Field(default=128, ge=10, le=512, description="Puntos DEM por enlace AP->CPE")
+    provider: str = Field(default="Auto", description="Proveedor DEM ('Auto', 'Google', 'Open-Meteo')")
+    suavizado: bool = Field(default=True, description="Aplicar filtro de suavizado al terreno")
+
+
+class PmpCpeBudgetResult(BaseModel):
+    """Resultado integral (perfil topográfico + presupuesto RF + ITU-R P.530-17) para un CPE individual."""
+
+    cpe_id: str
+    cpe_name: str
+    ap_name: str
+    lat: float
+    lon: float
+    height_m: float
+    distancia_km: float
+    azimut_ap_cpe_deg: float
+    azimut_cpe_ap_deg: float
+    despeje_minimo_m: float
+    puntos_obstruidos: int
+    estado_los: str
+    fspl_db: float
+    eirp_ap_dbm: float
+    nivel_rx_dbm: float
+    sensibilidad_rx_dbm: float
+    fade_margin_db: float
+    margen_requerido_99_99_db: float
+    disponibilidad_itu_pct: float
+    tiempo_fuera_servicio_min_anual: float
+    cumple_99_99: bool
+    modulacion_alcanzable: str
+    modo_mcs_alcanzable: str
+    capacidad_util_mbps: float
+    profile: ProfileResponse
+    budget: RFBudgetResponse
+
+
+class PmpBudgetResponse(BaseModel):
+    """Respuesta consolidada del sector Multipunto con los resultados simultáneos de todos los CPEs."""
+
+    ap_name: str
+    total_cpes: int
+    cpes_despejados_los: int
+    cpes_cumplen_99_99: int
+    disponibilidad_minima_pct: float
+    capacidad_promedio_mbps: float
+    evaluacion_sector: str
+    results: List[PmpCpeBudgetResult]
