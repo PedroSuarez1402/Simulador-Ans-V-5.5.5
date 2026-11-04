@@ -414,14 +414,14 @@ export const SiteMap: React.FC = () => {
               <TileLayer
                 attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
                 url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
-                maxZoom={19}
+                maxZoom={17}
               />
             </LayersControl.BaseLayer>
-            <LayersControl.BaseLayer name="CartoDB Positron">
+            <LayersControl.BaseLayer name="OpenTopoMap (Relieve)">
               <TileLayer
-                attribution='&copy; <a href="https://carto.com/">CARTO</a>'
-                url="https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png"
-                maxZoom={19}
+                attribution='Map data: &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, SRTM | Map style: &copy; <a href="https://opentopomap.org">OpenTopoMap</a>'
+                url="https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png"
+                maxZoom={17}
               />
             </LayersControl.BaseLayer>
             <LayersControl.BaseLayer name="Satélite Esri">
