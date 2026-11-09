@@ -182,9 +182,17 @@ interface LinkState {
   applyBulkPointTreeHeights: (edits: Record<number, number>) => void;
   restorePointTreeHeight: (sampleIndex: number) => void;
   restoreAllPointTreeHeights: () => void;
+  setAllTreesHeight: (heightM: number) => void;
+  clearAllTrees: () => void;
+  setRangeTreeHeight: (startKm: number, endKm: number, heightM: number) => void;
+
   setPointBuildingHeight: (sampleIndex: number, heightM: number) => void;
+  applyBulkPointBuildingHeights: (edits: Record<number, number>) => void;
   restorePointBuildingHeight: (sampleIndex: number) => void;
   restoreAllPointBuildingHeights: () => void;
+  setAllBuildingsHeight: (heightM: number) => void;
+  clearAllBuildings: () => void;
+  setRangeBuildingHeight: (startKm: number, endKm: number, heightM: number) => void;
   setLinkParams: (params: {
     freqGhz?: number;
     factorK?: number;
@@ -1656,6 +1664,36 @@ export const useLinkStore = create<LinkState>()(
         });
       },
 
+      setAllTreesHeight: (heightM) => {
+        const state = get();
+        if (!state.profile || !state.profile.puntos || state.profile.puntos.length === 0) return;
+        const cleanH = Math.max(0, Number.isFinite(heightM) ? heightM : 0);
+        const edits: Record<number, number> = {};
+        state.profile.puntos.forEach((p) => {
+          edits[p.sample_index] = cleanH;
+        });
+        get().applyBulkPointTreeHeights(edits);
+      },
+
+      clearAllTrees: () => {
+        get().setAllTreesHeight(0);
+      },
+
+      setRangeTreeHeight: (startKm, endKm, heightM) => {
+        const state = get();
+        if (!state.profile || !state.profile.puntos || state.profile.puntos.length === 0) return;
+        const cleanH = Math.max(0, Number.isFinite(heightM) ? heightM : 0);
+        const minK = Math.min(startKm, endKm);
+        const maxK = Math.max(startKm, endKm);
+        const edits: Record<number, number> = {};
+        state.profile.puntos.forEach((p) => {
+          if (p.distancia_km >= minK && p.distancia_km <= maxK) {
+            edits[p.sample_index] = cleanH;
+          }
+        });
+        get().applyBulkPointTreeHeights(edits);
+      },
+
       setPointBuildingHeight: (sampleIndex, heightM) => {
         const cleanHeight = Math.max(0, Number.isFinite(heightM) ? heightM : 0);
         set((state) => {
@@ -1746,6 +1784,71 @@ export const useLinkStore = create<LinkState>()(
             profile: nextProfile,
           };
         });
+      },
+
+      applyBulkPointBuildingHeights: (edits) => {
+        set((state) => {
+          const nextOverrides = { ...state.pointBuildingOverrides, ...edits };
+          if (!state.profile || !state.profile.puntos) {
+            return { pointBuildingOverrides: nextOverrides };
+          }
+
+          const modifiedPoints = state.profile.puntos.map((p) => {
+            if (edits[p.sample_index] !== undefined) {
+              const h = Math.max(0, Number.isFinite(edits[p.sample_index]) ? edits[p.sample_index] : 0);
+              return {
+                ...p,
+                altura_edificio_m: h,
+                tipo_estructura: p.tipo_estructura || (h > 0 ? 'edificio_manual' : null),
+              };
+            }
+            return p;
+          });
+
+          const nextProfile = recalculateProfileHeights(
+            { ...state.profile, puntos: modifiedPoints },
+            state.siteA.height_m,
+            state.siteB.height_m,
+            state.factorK,
+            state.freqGhz,
+            state.obstacles
+          );
+
+          return {
+            pointBuildingOverrides: nextOverrides,
+            profile: nextProfile,
+          };
+        });
+      },
+
+      setAllBuildingsHeight: (heightM) => {
+        const state = get();
+        if (!state.profile || !state.profile.puntos || state.profile.puntos.length === 0) return;
+        const cleanH = Math.max(0, Number.isFinite(heightM) ? heightM : 0);
+        const edits: Record<number, number> = {};
+        state.profile.puntos.forEach((p) => {
+          edits[p.sample_index] = cleanH;
+        });
+        get().applyBulkPointBuildingHeights(edits);
+      },
+
+      clearAllBuildings: () => {
+        get().setAllBuildingsHeight(0);
+      },
+
+      setRangeBuildingHeight: (startKm, endKm, heightM) => {
+        const state = get();
+        if (!state.profile || !state.profile.puntos || state.profile.puntos.length === 0) return;
+        const cleanH = Math.max(0, Number.isFinite(heightM) ? heightM : 0);
+        const minK = Math.min(startKm, endKm);
+        const maxK = Math.max(startKm, endKm);
+        const edits: Record<number, number> = {};
+        state.profile.puntos.forEach((p) => {
+          if (p.distancia_km >= minK && p.distancia_km <= maxK) {
+            edits[p.sample_index] = cleanH;
+          }
+        });
+        get().applyBulkPointBuildingHeights(edits);
       },
 
       setLinkParams: (params) => {

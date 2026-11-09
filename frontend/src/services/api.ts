@@ -16,6 +16,8 @@ import {
   ProfilePoint,
   ProfileResponse,
   Radio,
+  TerrainExtensionPoint,
+  TerrainExtensionResponse,
   RFBudgetResponse,
   ValidatedSiteConfig,
 } from '../types';
@@ -441,5 +443,24 @@ export async function computePmpBudget(params: {
   suavizado?: boolean;
 }): Promise<PmpBudgetResponse> {
   const res = await api.post<PmpBudgetResponse>('/rf/pmp-budget', params);
+  return res.data;
+}
+
+
+export async function fetchTerrainExtension(params: {
+  lat_base: number;
+  lon_base: number;
+  azimuth: number;
+  start_dist_km: number;
+  end_dist_km: number;
+  distancia_total_enlace: number;
+  direction: 'backward' | 'forward';
+  k_factor?: number;
+  samples?: number;
+  provider?: string;
+}): Promise<TerrainExtensionResponse> {
+  const res = await api.get<TerrainExtensionResponse>('/geo/terrain-extension', {
+    params,
+  });
   return res.data;
 }

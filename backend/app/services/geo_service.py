@@ -137,6 +137,95 @@ def geodesic_wgs84_inverse(
     return distance_km, az_ab, az_ba
 
 
+def geodesic_wgs84_direct(
+    lat1: float, lon1: float, azimuth_deg: float, dist_km: float
+) -> Tuple[float, float]:
+    """Resuelve el problema geodésico directo sobre el elipsoide WGS-84 (método de Vincenty).
+
+    Calcula las coordenadas geográficas de destino (latitud, longitud) a partir de un punto
+    inicial, un azimut de salida y una distancia ortodrómica en kilómetros.
+
+    Args:
+        lat1: Latitud inicial en grados decimales.
+        lon1: Longitud inicial en grados decimales.
+        azimuth_deg: Azimut de proyección en grados decimales [0, 360).
+        dist_km: Distancia geodésica a recorrer en kilómetros.
+
+    Returns:
+        Tuple[float, float]: (lat2, lon2) en grados decimales.
+    """
+    if dist_km <= 0.0:
+        return lat1, lon1
+
+    s = dist_km * 1000.0  # metros
+    alpha1 = math.radians(azimuth_deg % 360.0)
+    phi1 = math.radians(lat1)
+    L1 = math.radians(lon1)
+
+    sin_alpha1 = math.sin(alpha1)
+    cos_alpha1 = math.cos(alpha1)
+
+    tanU1 = (1.0 - WGS84_F) * math.tan(phi1)
+    cosU1 = 1.0 / math.sqrt(1.0 + tanU1 * tanU1)
+    sinU1 = tanU1 * cosU1
+
+    sigma1 = math.atan2(tanU1, cos_alpha1)
+    sin_alpha = cosU1 * sin_alpha1
+    cos2_alpha = 1.0 - sin_alpha * sin_alpha
+
+    u_sq = cos2_alpha * (WGS84_A_M * WGS84_A_M - WGS84_B_M * WGS84_B_M) / (WGS84_B_M * WGS84_B_M)
+    A = 1.0 + (u_sq / 16384.0) * (4096.0 + u_sq * (-768.0 + u_sq * (320.0 - 175.0 * u_sq)))
+    B = (u_sq / 1024.0) * (256.0 + u_sq * (-128.0 + u_sq * (74.0 - 47.0 * u_sq)))
+
+    sigma = s / (WGS84_B_M * A)
+    for _ in range(200):
+        two_sigma_m = 2.0 * sigma1 + sigma
+        cos_2sigma_m = math.cos(two_sigma_m)
+        sin_sigma = math.sin(sigma)
+        cos_sigma = math.cos(sigma)
+
+        delta_sigma = (
+            B
+            * sin_sigma
+            * (
+                cos_2sigma_m
+                + (B / 4.0)
+                * (
+                    cos_sigma * (-1.0 + 2.0 * (cos_2sigma_m ** 2))
+                    - (B / 6.0)
+                    * cos_2sigma_m
+                    * (-3.0 + 4.0 * (sin_sigma ** 2))
+                    * (-3.0 + 4.0 * (cos_2sigma_m ** 2))
+                )
+            )
+        )
+        sigma_prev = sigma
+        sigma = s / (WGS84_B_M * A) + delta_sigma
+        if abs(sigma - sigma_prev) <= 1e-12:
+            break
+
+    tmp = sinU1 * sin_sigma - cosU1 * cos_sigma * cos_alpha1
+    phi2 = math.atan2(
+        sinU1 * cos_sigma + cosU1 * sin_sigma * cos_alpha1,
+        (1.0 - WGS84_F) * math.sqrt(sin_alpha * sin_alpha + tmp * tmp),
+    )
+
+    lam = math.atan2(
+        sin_sigma * sin_alpha1,
+        cosU1 * cos_sigma - sinU1 * sin_sigma * cos_alpha1,
+    )
+    C = (WGS84_F / 16.0) * cos2_alpha * (4.0 + WGS84_F * (4.0 - 3.0 * cos2_alpha))
+    L = lam - (1.0 - C) * WGS84_F * sin_alpha * (
+        sigma + C * sin_sigma * (cos_2sigma_m + C * cos_sigma * (-1.0 + 2.0 * (cos_2sigma_m ** 2)))
+    )
+
+    lon2 = L1 + L
+    lon2_deg = (math.degrees(lon2) + 540.0) % 360.0 - 180.0
+    lat2_deg = math.degrees(phi2)
+
+    return lat2_deg, lon2_deg
+
+
 def geodesic_distance(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     """Calcula la distancia geodésica sobre el elipsoide WGS-84 en kilómetros."""
     dist_km, _, _ = geodesic_wgs84_inverse(lat1, lon1, lat2, lon2)

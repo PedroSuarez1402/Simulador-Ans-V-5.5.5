@@ -11,6 +11,7 @@ from app.api.v1.endpoints import (
     canopy,
     catalog,
     elevation,
+    geo,
     import_export,
     radios,
     report,
@@ -53,6 +54,13 @@ api_router.include_router(
     tags=["Topografía y Elevación"],
     dependencies=protected_deps,
 )
+api_router.include_router(
+    geo.router,
+    prefix="/geo",
+    tags=["Geodesia y Extensión de Terreno"],
+    dependencies=protected_deps,
+)
+
 api_router.include_router(
     canopy.router,
     prefix="/canopy",

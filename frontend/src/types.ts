@@ -138,6 +138,26 @@ export interface ProfileResponse {
   resumen_despeje: ProfileSummary;
 }
 
+export interface TerrainExtensionPoint {
+  distancia_km: number;
+  distancia_desde_nodo_km: number;
+  lat: number;
+  lon: number;
+  elevacion_m: number;
+  bulge_m: number;
+  y_curved_m: number;
+}
+
+export interface TerrainExtensionResponse {
+  direction: 'backward' | 'forward';
+  azimuth_deg: number;
+  start_dist_km: number;
+  end_dist_km: number;
+  distancia_total_enlace: number;
+  k_factor: number;
+  puntos: TerrainExtensionPoint[];
+}
+
 export interface MCSModeResult {
   mcs_label?: string;
   modo: string;

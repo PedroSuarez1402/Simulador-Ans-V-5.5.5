@@ -140,4 +140,26 @@ class ChainProfileResponse(BaseModel):
     despeje_minimo_global_m: float
     estado_global: str
 
+class TerrainExtensionPoint(BaseModel):
+    """Muestra topográfica individual del terreno extendido fuera de los nodos."""
+
+    distancia_km: float = Field(..., description="Coordenada sobre el eje del enlace (negativo antes de A, > D después de B)")
+    distancia_desde_nodo_km: float = Field(..., description="Distancia radial ortodrómica desde el nodo base (km)")
+    lat: float = Field(..., description="Latitud geográfica WGS-84")
+    lon: float = Field(..., description="Longitud geográfica WGS-84")
+    elevacion_m: float = Field(..., description="Cota DEM pura del terreno sobre el nivel del mar")
+    bulge_m: float = Field(..., description="Abombamiento por curvatura terrestre respecto a la LOS recta (negativo fuera del enlace)")
+    y_curved_m: float = Field(..., description="Cota del terreno abombado (elevacion_m + bulge_m)")
+
+
+class TerrainExtensionResponse(BaseModel):
+    """Respuesta de extensión topográfica periférica para exploración fuera de límites."""
+
+    direction: str = Field(..., description="'backward' (hacia atrás del Nodo A) o 'forward' (más allá del Nodo B)")
+    azimuth_deg: float = Field(..., description="Azimut utilizado en la proyección ortodrómica")
+    start_dist_km: float = Field(..., description="Distancia inicial solicitada desde el nodo base (km)")
+    end_dist_km: float = Field(..., description="Distancia final solicitada desde el nodo base (km)")
+    distancia_total_enlace: float = Field(..., description="Distancia total original del enlace (km)")
+    k_factor: float = Field(..., description="Factor refractivo K aplicado")
+    puntos: List[TerrainExtensionPoint] = Field(default_factory=list, description="Lista ordenada de muestras del terreno")
 
