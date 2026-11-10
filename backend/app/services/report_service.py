@@ -16,6 +16,7 @@ ANSCOMUNICACIONES S.A.S:
 import io
 import math
 from datetime import datetime
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from PIL import Image, ImageDraw, ImageFont
@@ -47,7 +48,141 @@ from app.schemas.report import (
     InstallationReportRequest,
 )
 from app.schemas.rf import MCSModeResult
-from app.services.geo_service import calculate_bearing, free_space_path_loss, haversine_distance
+from app.services.canopy_service import compute_combined_canopy_profile
+from app.services.elevation_service import get_elevation_profile
+from app.services.geo_service import (
+    calculate_bearing,
+    calculate_profile_geometry,
+    free_space_path_loss,
+    haversine_distance,
+)
+
+
+def _get_ans_logo_path() -> Optional[str]:
+    """Localiza el archivo de imagen del logo corporativo ANS en backend o frontend."""
+    base_dir = Path(__file__).resolve()
+    candidates = [
+        base_dir.parent.parent / "assets" / "ans-logo.png",
+        base_dir.parents[3] / "frontend" / "public" / "ans-logo.png",
+        base_dir.parents[3] / "frontend" / "src" / "assets" / "ans-logo.png",
+    ]
+    for candidate in candidates:
+        if candidate.is_file():
+            return str(candidate)
+    return None
+
+
+def _ensure_hop_profile_points(h: ChainHopReportConfig) -> List[ProfilePoint]:
+    """Garantiza que un salto cuente con su perfil topográfico completo (terreno + dosel + edificaciones).
+
+    Si el frontend no envió los puntos de este salto (o solo envió terreno SRTM sin arborización),
+    los calcula automáticamente en el backend para que tanto el despeje mínimo de la tabla resumen
+    como el gráfico de alta resolución se generen en TODOS los saltos.
+    """
+    pts: List[ProfilePoint] = list(h.puntos) if h.puntos else []
+
+    if len(pts) < 2:
+        try:
+            elev_points = get_elevation_profile(
+                lat_a=h.lat_a,
+                lon_a=h.lon_a,
+                lat_b=h.lat_b,
+                lon_b=h.lon_b,
+                samples=100,
+                smooth=True,
+            )
+            elevations = [p["elevacion_m"] for p in elev_points]
+            distances = [p["distancia_km"] for p in elev_points]
+            geom = calculate_profile_geometry(
+                elevations=elevations,
+                distances_km=distances,
+                height_a_m=h.height_a_m,
+                height_b_m=h.height_b_m,
+                freq_ghz=h.frecuencia_ghz,
+                k_factor=h.factor_k,
+            )
+            pts = []
+            for idx, pt in enumerate(elev_points):
+                clearance = round(float(geom["clearance_terrain_m"][idx]), 2)
+                terr_curved = round(float(geom["terrain_curved_m"][idx]), 2)
+                fresnel_low = round(float(geom["fresnel_lower_m"][idx]), 2)
+                cota_los = round(float(geom["los_m"][idx]), 2)
+                status_str = (
+                    "🔴 Obstruye LOS"
+                    if clearance < 0
+                    else ("🟠 Invade Fresnel 60%" if (fresnel_low < terr_curved) else "🟢 Despejado")
+                )
+                pts.append(
+                    ProfilePoint(
+                        sample_index=idx,
+                        distancia_km=pt["distancia_km"],
+                        lat=pt["lat"],
+                        lon=pt["lon"],
+                        elevacion_terreno_m=pt["elevacion_m"],
+                        cota_los_m=cota_los,
+                        cota_los_worst_m=round(float(geom["los_worst_m"][idx]), 2),
+                        fresnel_superior_m=round(float(geom["fresnel_upper_m"][idx]), 2),
+                        fresnel_inferior_m=fresnel_low,
+                        altura_arbol_m=0.0,
+                        cota_obstruccion_m=terr_curved,
+                        margen_los_m=round(cota_los - terr_curved, 2),
+                        margen_fresnel_m=round(fresnel_low - terr_curved, 2),
+                        margen_despeje_m=clearance,
+                        status=status_str,
+                    )
+                )
+        except Exception:
+            return pts
+
+    if len(pts) >= 2:
+        has_canopy_or_bldg = any(
+            (p.altura_arbol_auto_m or 0.0) > 0.0
+            or (p.altura_edificio_auto_m or 0.0) > 0.0
+            or (p.altura_arbol_m or 0.0) > 0.0
+            or (getattr(p, "altura_edificio_m", 0.0) or 0.0) > 0.0
+            for p in pts
+        )
+        if not has_canopy_or_bldg:
+            try:
+                raw_dicts = [p.model_dump() for p in pts]
+                combined = compute_combined_canopy_profile(
+                    points=raw_dicts,
+                    exclusions=[],
+                    overrides=[],
+                    point_overrides={},
+                    point_building_overrides={},
+                    manual_obstacles=[],
+                    project_id=None,
+                )
+                pts = [
+                    ProfilePoint(
+                        sample_index=pt["sample_index"],
+                        distancia_km=pt["distancia_km"],
+                        lat=pt["lat"],
+                        lon=pt["lon"],
+                        elevacion_terreno_m=pt["elevacion_terreno_m"],
+                        cota_los_m=pt["cota_los_m"],
+                        cota_los_worst_m=pt.get("cota_los_worst_m"),
+                        fresnel_superior_m=pt["fresnel_superior_m"],
+                        fresnel_inferior_m=pt["fresnel_inferior_m"],
+                        altura_arbol_auto_m=pt.get("altura_arbol_auto_m", 0.0),
+                        altura_arbol_m=pt.get("altura_arbol_m", 0.0),
+                        altura_edificio_auto_m=pt.get("altura_edificio_auto_m", 0.0),
+                        altura_edificio_m=pt.get("altura_edificio_m", 0.0),
+                        presencia_edificio=pt.get("presencia_edificio", 0.0),
+                        tipo_estructura=pt.get("tipo_estructura"),
+                        cota_obstruccion_m=pt.get("cota_obstruccion_m"),
+                        margen_los_m=pt.get("margen_los_m"),
+                        margen_fresnel_m=pt.get("margen_fresnel_m"),
+                        margen_despeje_m=pt.get("margen_despeje_m"),
+                        status=pt.get("status", "🟢 Despejado"),
+                    )
+                    for pt in combined
+                ]
+            except Exception:
+                pass
+
+    return pts
 
 
 def format_dms(deg: float, is_lat: bool = True) -> str:
@@ -894,16 +1029,21 @@ def generate_installation_report_pdf(
             height_b_m=request.height_b_m,
         )
 
-    # Configuración del documento ReportLab
+    # Configuración del documento ReportLab con metadatos dinámicos
+    pdf_title = f"Reporte ANSLINKS - {request.project_name.strip() or link_name}"
+    logo_path = _get_ans_logo_path()
+
     doc = SimpleDocTemplate(
         buffer,
         pagesize=letter,
         leftMargin=0.6 * inch,
         rightMargin=0.6 * inch,
-        topMargin=0.75 * inch,
+        topMargin=0.78 * inch,
         bottomMargin=0.65 * inch,
-        title=f"Reporte Instalacion - {link_name}",
-        author=request.engineer_name,
+        title=pdf_title,
+        author=request.organization or request.engineer_name,
+        subject=f"Reporte Ejecutivo de Instalación RF - {link_name}",
+        creator="ANSLINKS - ANSCOMUNICACIONES S.A.S",
     )
 
     styles = getSampleStyleSheet()
@@ -1013,18 +1153,43 @@ def generate_installation_report_pdf(
     story.append(contact_tbl)
     story.append(Spacer(1, 0.30 * inch))
 
-    # Emblema central corporativo
-    mid_logo = Table(
-        [
+    # Emblema central corporativo con logo oficial ANS
+    if logo_path:
+        cover_logo_img = RLImage(logo_path, width=0.72 * inch, height=0.38 * inch)
+        mid_logo = Table(
             [
-                Paragraph(
-                    f"<font color='#163a70' size='14'><b>🌐 {request.organization}</b></font>",
-                    ParagraphStyle("MidLogo", parent=styles["Normal"], alignment=TA_CENTER),
-                )
-            ]
-        ],
-        colWidths=[6.9 * inch],
-    )
+                [
+                    cover_logo_img,
+                    Paragraph(
+                        f"<font color='#163a70' size='14'><b>{request.organization}</b></font>",
+                        ParagraphStyle("MidLogo", parent=styles["Normal"], alignment=TA_LEFT, leading=16),
+                    ),
+                ]
+            ],
+            colWidths=[0.85 * inch, 3.2 * inch],
+        )
+        mid_logo.setStyle(
+            TableStyle(
+                [
+                    ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                    ("ALIGN", (0, 0), (0, 0), "RIGHT"),
+                    ("ALIGN", (1, 0), (1, 0), "LEFT"),
+                    ("RIGHTPADDING", (0, 0), (0, 0), 8),
+                ]
+            )
+        )
+    else:
+        mid_logo = Table(
+            [
+                [
+                    Paragraph(
+                        f"<font color='#163a70' size='14'><b>🌐 {request.organization}</b></font>",
+                        ParagraphStyle("MidLogo", parent=styles["Normal"], alignment=TA_CENTER),
+                    )
+                ]
+            ],
+            colWidths=[6.9 * inch],
+        )
     story.append(mid_logo)
     story.append(Spacer(1, 0.22 * inch))
 
@@ -1423,18 +1588,43 @@ def generate_installation_report_pdf(
     # Callback para dibujar encabezados y pies de página en todas las páginas
     def _draw_page_decorations(canvas, doc_obj):
         canvas.saveState()
+        canvas.setTitle(pdf_title)
+        canvas.setAuthor(request.organization or request.engineer_name)
+        canvas.setSubject(f"Reporte Ejecutivo de Instalación RF - {link_name}")
+        canvas.setCreator("ANSLINKS - ANSCOMUNICACIONES S.A.S")
+
         page_num = canvas.getPageNumber()
         w, h = letter
 
         if page_num > 1:
-            # Encabezado superior (estilo LINKPlanner: marca a la izquierda, nombre de proyecto a la derecha)
+            # Encabezado superior con logo corporativo ANS a la izquierda y nombre de proyecto a la derecha
+            org_x = 0.6 * inch
+            if logo_path:
+                try:
+                    canvas.drawImage(
+                        logo_path,
+                        0.6 * inch,
+                        h - 0.56 * inch,
+                        width=0.46 * inch,
+                        height=0.24 * inch,
+                        preserveAspectRatio=True,
+                        mask="auto",
+                    )
+                    org_x = 1.12 * inch
+                except Exception:
+                    org_x = 0.6 * inch
+
             canvas.setFont("Helvetica-Bold", 9.5)
             canvas.setFillColor(colors.HexColor("#163a70"))
-            canvas.drawString(0.6 * inch, h - 0.48 * inch, request.organization)
+            canvas.drawString(org_x, h - 0.48 * inch, request.organization)
 
             canvas.setFont("Helvetica", 8.5)
             canvas.setFillColor(colors.HexColor("#111827"))
             canvas.drawRightString(w - 0.6 * inch, h - 0.48 * inch, f"Project {request.project_name[:58]}")
+
+            canvas.setStrokeColor(colors.HexColor("#cbd5e1"))
+            canvas.setLineWidth(0.6)
+            canvas.line(0.6 * inch, h - 0.62 * inch, w - 0.6 * inch, h - 0.62 * inch)
 
             # Pie de página inferior
             canvas.setFont("Helvetica", 7.8)
@@ -1508,13 +1698,20 @@ def generate_chain_installation_report_pdf(
 ) -> bytes:
     """Genera el Reporte Ejecutivo de Instalación en PDF para una cadena multi-salto completa."""
     buffer = io.BytesIO()
+    pdf_title = f"Reporte ANSLINKS - {request.project_name.strip() or 'Red Multisalto ANSCOMUNICACIONES'}"
+    logo_path = _get_ans_logo_path()
+
     doc = SimpleDocTemplate(
         buffer,
         pagesize=letter,
         leftMargin=0.55 * inch,
         rightMargin=0.55 * inch,
-        topMargin=0.65 * inch,
+        topMargin=0.80 * inch,
         bottomMargin=0.65 * inch,
+        title=pdf_title,
+        author=request.organization or request.engineer_name,
+        subject=f"Reporte Multisalto ({len(request.hops)} Saltos) - {request.organization}",
+        creator="ANSLINKS - ANSCOMUNICACIONES S.A.S",
     )
     styles = getSampleStyleSheet()
 
@@ -1523,7 +1720,7 @@ def generate_chain_installation_report_pdf(
         parent=styles["Normal"],
         fontName="Helvetica-Bold",
         fontSize=15,
-        leading=18,
+        leading=19,
         textColor=colors.HexColor("#0f274a"),
         alignment=TA_CENTER,
     )
@@ -1546,9 +1743,49 @@ def generate_chain_installation_report_pdf(
         spaceBefore=8,
         spaceAfter=4,
     )
+    tbl_header_style = ParagraphStyle(
+        "ChainTableHeader",
+        parent=styles["Normal"],
+        fontName="Helvetica-Bold",
+        fontSize=8.5,
+        leading=10.5,
+        textColor=colors.HexColor("#FFFFFF"),
+        alignment=TA_CENTER,
+    )
+    tbl_cell_center = ParagraphStyle(
+        "ChainCellCenter",
+        parent=styles["Normal"],
+        fontName="Helvetica",
+        fontSize=8.0,
+        leading=10.5,
+        textColor=colors.HexColor("#111827"),
+        alignment=TA_CENTER,
+        wordWrap="CJK",
+    )
+    tbl_cell_bold_center = ParagraphStyle(
+        "ChainCellBoldCenter",
+        parent=tbl_cell_center,
+        fontName="Helvetica-Bold",
+    )
+    tbl_cell_trayecto = ParagraphStyle(
+        "ChainCellTrayecto",
+        parent=styles["Normal"],
+        fontName="Helvetica",
+        fontSize=8.0,
+        leading=10.5,
+        textColor=colors.HexColor("#111827"),
+        alignment=TA_LEFT,
+        wordWrap="CJK",
+    )
 
     story: List[Any] = []
     report_date = request.report_date or datetime.now().strftime("%d-%b-%Y")
+
+    # Pre-calcular / enriquecer perfiles topográficos de TODOS los saltos para garantizar
+    # despejes mínimos reales en la tabla ejecutiva y gráficos en todas las páginas
+    resolved_hops_points: List[List[ProfilePoint]] = [
+        _ensure_hop_profile_points(h) for h in request.hops
+    ]
 
     # 1. ENCABEZADO Y PORTADA MULTI-SALTO
     story.append(Paragraph(f"<b>{request.project_name.upper()}</b>", title_style))
@@ -1562,53 +1799,77 @@ def generate_chain_installation_report_pdf(
     )
     story.append(Spacer(1, 0.18 * inch))
 
-    # Tabla resumen de saltos
-    chain_summary_data = [
+    # Tabla resumen de saltos con cabecera en alto contraste (#FFFFFF sobre #163a70) y celdas multilínea (word-wrap)
+    chain_summary_data: List[List[Any]] = [
         [
-            Paragraph("<b>Salto</b>", styles["Normal"]),
-            Paragraph("<b>Trayecto</b>", styles["Normal"]),
-            Paragraph("<b>Distancia</b>", styles["Normal"]),
-            Paragraph("<b>Azimut</b>", styles["Normal"]),
-            Paragraph("<b>Frec / Canal</b>", styles["Normal"]),
-            Paragraph("<b>Potencia TX</b>", styles["Normal"]),
-            Paragraph("<b>Despeje Mín</b>", styles["Normal"]),
+            Paragraph("Salto", tbl_header_style),
+            Paragraph("Trayecto", tbl_header_style),
+            Paragraph("Distancia", tbl_header_style),
+            Paragraph("Azimut", tbl_header_style),
+            Paragraph("Frec / Canal", tbl_header_style),
+            Paragraph("Potencia TX", tbl_header_style),
+            Paragraph("Despeje Mín", tbl_header_style),
         ]
     ]
 
     total_dist_km = 0.0
-    for h in request.hops:
+    for idx_h, h in enumerate(request.hops):
+        hop_pts = resolved_hops_points[idx_h]
         d_km = haversine_distance(h.lat_a, h.lon_a, h.lat_b, h.lon_b)
+        if d_km <= 0.001 and hop_pts and len(hop_pts) > 1:
+            d_km = float(hop_pts[-1].distancia_km)
         total_dist_km += d_km
         az_ab, _ = calculate_bearing(h.lat_a, h.lon_a, h.lat_b, h.lon_b)
         min_clr = "N/D"
-        if h.puntos:
-            min_clr = f"{min(p.margen_despeje_m for p in h.puntos if p.margen_despeje_m is not None):.1f} m"
+        if hop_pts:
+            valid_clearances = [
+                float(p.margen_despeje_m if p.margen_despeje_m is not None else (p.cota_los_m - p.elevacion_terreno_m))
+                for p in hop_pts
+            ]
+            if valid_clearances:
+                min_clr = f"{min(valid_clearances):.1f} m"
 
         chain_summary_data.append(
             [
-                f"Salto {h.hop_index + 1}",
-                f"{h.site_from_name} ➔ {h.site_to_name}",
-                f"{d_km:.2f} km",
-                f"{az_ab:.1f}°",
-                f"{h.frecuencia_ghz:.2f} GHz / {h.ancho_canal_mhz} MHz",
-                f"{h.potencia_tx_dbm:.1f} dBm",
-                min_clr,
+                Paragraph(f"Salto {h.hop_index + 1}", tbl_cell_bold_center),
+                Paragraph(f"{h.site_from_name} ➔ {h.site_to_name}", tbl_cell_trayecto),
+                Paragraph(f"{d_km:.2f} km", tbl_cell_center),
+                Paragraph(f"{az_ab:.1f}°", tbl_cell_center),
+                Paragraph(f"{h.frecuencia_ghz:.2f} GHz / {h.ancho_canal_mhz} MHz", tbl_cell_center),
+                Paragraph(f"{h.potencia_tx_dbm:.1f} dBm", tbl_cell_center),
+                Paragraph(min_clr, tbl_cell_bold_center),
             ]
         )
 
-    chain_table = Table(chain_summary_data, colWidths=[0.8 * inch, 2.0 * inch, 0.8 * inch, 0.7 * inch, 1.3 * inch, 0.9 * inch, 0.9 * inch])
+    chain_table = Table(
+        chain_summary_data,
+        colWidths=[
+            0.55 * inch,
+            2.65 * inch,
+            0.78 * inch,
+            0.62 * inch,
+            1.22 * inch,
+            0.78 * inch,
+            0.80 * inch,
+        ],
+        repeatRows=1,
+    )
     chain_table.setStyle(
         TableStyle(
             [
                 ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#163a70")),
-                ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+                ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor("#FFFFFF")),
                 ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
                 ("FONTSIZE", (0, 0), (-1, -1), 8),
                 ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+                ("ALIGN", (1, 1), (1, -1), "LEFT"),
+                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
                 ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#d1d5db")),
                 ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.HexColor("#ffffff"), colors.HexColor("#f8fafc")]),
-                ("TOPPADDING", (0, 0), (-1, -1), 4),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+                ("TOPPADDING", (0, 0), (-1, -1), 5),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+                ("LEFTPADDING", (0, 0), (-1, -1), 5),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 5),
             ]
         )
     )
@@ -1627,9 +1888,10 @@ def generate_chain_installation_report_pdf(
     story.append(_build_kv_table("Métricas de Rendimiento Global de la Cadena", metrics_kv))
     story.append(PageBreak())
 
-    # 2. PÁGINAS POR SALTO INDIVIDUAL
+    # 2. PÁGINAS POR SALTO INDIVIDUAL (RENDERIZA GRÁFICA EN TODOS LOS SALTOS)
     chart_buffers_to_close = []
-    for h in request.hops:
+    for idx_h, h in enumerate(request.hops):
+        hop_pts = resolved_hops_points[idx_h]
         story.append(
             Paragraph(
                 f"<b>Salto {h.hop_index + 1}: {h.site_from_name} ➔ {h.site_to_name}</b>",
@@ -1638,22 +1900,23 @@ def generate_chain_installation_report_pdf(
         )
         story.append(Spacer(1, 0.08 * inch))
 
-        if h.puntos:
-            png_bytes = render_profile_chart_png(
-                puntos=h.puntos,
-                site_a_name=h.site_from_name,
-                site_b_name=h.site_to_name,
-                height_a_m=h.height_a_m,
-                height_b_m=h.height_b_m,
-                factor_k=h.factor_k,
-            )
-            c_buf = io.BytesIO(png_bytes)
-            chart_buffers_to_close.append(c_buf)
-            img = RLImage(c_buf, width=6.85 * inch, height=2.4 * inch)
-            story.append(img)
-            story.append(Spacer(1, 0.12 * inch))
+        png_bytes = render_profile_chart_png(
+            puntos=hop_pts,
+            site_a_name=h.site_from_name,
+            site_b_name=h.site_to_name,
+            height_a_m=h.height_a_m,
+            height_b_m=h.height_b_m,
+            factor_k=h.factor_k,
+        )
+        c_buf = io.BytesIO(png_bytes)
+        chart_buffers_to_close.append(c_buf)
+        img = RLImage(c_buf, width=6.85 * inch, height=2.4 * inch)
+        story.append(img)
+        story.append(Spacer(1, 0.12 * inch))
 
         hop_d_km = haversine_distance(h.lat_a, h.lon_a, h.lat_b, h.lon_b)
+        if hop_d_km <= 0.001 and hop_pts and len(hop_pts) > 1:
+            hop_d_km = float(hop_pts[-1].distancia_km)
         hop_az_ab, hop_az_ba = calculate_bearing(h.lat_a, h.lon_a, h.lat_b, h.lon_b)
         hop_fspl = free_space_path_loss(hop_d_km, h.frecuencia_ghz)
 
@@ -1678,19 +1941,45 @@ def generate_chain_installation_report_pdf(
 
     def _draw_chain_page_decorations(canvas: Any, current_doc: Any) -> None:
         canvas.saveState()
+        canvas.setTitle(pdf_title)
+        canvas.setAuthor(request.organization or request.engineer_name)
+        canvas.setSubject(f"Reporte Multisalto ({len(request.hops)} Saltos) - {request.organization}")
+        canvas.setCreator("ANSLINKS - ANSCOMUNICACIONES S.A.S")
+
         w, h = letter
         p_num = current_doc.page
+
+        org_x = 0.55 * inch
+        if logo_path:
+            try:
+                canvas.drawImage(
+                    logo_path,
+                    0.55 * inch,
+                    h - 0.55 * inch,
+                    width=0.46 * inch,
+                    height=0.24 * inch,
+                    preserveAspectRatio=True,
+                    mask="auto",
+                )
+                org_x = 1.07 * inch
+            except Exception:
+                org_x = 0.55 * inch
+
         canvas.setFont("Helvetica-Bold", 9.5)
         canvas.setFillColor(colors.HexColor("#163a70"))
-        canvas.drawString(0.6 * inch, h - 0.45 * inch, request.organization)
+        canvas.drawString(org_x, h - 0.46 * inch, request.organization)
         canvas.setFont("Helvetica", 8.5)
         canvas.setFillColor(colors.HexColor("#111827"))
-        canvas.drawRightString(w - 0.6 * inch, h - 0.45 * inch, f"Proyecto: {request.project_name[:50]}")
+        canvas.drawRightString(w - 0.55 * inch, h - 0.46 * inch, f"Proyecto: {request.project_name[:52]}")
+
+        canvas.setStrokeColor(colors.HexColor("#cbd5e1"))
+        canvas.setLineWidth(0.6)
+        canvas.line(0.55 * inch, h - 0.61 * inch, w - 0.55 * inch, h - 0.61 * inch)
 
         canvas.setFont("Helvetica", 7.8)
         canvas.setFillColor(colors.HexColor("#374151"))
-        canvas.drawString(0.6 * inch, 0.40 * inch, f"Fecha: {report_date} | ANSLINKS v2.0 Multi-Salto PTP")
-        canvas.drawRightString(w - 0.6 * inch, 0.40 * inch, f"Página {p_num}")
+        canvas.drawString(0.55 * inch, 0.40 * inch, f"Fecha: {report_date} | ANSLINKS v5.5.5 Multi-Salto PTP")
+        canvas.drawRightString(w - 0.55 * inch, 0.40 * inch, f"Página {p_num}")
         canvas.restoreState()
 
     try:

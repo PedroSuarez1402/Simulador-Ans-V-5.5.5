@@ -30,6 +30,7 @@ export function useReportModal(isOpen: boolean) {
     pmpResults,
     profile,
     budget,
+    chainProfile,
     selectedRadioAId,
     selectedRadioBId,
     selectedAntennaAId,
@@ -150,30 +151,38 @@ export function useReportModal(isOpen: boolean) {
     }
 
     if (sites.length > 2 && areAllSitesValid(sites)) {
-      return sites.slice(0, sites.length - 1).map((_, i) => ({
-        hop_index: i,
-        site_from_name: sites[i].name.trim() || `Sitio ${String.fromCharCode(65 + i)}`,
-        lat_a: sites[i].lat,
-        lon_a: sites[i].lon,
-        height_a_m: sites[i].height_m,
-        site_to_name: sites[i + 1].name.trim() || `Sitio ${String.fromCharCode(66 + i)}`,
-        lat_b: sites[i + 1].lat,
-        lon_b: sites[i + 1].lon,
-        height_b_m: sites[i + 1].height_m,
-        radio_a_id: selectedRadioAId,
-        radio_b_id: selectedRadioBId,
-        antenna_a_id: selectedAntennaAId,
-        antenna_b_id: selectedAntennaBId,
-        symmetric: symmetricEquipment,
-        frecuencia_ghz: freqGhz,
-        ancho_canal_mhz: channelMhz,
-        potencia_tx_dbm: txPowerDbm,
-        perdidas_adicionales_db: additionalLossesDb,
-        factor_k: factorK,
-        capacidad_requerida_mbps: requiredCapacityMbps,
-        margen_disponibilidad_min_db: minFadeMarginDb,
-        puntos: i === activeHopIndex && profile ? profile.puntos : [],
-      }));
+      return sites.slice(0, sites.length - 1).map((_, i) => {
+        const chainHopPts =
+          chainProfile?.hops?.find((ch) => ch.hop_index === i)?.profile?.puntos || [];
+        const hopPts =
+          i === activeHopIndex && profile?.puntos && profile.puntos.length > 0
+            ? profile.puntos
+            : chainHopPts;
+        return {
+          hop_index: i,
+          site_from_name: sites[i].name.trim() || `Sitio ${String.fromCharCode(65 + i)}`,
+          lat_a: sites[i].lat,
+          lon_a: sites[i].lon,
+          height_a_m: sites[i].height_m,
+          site_to_name: sites[i + 1].name.trim() || `Sitio ${String.fromCharCode(66 + i)}`,
+          lat_b: sites[i + 1].lat,
+          lon_b: sites[i + 1].lon,
+          height_b_m: sites[i + 1].height_m,
+          radio_a_id: selectedRadioAId,
+          radio_b_id: selectedRadioBId,
+          antenna_a_id: selectedAntennaAId,
+          antenna_b_id: selectedAntennaBId,
+          symmetric: symmetricEquipment,
+          frecuencia_ghz: freqGhz,
+          ancho_canal_mhz: channelMhz,
+          potencia_tx_dbm: txPowerDbm,
+          perdidas_adicionales_db: additionalLossesDb,
+          factor_k: factorK,
+          capacidad_requerida_mbps: requiredCapacityMbps,
+          margen_disponibilidad_min_db: minFadeMarginDb,
+          puntos: hopPts,
+        };
+      });
     }
 
     return null;
@@ -437,46 +446,7 @@ export function useReportModal(isOpen: boolean) {
   };
 
   return {
-    isPmp,
-    hasMultipleLinks,
-    validPmpCpes,
-    sites,
-    siteA,
-    siteB,
-    budget,
-    reportScope,
-    setReportScope,
-    projectName,
-    setProjectName,
-    clientName,
-    setClientName,
-    engineerName,
-    setEngineerName,
-    organization,
-    setOrganization,
-    phone,
-    setPhone,
-    email,
-    setEmail,
-    reportDate,
-    setReportDate,
-    bomItems,
-    loadingBom,
-    loadDefaultBom,
-    handleAddBomItem,
-    handleClearBom,
-    handleRemoveBomItem,
-    handleUpdateBomItem,
-    geoPreview,
-    originLetter,
-    destLetter,
-    displaySiteAName,
-    displaySiteBName,
-    errorMsg,
-    generatingPdf,
-    generatingKmz,
-    handleDownloadPdf,
-    handleDownloadKmz,
+    isPmp, hasMultipleLinks, validPmpCpes, sites, siteA, siteB, budget, reportScope, setReportScope, projectName, setProjectName, clientName, setClientName, engineerName, setEngineerName, organization, setOrganization, phone, setPhone, email, setEmail, reportDate, setReportDate, bomItems, loadingBom, loadDefaultBom, handleAddBomItem, handleClearBom, handleRemoveBomItem, handleUpdateBomItem, geoPreview, originLetter, destLetter, displaySiteAName, displaySiteBName, errorMsg, generatingPdf, generatingKmz, handleDownloadPdf, handleDownloadKmz,
   };
 }
 
