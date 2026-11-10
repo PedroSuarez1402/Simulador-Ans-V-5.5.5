@@ -1,7 +1,7 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useCallback } from 'react';
 import createPlotlyComponent from 'react-plotly.js/factory';
 import Plotly from 'plotly.js-dist-min';
-import { Activity, RotateCcw, ShieldAlert } from 'lucide-react';
+import { Activity, ShieldAlert } from 'lucide-react';
 import { useProfileChart } from '../hooks/useProfileChart';
 import { ProfileChartHeader } from './profile/ProfileChartHeader';
 import {
@@ -49,6 +49,8 @@ export const ProfileChart: React.FC<ProfileChartProps> = ({ onPointClick }) => {
     labelOffsets,
     resetLabelOffsets,
     hasCustomLabelOffsets,
+    dragmode,
+    setDragmode,
   } = useProfileChart(onPointClick);
 
   const { plotData, ymin, ymax } = useMemo(() => {
@@ -66,6 +68,7 @@ export const ProfileChart: React.FC<ProfileChartProps> = ({ onPointClick }) => {
         aHeightM: siteA.height_m,
         bHeightM: siteB.height_m,
       },
+      showSiteLabels,
     });
   }, [
     points,
@@ -79,6 +82,7 @@ export const ProfileChart: React.FC<ProfileChartProps> = ({ onPointClick }) => {
     siteBLabel,
     siteA.height_m,
     siteB.height_m,
+    showSiteLabels,
   ]);
 
   const layout = useMemo(() => {
@@ -96,8 +100,23 @@ export const ProfileChart: React.FC<ProfileChartProps> = ({ onPointClick }) => {
       xRange,
       showSiteLabels,
       labelOffsets,
+      dragmode,
     });
-  }, [points, siteA, siteB, siteALabel, siteBLabel, distanceKm, ymin, ymax, isDark, isPmp, xRange, showSiteLabels, labelOffsets]);
+  }, [points, siteA, siteB, siteALabel, siteBLabel, distanceKm, ymin, ymax, isDark, isPmp, xRange, showSiteLabels, labelOffsets, dragmode]);
+
+  // Manejo de clic en los botones de la leyenda de Plotly:
+  // Al hacer clic en "Nombres de sitios", se alterna su visibilidad y se actualiza el estado de React y localStorage
+  const handleLegendClick = useCallback(
+    (e: any) => {
+      const trace = e.data?.[e.curveNumber];
+      if (trace && trace.name === 'Nombres de sitios') {
+        setShowSiteLabels(!showSiteLabels);
+        return false;
+      }
+      return true;
+    },
+    [showSiteLabels, setShowSiteLabels]
+  );
 
   return (
     <div className="w-full bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-800 rounded-xl p-4 shadow-md flex flex-col gap-3 transition-colors duration-150">
@@ -114,37 +133,6 @@ export const ProfileChart: React.FC<ProfileChartProps> = ({ onPointClick }) => {
         setActiveCpeId={setActiveCpeId}
         stats={stats}
       />
-
-      {/* Controles de etiquetas de sitios A/B */}
-      {!effectiveError && points.length > 0 && (
-        <div className="flex flex-wrap items-center justify-end gap-3 text-[11px] text-gray-600 dark:text-slate-400 -mb-1">
-          {showSiteLabels && (
-            <span className="italic text-gray-400 dark:text-slate-500">
-              Arrastra una etiqueta para moverla
-            </span>
-          )}
-          {showSiteLabels && hasCustomLabelOffsets && (
-            <button
-              type="button"
-              onClick={resetLabelOffsets}
-              className="flex items-center gap-1 px-2 py-0.5 rounded border border-gray-300 dark:border-slate-700 hover:bg-gray-100 dark:hover:bg-slate-800 text-gray-700 dark:text-slate-300 transition-colors cursor-pointer"
-              title="Volver las etiquetas a su posición por defecto"
-            >
-              <RotateCcw className="w-3 h-3" />
-              Restablecer posición
-            </button>
-          )}
-          <label className="flex items-center gap-1.5 cursor-pointer select-none font-medium text-gray-700 dark:text-slate-300">
-            <input
-              type="checkbox"
-              checked={showSiteLabels}
-              onChange={(e) => setShowSiteLabels(e.target.checked)}
-              className="w-3.5 h-3.5 accent-blue-600 cursor-pointer"
-            />
-            Mostrar nombres de sitios
-          </label>
-        </div>
-      )}
 
       {/* Gráfico Plotly */}
       <div className="relative w-full h-[520px]">
@@ -172,6 +160,7 @@ export const ProfileChart: React.FC<ProfileChartProps> = ({ onPointClick }) => {
             layout={layout}
             onClick={handleClick}
             onRelayout={handleRelayout}
+            onLegendClick={handleLegendClick}
             useResizeHandler={true}
             style={{ width: '100%', height: '100%' }}
             config={PROFILE_PLOTLY_CONFIG}

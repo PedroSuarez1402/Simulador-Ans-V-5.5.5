@@ -75,6 +75,10 @@ export function useProfileChart(onPointClick?: (pointIndex: number, km: number, 
   const [showSiteLabels, setShowSiteLabelsState] = useState<boolean>(readShowSiteLabels);
   const [labelOffsets, setLabelOffsets] = useState<SiteLabelOffsets>(EMPTY_LABEL_OFFSETS);
 
+  // Herramienta activa de navegación en la gráfica: 'pan' (mover) o 'zoom' (ampliar recuadro).
+  // Se inicializa en 'pan' para permitir desplazamiento intuitivo del perfil.
+  const [dragmode, setDragmode] = useState<'pan' | 'zoom'>('pan');
+
   const setShowSiteLabels = useCallback((value: boolean) => {
     setShowSiteLabelsState(value);
     try {
@@ -319,6 +323,13 @@ export function useProfileChart(onPointClick?: (pointIndex: number, km: number, 
 
   const handleRelayout = useCallback(
     (eventData: any) => {
+      if (!eventData) return;
+
+      // Sincronizar dragmode si el usuario cambia de herramienta en los controles de Plotly
+      if (eventData.dragmode === 'pan' || eventData.dragmode === 'zoom') {
+        setDragmode(eventData.dragmode);
+      }
+
       // Arrastre de una etiqueta de sitio: Plotly emite 'annotations[i].ax' / 'annotations[i].ay'
       const annotationKeys = Object.keys(eventData || {}).filter((k) =>
         /^annotations\[[01]\]\.a[xy]$/.test(k)
@@ -488,6 +499,8 @@ export function useProfileChart(onPointClick?: (pointIndex: number, km: number, 
     labelOffsets,
     resetLabelOffsets,
     hasCustomLabelOffsets,
+    dragmode,
+    setDragmode,
   };
 }
 

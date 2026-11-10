@@ -29,6 +29,7 @@ export interface BuildPlotDataParams {
   forwardPoints: TerrainExtensionPoint[];
   getTerrainElevationAtKm: (km: number) => number;
   siteMarkers?: SiteMarkerInfo;
+  showSiteLabels?: boolean;
 }
 
 export interface BuildPlotDataResult {
@@ -46,6 +47,7 @@ export function buildProfilePlotData({
   forwardPoints,
   getTerrainElevationAtKm,
   siteMarkers,
+  showSiteLabels,
 }: BuildPlotDataParams): BuildPlotDataResult {
   if (!points || points.length === 0) {
     return { plotData: [], ymin: 0, ymax: 100 };
@@ -379,7 +381,7 @@ export function buildProfilePlotData({
     });
   }
 
-  // 8. MARCADORES DE SITIOS A / B (siempre visibles) CON TOOLTIP DEL NOMBRE AL PASAR EL CURSOR
+  // 8. SITIOS A / B: BOTÓN EN LEYENDA (NOMBRES DE SITIOS) Y TOOLTIP INTERACTIVO
   if (siteMarkers) {
     const first = points[0];
     const last = points[points.length - 1];
@@ -388,11 +390,12 @@ export function buildProfilePlotData({
       y: [first.cota_los_m, last.cota_los_m],
       type: 'scatter',
       mode: 'markers',
-      name: 'Sitios',
-      showlegend: false,
+      name: 'Nombres de sitios',
+      showlegend: true,
+      visible: showSiteLabels ? true : 'legendonly',
       marker: {
         color: ['#0284c7', '#dc2626'],
-        size: 10,
+        size: 9,
         symbol: 'circle',
         line: { color: '#ffffff', width: 1.5 },
       },
@@ -430,6 +433,7 @@ export interface BuildProfileLayoutParams {
   xRange: [number, number] | null;
   showSiteLabels: boolean;
   labelOffsets: SiteLabelOffsets;
+  dragmode?: 'pan' | 'zoom';
 }
 
 /**
@@ -464,6 +468,7 @@ export function buildProfileLayout({
   xRange,
   showSiteLabels,
   labelOffsets,
+  dragmode,
 }: BuildProfileLayoutParams): Partial<Plotly.Layout> {
   const yA = points[0]?.cota_los_m ?? ymin + 15;
   const yB = points[points.length - 1]?.cota_los_m ?? ymin + 15;
@@ -518,6 +523,7 @@ export function buildProfileLayout({
   return {
     autosize: true,
     height: 520,
+    dragmode: dragmode ?? 'pan',
     margin: { l: 65, r: 25, t: 48, b: 50 },
     paper_bgcolor: isDark ? '#0f172a' : '#ffffff',
     plot_bgcolor: isDark ? '#0b0f14' : '#f8fafc',
