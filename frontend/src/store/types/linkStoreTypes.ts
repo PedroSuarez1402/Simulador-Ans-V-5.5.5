@@ -1,0 +1,171 @@
+import { StoreApi } from 'zustand';
+import {
+  AnsProjectFile,
+  Antenna,
+  ChainProfileResponse,
+  ChainRFBudgetResponse,
+  ExclusionZone,
+  ManualObstacle,
+  PmpBudgetResponse,
+  PmpCpeNode,
+  ProfileResponse,
+  Radio,
+  RFBudgetResponse,
+  SiteConfig,
+  TopologyMode,
+} from '../../types';
+
+// Clave única para almacenamiento en localStorage del espacio de trabajo.
+export const LINK_WORKSPACE_STORAGE_KEY = 'anslinks_workspace_v2';
+
+// Definición de estado y acciones para topología PTP y multipunto PMP.
+export interface TopologySlice {
+  topologyMode: TopologyMode;
+  pmpAp: SiteConfig;
+  pmpCpes: PmpCpeNode[];
+  activeCpeId: string;
+  pmpResults: PmpBudgetResponse | null;
+  loadingPmp: boolean;
+  pmpError: string | null;
+  setTopologyMode: (mode: TopologyMode) => void;
+  setPmpAp: (updates: Partial<SiteConfig>) => void;
+  addPmpCpe: (custom?: Partial<PmpCpeNode>) => string;
+  updatePmpCpe: (cpeId: string, updates: Partial<PmpCpeNode>) => void;
+  removePmpCpe: (cpeId: string) => void;
+  setActiveCpeId: (cpeId: string) => void;
+  recalculatePmp: () => Promise<void>;
+}
+
+// Definición de estado y acciones para sitios A/B y enlaces multi-salto.
+export interface SiteSlice {
+  siteA: SiteConfig;
+  siteB: SiteConfig;
+  sites: SiteConfig[];
+  activeHopIndex: number;
+  chainProfile: ChainProfileResponse | null;
+  chainBudget: ChainRFBudgetResponse | null;
+  loadingChain: boolean;
+  chainError: string | null;
+  setSiteA: (updates: Partial<SiteConfig>) => void;
+  setSiteB: (updates: Partial<SiteConfig>) => void;
+  applyOptimalHeights: (heightA: number, heightB: number) => void;
+  clearSites: () => void;
+  addSite: (customSite?: Partial<SiteConfig>) => void;
+  removeSite: (index: number) => void;
+  updateSite: (index: number, updates: Partial<SiteConfig>) => void;
+  setActiveHopIndex: (index: number) => void;
+  recalculateChain: () => Promise<void>;
+}
+
+// Definición de estado y acciones para catálogo de radios, antenas y parámetros RF.
+export interface EquipmentSlice {
+  freqGhz: number;
+  factorK: number;
+  samples: number;
+  smoothing: boolean;
+  radios: Radio[];
+  antennas: Antenna[];
+  loadingCatalog: boolean;
+  selectedRadioAId: number | null;
+  selectedRadioBId: number | null;
+  selectedAntennaAId: number | null;
+  selectedAntennaBId: number | null;
+  symmetricEquipment: boolean;
+  txPowerDbm: number;
+  channelMhz: number;
+  requiredCapacityMbps: number;
+  additionalLossesDb: number;
+  rxSensitivityDbm: number;
+  minFadeMarginDb: number;
+  setLinkParams: (params: {
+    freqGhz?: number;
+    factorK?: number;
+    samples?: number;
+    smoothing?: boolean;
+  }) => void;
+  setEquipment: (data: {
+    radioAId?: number | null;
+    radioBId?: number | null;
+    antennaAId?: number | null;
+    antennaBId?: number | null;
+    symmetric?: boolean;
+    txPower?: number;
+    channelMhz?: number;
+    requiredCapacityMbps?: number;
+    losses?: number;
+    minMargin?: number;
+  }) => void;
+  initCatalog: () => Promise<void>;
+}
+
+// Definición de estado y acciones para perfiles de elevación y presupuestos RF.
+export interface CalculationSlice {
+  profile: ProfileResponse | null;
+  loadingProfile: boolean;
+  profileError: string | null;
+  budget: RFBudgetResponse | null;
+  loadingBudget: boolean;
+  budgetError: string | null;
+  recalculateProfile: () => Promise<void>;
+  reapplyCanopyAndObstacles: () => Promise<void>;
+  recalculateBudget: () => Promise<void>;
+}
+
+// Definición de estado y acciones para obstáculos, vegetación y zonas de exclusión.
+export interface ObstacleSlice {
+  obstacles: ManualObstacle[];
+  exclusionZones: ExclusionZone[];
+  pointTreeOverrides: Record<number, number>;
+  pointBuildingOverrides: Record<number, number>;
+  selectedSampleIndex: number | null;
+  eeProject: string;
+  setEeProject: (project: string) => void;
+  setSelectedSampleIndex: (idx: number | null) => void;
+  setPointTreeHeight: (sampleIndex: number, heightM: number) => void;
+  applyBulkPointTreeHeights: (edits: Record<number, number>) => void;
+  restorePointTreeHeight: (sampleIndex: number) => void;
+  restoreAllPointTreeHeights: () => void;
+  setAllTreesHeight: (heightM: number) => void;
+  clearAllTrees: () => void;
+  setRangeTreeHeight: (startKm: number, endKm: number, heightM: number) => void;
+  setPointBuildingHeight: (sampleIndex: number, heightM: number) => void;
+  applyBulkPointBuildingHeights: (edits: Record<number, number>) => void;
+  restorePointBuildingHeight: (sampleIndex: number) => void;
+  restoreAllPointBuildingHeights: () => void;
+  setAllBuildingsHeight: (heightM: number) => void;
+  clearAllBuildings: () => void;
+  setRangeBuildingHeight: (startKm: number, endKm: number, heightM: number) => void;
+  addObstacle: (obs: Omit<ManualObstacle, 'id'>) => void;
+  removeObstacle: (id: string) => void;
+  toggleObstacle: (id: string) => void;
+  updateObstacle: (id: string, updates: Partial<ManualObstacle>) => void;
+  addExclusionZone: (zone: Omit<ExclusionZone, 'id'>) => void;
+  removeExclusionZone: (id: string) => void;
+}
+
+// Definición de acciones para exportación/carga de proyectos .ansp y datos KMZ.
+export interface ProjectSlice {
+  exportProjectAnsp: (customProjectName?: string) => AnsProjectFile;
+  loadProjectAnsp: (rawPayload: any) => { ok: boolean; projectName: string; error?: string };
+  applyKmzToPtpSites: (assignedSites: SiteConfig[]) => void;
+  applyKmzToPmp: (
+    apSite: SiteConfig | null,
+    newCpes: PmpCpeNode[],
+    replaceExistingCpes?: boolean
+  ) => void;
+}
+
+// Estado global integrado que unifica todas las rebanadas (slices) del store.
+export type LinkStoreState = TopologySlice &
+  SiteSlice &
+  EquipmentSlice &
+  CalculationSlice &
+  ObstacleSlice &
+  ProjectSlice;
+
+// Función de mutación de estado compatible con Zustand para los slices.
+export type StoreSet = StoreApi<LinkStoreState>['setState'];
+
+// Función selectora para obtener el estado actual consolidado del store.
+export type StoreGet = StoreApi<LinkStoreState>['getState'];
+

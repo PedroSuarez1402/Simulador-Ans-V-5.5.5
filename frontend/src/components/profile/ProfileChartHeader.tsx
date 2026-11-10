@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -6,8 +6,11 @@ import {
   ChevronLeft,
   ChevronRight,
   ShieldAlert,
+  Sparkles,
 } from 'lucide-react';
 import { SiteConfig, PmpCpeNode } from '../../types';
+import { useLinkStore } from '../../store/useLinkStore';
+import { calculateOptimalTowerHeights } from '../../utils/towerOptimizer';
 
 interface ProfileChartHeaderProps {
   isPmp: boolean;
@@ -43,7 +46,40 @@ export const ProfileChartHeader: React.FC<ProfileChartHeaderProps> = ({
   activeCpeIndex,
   setActiveCpeId,
   stats,
-}) => {
+}: ProfileChartHeaderProps) => {
+  const [optimizationToast, setOptimizationToast] = useState<string | null>(null);
+
+  const handleOptimizeHeights = () => {
+    const state = useLinkStore.getState();
+    const pts = state.profile?.puntos;
+    if (!pts || pts.length < 2) return;
+
+    const result = calculateOptimalTowerHeights({
+      points: pts,
+      distanceKm: state.profile?.distancia_total_km || 0,
+      factorK: state.factorK,
+      freqGhz: state.freqGhz,
+      currentHeightA: state.siteA.height_m,
+      currentHeightB: state.siteB.height_m,
+      obstacles: state.obstacles,
+    });
+
+    if (!result) return;
+
+    state.applyOptimalHeights(result.optA, result.optB);
+
+    const changedA = result.optA !== result.previousA;
+    const changedB = result.optB !== result.previousB;
+
+    if (!changedA && !changedB) {
+      setOptimizationToast(`Las alturas ya son óptimas (${result.optA}m / ${result.optB}m)`);
+    } else {
+      setOptimizationToast(`Alturas ajustadas: ${siteALabel} (${result.optA}m) • ${siteBLabel} (${result.optB}m)`);
+    }
+
+    setTimeout(() => setOptimizationToast(null), 4000);
+  };
+
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 pb-2 border-b border-gray-200 dark:border-slate-800">
       <div className="flex items-center gap-3 flex-wrap">
@@ -161,6 +197,27 @@ export const ProfileChartHeader: React.FC<ProfileChartHeaderProps> = ({
           ) : (
             <span className="flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-200 border border-transparent text-[11px] font-semibold">
               <AlertTriangle className="w-3.5 h-3.5" /> {stats.warningCount} punto(s) en 60% Fresnel
+            </span>
+          )}
+
+          {/* Botón para Sugerir / Optimizar Altura de Torres (Ubicación en recuadro rojo) */}
+          <button
+            type="button"
+            onClick={handleOptimizeHeights}
+            className={`flex items-center gap-1.5 px-3 py-0.5 rounded-full text-[11px] font-semibold transition-all cursor-pointer shadow-xs ${
+              !stats.isClear
+                ? 'bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white animate-pulse hover:animate-none'
+                : 'bg-blue-50 dark:bg-slate-800 hover:bg-blue-100 dark:hover:bg-slate-700 text-blue-700 dark:text-sky-400 border border-blue-200 dark:border-slate-700'
+            }`}
+            title="Sugerir y aplicar la altura óptima de torre para librar obstáculos y el 60% de Fresnel con el menor costo de estructura"
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            <span>Sugerir Altura Óptima</span>
+          </button>
+
+          {optimizationToast && (
+            <span className="flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/80 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800 text-[10.5px] font-medium shadow-2xs">
+              ✨ {optimizationToast}
             </span>
           )}
 

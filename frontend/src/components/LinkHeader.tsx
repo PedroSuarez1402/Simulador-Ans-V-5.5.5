@@ -3,22 +3,7 @@ import { hasValidCpeCoords, useLinkStore } from '../store/useLinkStore';
 import { areAllSitesValid, hasValidSiteCoords } from '../types';
 import { parseCoordinatePair } from '../utils/coordinateParser';
 import {
-  AlertTriangle,
-  CheckCircle,
-  ChevronDown,
-  ChevronRight,
-  ClipboardPaste,
-  Compass,
-  Link2,
-  MapPin,
-  Network,
-  Plus,
-  RadioTower,
-  RefreshCw,
-  RotateCcw,
-  Trash2,
-  X,
-  XCircle,
+  AlertTriangle, CheckCircle, ChevronDown, ChevronRight, ClipboardPaste, Compass, Link2, MapPin, Network, Plus, RadioTower, RefreshCw, RotateCcw, Trash2, X, XCircle,
 } from 'lucide-react';
 
 type PasteTarget =
@@ -28,36 +13,7 @@ type PasteTarget =
   | { kind: 'PMP_CPE'; cpeId: string; label: string };
 
 export const LinkHeader: React.FC = () => {
-  const {
-    topologyMode,
-    siteA,
-    siteB,
-    setSiteA,
-    setSiteB,
-    clearSites,
-    sites,
-    activeHopIndex,
-    addSite,
-    removeSite,
-    setActiveHopIndex,
-    chainBudget,
-    chainProfile,
-    recalculateChain,
-    loadingChain,
-    profile,
-    loadingProfile,
-    recalculateProfile,
-    pmpAp,
-    pmpCpes,
-    activeCpeId,
-    pmpResults,
-    loadingPmp,
-    setPmpAp,
-    addPmpCpe,
-    updatePmpCpe,
-    removePmpCpe,
-    setActiveCpeId,
-    recalculatePmp,
+  const { topologyMode, siteA, siteB, setSiteA, setSiteB, clearSites, sites, activeHopIndex, addSite, removeSite, setActiveHopIndex, chainBudget, chainProfile, recalculateChain, loadingChain, profile, loadingProfile, recalculateProfile, pmpAp, pmpCpes, activeCpeId, pmpResults, loadingPmp, setPmpAp, addPmpCpe, updatePmpCpe, removePmpCpe, setActiveCpeId, recalculatePmp,
   } = useLinkStore();
 
   const [pasteModalOpen, setPasteModalOpen] = useState(false);
@@ -402,18 +358,16 @@ export const LinkHeader: React.FC = () => {
                     key={idx}
                     type="button"
                     onClick={() => setActiveHopIndex(idx)}
-                    className={`flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold cursor-pointer transition-all border ${
-                      isActive
-                        ? 'bg-blue-600 text-white border-blue-500 shadow-sm ring-1 ring-blue-400/50'
-                        : 'bg-slate-200 hover:bg-slate-300 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-100 border-transparent'
-                    }`}
+                    className={`flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold cursor-pointer transition-all border ${isActive
+                      ? 'bg-blue-600 text-white border-blue-500 shadow-sm ring-1 ring-blue-400/50'
+                      : 'bg-slate-200 hover:bg-slate-300 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-100 border-transparent'
+                      }`}
                   >
                     <span
-                      className={`w-4 h-4 rounded-full text-[10px] flex items-center justify-center font-bold ${
-                        isActive
-                          ? 'bg-white text-blue-700'
-                          : 'bg-slate-300 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
-                      }`}
+                      className={`w-4 h-4 rounded-full text-[10px] flex items-center justify-center font-bold ${isActive
+                        ? 'bg-white text-blue-700'
+                        : 'bg-slate-300 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
+                        }`}
                     >
                       {idx + 1}
                     </span>
@@ -847,11 +801,10 @@ export const LinkHeader: React.FC = () => {
                   return (
                     <div
                       key={cpe.id}
-                      className={`rounded-xl border transition-colors ${
-                        isActive
-                          ? 'bg-slate-50 dark:bg-slate-900 border-blue-500 dark:border-sky-600 shadow-xs'
-                          : 'bg-white dark:bg-slate-900/50 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
-                      }`}
+                      className={`rounded-xl border transition-colors ${isActive
+                        ? 'bg-slate-50 dark:bg-slate-900 border-blue-500 dark:border-sky-600 shadow-xs'
+                        : 'bg-white dark:bg-slate-900/50 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+                        }`}
                     >
                       {/* Cabecera del ítem de acordeón */}
                       <div
@@ -865,9 +818,8 @@ export const LinkHeader: React.FC = () => {
                             <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                           )}
                           <span
-                            className={`w-5 h-5 rounded-full text-white text-[11px] font-bold flex items-center justify-center shrink-0 ${
-                              isActive ? 'bg-rose-600' : 'bg-slate-600 dark:bg-slate-700'
-                            }`}
+                            className={`w-5 h-5 rounded-full text-white text-[11px] font-bold flex items-center justify-center shrink-0 ${isActive ? 'bg-rose-600' : 'bg-slate-600 dark:bg-slate-700'
+                              }`}
                           >
                             {letter}
                           </span>
@@ -886,22 +838,20 @@ export const LinkHeader: React.FC = () => {
                                 {cpeMetric.distancia_km.toFixed(2)} km
                               </span>
                               <span
-                                className={`text-[11px] font-mono px-1.5 py-0.5 rounded font-semibold ${
-                                  cpeMetric.estado_los === 'DESPEJADO'
-                                    ? 'bg-emerald-100 dark:bg-emerald-900/40 text-emerald-800 dark:text-emerald-200'
-                                    : cpeMetric.estado_los === 'ADVERTENCIA_FRESNEL'
+                                className={`text-[11px] font-mono px-1.5 py-0.5 rounded font-semibold ${cpeMetric.estado_los === 'DESPEJADO'
+                                  ? 'bg-emerald-100 dark:bg-emerald-900/40 text-emerald-800 dark:text-emerald-200'
+                                  : cpeMetric.estado_los === 'ADVERTENCIA_FRESNEL'
                                     ? 'bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-200'
                                     : 'bg-red-100 dark:bg-red-900/40 text-red-800 dark:text-red-200'
-                                }`}
+                                  }`}
                               >
                                 {cpeMetric.nivel_rx_dbm.toFixed(1)} dBm
                               </span>
                               <span
-                                className={`text-[10px] font-mono px-1.5 py-0.5 rounded font-bold ${
-                                  cpeMetric.cumple_99_99
-                                    ? 'text-emerald-700 dark:text-emerald-400'
-                                    : 'text-amber-700 dark:text-amber-400'
-                                }`}
+                                className={`text-[10px] font-mono px-1.5 py-0.5 rounded font-bold ${cpeMetric.cumple_99_99
+                                  ? 'text-emerald-700 dark:text-emerald-400'
+                                  : 'text-amber-700 dark:text-amber-400'
+                                  }`}
                               >
                                 {cpeMetric.disponibilidad_itu_pct.toFixed(3)}%
                               </span>
