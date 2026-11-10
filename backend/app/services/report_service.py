@@ -1098,28 +1098,58 @@ def generate_installation_report_pdf(
     # =========================================================================
     # PÁGINA 1: PORTADA EJECUTIVA Y TABLA SUMMARY (ESTILO LINKPLANNER)
     # =========================================================================
-    banner_tbl = Table(
-        [
+    if logo_path:
+        banner_logo = RLImage(logo_path, width=0.68 * inch, height=0.36 * inch)
+        banner_tbl = Table(
             [
-                Paragraph(
-                    f"<font color='#ffffff' size='15'><b>{request.organization}</b></font><br/>"
-                    "<font color='#93c5fd' size='8.5'>ANSLINKS Enterprise RF Engineering &amp; Microwave Link Planner</font>",
-                    styles["Normal"],
-                )
-            ]
-        ],
-        colWidths=[6.9 * inch],
-        rowHeights=[0.62 * inch],
-    )
-    banner_tbl.setStyle(
-        TableStyle(
-            [
-                ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#163a70")),
-                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-                ("LEFTPADDING", (0, 0), (-1, -1), 16),
-            ]
+                [
+                    banner_logo,
+                    Paragraph(
+                        f"<font color='#ffffff' size='15'><b>{request.organization}</b></font><br/>"
+                        "<font color='#93c5fd' size='8.5'>ANSLINKS Enterprise RF Engineering &amp; Microwave Link Planner</font>",
+                        styles["Normal"],
+                    ),
+                ]
+            ],
+            colWidths=[0.85 * inch, 6.05 * inch],
+            rowHeights=[0.62 * inch],
         )
-    )
+        banner_tbl.setStyle(
+            TableStyle(
+                [
+                    ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#163a70")),
+                    ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                    ("ALIGN", (0, 0), (0, 0), "CENTER"),
+                    ("ALIGN", (1, 0), (1, 0), "LEFT"),
+                    ("LEFTPADDING", (0, 0), (0, 0), 10),
+                    ("RIGHTPADDING", (0, 0), (0, 0), 4),
+                    ("LEFTPADDING", (1, 0), (1, 0), 6),
+                ]
+            )
+        )
+    else:
+        banner_tbl = Table(
+            [
+                [
+                    Paragraph(
+                        f"<font color='#ffffff' size='15'><b>{request.organization}</b></font><br/>"
+                        "<font color='#93c5fd' size='8.5'>ANSLINKS Enterprise RF Engineering &amp; Microwave Link Planner</font>",
+                        styles["Normal"],
+                    )
+                ]
+            ],
+            colWidths=[6.9 * inch],
+            rowHeights=[0.62 * inch],
+        )
+        banner_tbl.setStyle(
+            TableStyle(
+                [
+                    ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#163a70")),
+                    ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                    ("LEFTPADDING", (0, 0), (-1, -1), 16),
+                ]
+            )
+        )
     story.append(banner_tbl)
     story.append(Spacer(1, 0.32 * inch))
 
@@ -1787,12 +1817,21 @@ def generate_chain_installation_report_pdf(
         _ensure_hop_profile_points(h) for h in request.hops
     ]
 
-    # 1. ENCABEZADO Y PORTADA MULTI-SALTO
+    is_pmp = any(h.site_from_name == request.hops[0].site_from_name for h in request.hops[1:]) if len(request.hops) > 1 else False
+    if "pmp" in request.project_name.lower() or "sector" in request.project_name.lower() or "multipunto" in request.project_name.lower():
+        is_pmp = True
+
+    topo_type_label = "PUNTO A MULTIPUNTO (PMP RADIAL)" if is_pmp else "MULTI-SALTO (PTP CONSECUTIVO)"
+    item_type_label = "Enlace / Suscriptor" if is_pmp else "Salto"
+    summary_title = "Resumen Ejecutivo del Sector Punto a Multipunto (PMP)" if is_pmp else "Resumen Ejecutivo de la Red Multi-Salto"
+    col_salto_title = "Suscriptor" if is_pmp else "Salto"
+
+    # 1. ENCABEZADO Y PORTADA MULTI-ENLACE (PTP / PMP)
     story.append(Paragraph(f"<b>{request.project_name.upper()}</b>", title_style))
     story.append(Spacer(1, 0.08 * inch))
     story.append(
         Paragraph(
-            f"<b>REPORTE TÉCNICO EJECUTIVO DE ENLACE MULTI-SALTO ({len(request.hops)} SALTOS CONSECUTIVOS)</b><br/>"
+            f"<b>REPORTE TÉCNICO EJECUTIVO DE ENLACES — {topo_type_label} ({len(request.hops)} ENLACES ACTIVOS)</b><br/>"
             f"Cliente: <b>{request.client_name}</b> &bull; Diseño: <b>{request.engineer_name}</b> ({request.organization}) &bull; Fecha: {report_date}",
             subtitle_style,
         )
@@ -1802,7 +1841,7 @@ def generate_chain_installation_report_pdf(
     # Tabla resumen de saltos con cabecera en alto contraste (#FFFFFF sobre #163a70) y celdas multilínea (word-wrap)
     chain_summary_data: List[List[Any]] = [
         [
-            Paragraph("Salto", tbl_header_style),
+            Paragraph(col_salto_title, tbl_header_style),
             Paragraph("Trayecto", tbl_header_style),
             Paragraph("Distancia", tbl_header_style),
             Paragraph("Azimut", tbl_header_style),
@@ -1829,9 +1868,10 @@ def generate_chain_installation_report_pdf(
             if valid_clearances:
                 min_clr = f"{min(valid_clearances):.1f} m"
 
+        row_item_name = f"CPE {idx_h + 1}" if is_pmp else f"Salto {h.hop_index + 1}"
         chain_summary_data.append(
             [
-                Paragraph(f"Salto {h.hop_index + 1}", tbl_cell_bold_center),
+                Paragraph(row_item_name, tbl_cell_bold_center),
                 Paragraph(f"{h.site_from_name} ➔ {h.site_to_name}", tbl_cell_trayecto),
                 Paragraph(f"{d_km:.2f} km", tbl_cell_center),
                 Paragraph(f"{az_ab:.1f}°", tbl_cell_center),
@@ -1844,8 +1884,8 @@ def generate_chain_installation_report_pdf(
     chain_table = Table(
         chain_summary_data,
         colWidths=[
-            0.55 * inch,
-            2.65 * inch,
+            0.62 * inch,
+            2.58 * inch,
             0.78 * inch,
             0.62 * inch,
             1.22 * inch,
@@ -1873,28 +1913,34 @@ def generate_chain_installation_report_pdf(
             ]
         )
     )
-    story.append(Paragraph("<b>Resumen Ejecutivo de la Red Multi-Salto</b>", section_heading))
+    story.append(Paragraph(f"<b>{summary_title}</b>", section_heading))
     story.append(chain_table)
     story.append(Spacer(1, 0.15 * inch))
 
-    # Métricas Globales de la Cadena
+    # Métricas Globales de la Topología
+    total_sites_count = (1 + len(request.hops)) if is_pmp else (len(request.hops) + 1)
+    sites_label = f"1 Estación Base (AP) + {len(request.hops)} Suscriptores (CPEs)" if is_pmp else f"{total_sites_count} emplazamientos"
+    links_count_label = f"{len(request.hops)} enlaces radiales activos" if is_pmp else f"{len(request.hops)} vanos consecutivos"
+    dist_label = f"Cobertura Total Sumada ({len(request.hops)} Enlaces)" if is_pmp else "Distancia Acumulada de la Cadena"
+
     metrics_kv = [
-        ("Distancia Acumulada de la Cadena", f"{total_dist_km:.3f} km"),
-        ("Número Total de Saltos", f"{len(request.hops)} vanos"),
-        ("Número Total de Sitios", f"{len(request.hops) + 1} emplazamientos"),
+        (dist_label, f"{total_dist_km:.3f} km"),
+        ("Enlaces Totales Analizados", links_count_label),
+        ("Infraestructura de Emplazamientos", sites_label),
         ("Organización Responsable", request.organization),
         ("Contacto de Ingeniería", f"{request.phone} | {request.email}"),
     ]
-    story.append(_build_kv_table("Métricas de Rendimiento Global de la Cadena", metrics_kv))
+    story.append(_build_kv_table(f"Métricas de Rendimiento Global ({topo_type_label})", metrics_kv))
     story.append(PageBreak())
 
-    # 2. PÁGINAS POR SALTO INDIVIDUAL (RENDERIZA GRÁFICA EN TODOS LOS SALTOS)
+    # 2. PÁGINAS POR ENLACE INDIVIDUAL (RENDERIZA GRÁFICA EN TODOS LOS ENLACES)
     chart_buffers_to_close = []
     for idx_h, h in enumerate(request.hops):
         hop_pts = resolved_hops_points[idx_h]
+        hop_header_label = f"Enlace {idx_h + 1} (AP ➔ CPE): {h.site_from_name} ➔ {h.site_to_name}" if is_pmp else f"Salto {h.hop_index + 1}: {h.site_from_name} ➔ {h.site_to_name}"
         story.append(
             Paragraph(
-                f"<b>Salto {h.hop_index + 1}: {h.site_from_name} ➔ {h.site_to_name}</b>",
+                f"<b>{hop_header_label}</b>",
                 section_heading,
             )
         )
@@ -1920,6 +1966,9 @@ def generate_chain_installation_report_pdf(
         hop_az_ab, hop_az_ba = calculate_bearing(h.lat_a, h.lon_a, h.lat_b, h.lon_b)
         hop_fspl = free_space_path_loss(hop_d_km, h.frecuencia_ghz)
 
+        origin_label = "Estación Base AP (A)" if is_pmp else "Sitio Origen (A)"
+        dest_label = "Suscriptor CPE (B)" if is_pmp else "Sitio Destino (B)"
+
         hop_kv = [
             ("Distancia del Vano", f"{hop_d_km:.3f} km"),
             ("Azimut A ➔ B", f"{hop_az_ab:.1f}°"),
@@ -1927,15 +1976,17 @@ def generate_chain_installation_report_pdf(
             ("Pérdidas de Espacio Libre (FSPL)", f"{hop_fspl:.2f} dB"),
             ("Frecuencia / Canal", f"{h.frecuencia_ghz:.2f} GHz / {h.ancho_canal_mhz} MHz"),
             ("Potencia TX / Pérdidas Extra", f"{h.potencia_tx_dbm:.1f} dBm / {h.perdidas_adicionales_db:.1f} dB"),
-            ("Sitio Origen (A)", f"{h.site_from_name} ({format_dms(h.lat_a, True)}, {format_dms(h.lon_a, False)}) - Torre: {h.height_a_m:.1f}m"),
-            ("Sitio Destino (B)", f"{h.site_to_name} ({format_dms(h.lat_b, True)}, {format_dms(h.lon_b, False)}) - Torre: {h.height_b_m:.1f}m"),
+            (origin_label, f"{h.site_from_name} ({format_dms(h.lat_a, True)}, {format_dms(h.lon_a, False)}) - Torre: {h.height_a_m:.1f}m"),
+            (dest_label, f"{h.site_to_name} ({format_dms(h.lat_b, True)}, {format_dms(h.lon_b, False)}) - Torre: {h.height_b_m:.1f}m"),
         ]
-        story.append(_build_kv_table(f"Parámetros Técnicos - Salto {h.hop_index + 1}", hop_kv))
+        param_table_title = f"Parámetros Técnicos - {h.site_to_name}" if is_pmp else f"Parámetros Técnicos - Salto {h.hop_index + 1}"
+        story.append(_build_kv_table(param_table_title, hop_kv))
         story.append(PageBreak())
 
     # 3. LISTA DE MATERIALES (BOM) CONSOLIDADA
     bom_items = request.bom_items if request.bom_items is not None else generate_chain_bom(request.hops, session=session)
-    story.append(Paragraph("<b>Lista Consolidada de Materiales (BOM) - Cadena Completa</b>", section_heading))
+    bom_title = "Lista Consolidada de Materiales (BOM) - Sector PMP Completo" if is_pmp else "Lista Consolidada de Materiales (BOM) - Cadena Completa"
+    story.append(Paragraph(f"<b>{bom_title}</b>", section_heading))
     story.append(Spacer(1, 0.05 * inch))
     story.append(_build_bom_table(bom_items))
 
@@ -1943,7 +1994,7 @@ def generate_chain_installation_report_pdf(
         canvas.saveState()
         canvas.setTitle(pdf_title)
         canvas.setAuthor(request.organization or request.engineer_name)
-        canvas.setSubject(f"Reporte Multisalto ({len(request.hops)} Saltos) - {request.organization}")
+        canvas.setSubject(f"Reporte {topo_type_label} ({len(request.hops)} Enlaces) - {request.organization}")
         canvas.setCreator("ANSLINKS - ANSCOMUNICACIONES S.A.S")
 
         w, h = letter
@@ -1976,9 +2027,10 @@ def generate_chain_installation_report_pdf(
         canvas.setLineWidth(0.6)
         canvas.line(0.55 * inch, h - 0.61 * inch, w - 0.55 * inch, h - 0.61 * inch)
 
+        sub_footer = f"ANSLINKS v5.5.5 {topo_type_label}"
         canvas.setFont("Helvetica", 7.8)
         canvas.setFillColor(colors.HexColor("#374151"))
-        canvas.drawString(0.55 * inch, 0.40 * inch, f"Fecha: {report_date} | ANSLINKS v5.5.5 Multi-Salto PTP")
+        canvas.drawString(0.55 * inch, 0.40 * inch, f"Fecha: {report_date} | {sub_footer}")
         canvas.drawRightString(w - 0.55 * inch, 0.40 * inch, f"Página {p_num}")
         canvas.restoreState()
 
