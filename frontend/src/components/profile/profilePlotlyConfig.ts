@@ -1,6 +1,25 @@
 import type Plotly from 'plotly.js-dist-min';
 import { ProfilePoint, ManualObstacle, TerrainExtensionPoint, SiteConfig } from '../../types';
 
+/** Desplazamiento en píxeles (respecto a la punta de la antena) de una etiqueta de sitio arrastrable. */
+export interface SiteLabelOffset {
+  ax?: number;
+  ay?: number;
+}
+
+export interface SiteLabelOffsets {
+  a: SiteLabelOffset | null;
+  b: SiteLabelOffset | null;
+}
+
+/** Datos de los sitios extremos para el marcador con tooltip (hover) en la punta de cada antena. */
+export interface SiteMarkerInfo {
+  aLabel: string;
+  bLabel: string;
+  aHeightM: number;
+  bHeightM: number;
+}
+
 export interface BuildPlotDataParams {
   points: ProfilePoint[];
   distanceKm: number;
@@ -9,6 +28,7 @@ export interface BuildPlotDataParams {
   backwardPoints: TerrainExtensionPoint[];
   forwardPoints: TerrainExtensionPoint[];
   getTerrainElevationAtKm: (km: number) => number;
+  siteMarkers?: SiteMarkerInfo;
 }
 
 export interface BuildPlotDataResult {
@@ -25,6 +45,7 @@ export function buildProfilePlotData({
   backwardPoints,
   forwardPoints,
   getTerrainElevationAtKm,
+  siteMarkers,
 }: BuildPlotDataParams): BuildPlotDataResult {
   if (!points || points.length === 0) {
     return { plotData: [], ymin: 0, ymax: 100 };
@@ -358,6 +379,40 @@ export function buildProfilePlotData({
     });
   }
 
+  // 8. MARCADORES DE SITIOS A / B (siempre visibles) CON TOOLTIP DEL NOMBRE AL PASAR EL CURSOR
+  if (siteMarkers) {
+    const first = points[0];
+    const last = points[points.length - 1];
+    traces.push({
+      x: [0, totalDist],
+      y: [first.cota_los_m, last.cota_los_m],
+      type: 'scatter',
+      mode: 'markers',
+      name: 'Sitios',
+      showlegend: false,
+      marker: {
+        color: ['#0284c7', '#dc2626'],
+        size: 10,
+        symbol: 'circle',
+        line: { color: '#ffffff', width: 1.5 },
+      },
+      customdata: [
+        [siteMarkers.aLabel, siteMarkers.aHeightM, first.elevacion_terreno_m],
+        [siteMarkers.bLabel, siteMarkers.bHeightM, last.elevacion_terreno_m],
+      ] as any,
+      hoverlabel: {
+        bgcolor: ['#0369a1', '#b91c1c'] as any,
+        bordercolor: '#ffffff',
+        font: { color: '#ffffff', size: 12 },
+      },
+      hovertemplate:
+        '<b>%{customdata[0]}</b><br>' +
+        'Altura antena: %{customdata[1]:.1f} m<br>' +
+        'Cota terreno: %{customdata[2]:.1f} m<br>' +
+        'Cota antena: %{y:.1f} m<extra></extra>',
+    });
+  }
+
   return { plotData: traces, ymin: computedYmin, ymax: computedYmax };
 }
 
@@ -373,6 +428,26 @@ export interface BuildProfileLayoutParams {
   isDark: boolean;
   isPmp: boolean;
   xRange: [number, number] | null;
+  showSiteLabels: boolean;
+  labelOffsets: SiteLabelOffsets;
+}
+
+/**
+ * Desplazamiento por defecto (px) de la etiqueta respecto a la punta de la antena.
+ * Se ubica por encima de la antena y hacia el interior del enlace; si la antena está
+ * muy cerca del borde superior del gráfico, la etiqueta se ubica por debajo.
+ */
+export function getDefaultSiteLabelOffset(
+  side: 'a' | 'b',
+  antennaY: number,
+  ymin: number,
+  ymax: number
+): Required<SiteLabelOffset> {
+  const span = Math.max(ymax - ymin, 1);
+  const frac = (antennaY - ymin) / span;
+  const ay = frac > 0.8 ? 60 : -60;
+  const ax = side === 'a' ? 55 : -55;
+  return { ax, ay };
 }
 
 export function buildProfileLayout({
@@ -387,7 +462,59 @@ export function buildProfileLayout({
   isDark,
   isPmp,
   xRange,
+  showSiteLabels,
+  labelOffsets,
 }: BuildProfileLayoutParams): Partial<Plotly.Layout> {
+  const yA = points[0]?.cota_los_m ?? ymin + 15;
+  const yB = points[points.length - 1]?.cota_los_m ?? ymin + 15;
+  const defA = getDefaultSiteLabelOffset('a', yA, ymin, ymax);
+  const defB = getDefaultSiteLabelOffset('b', yB, ymin, ymax);
+  const labelBg = isDark ? 'rgba(15, 23, 42, 0.85)' : 'rgba(255, 255, 255, 0.92)';
+  const labelFont = { size: 11, color: isDark ? '#ffffff' : '#0f172a' };
+
+  // Etiquetas de sitio con flecha hacia la punta de la antena. La caja de texto es
+  // arrastrable (config.edits.annotationTail) y su posición se conserva en el estado.
+  const siteAnnotations: Partial<Plotly.Annotation>[] = showSiteLabels
+    ? [
+        {
+          x: 0,
+          y: yA,
+          xref: 'x',
+          yref: 'y',
+          text: `<b>${siteALabel}</b><br>${siteA.height_m.toFixed(1)} m`,
+          showarrow: true,
+          arrowhead: 0,
+          arrowwidth: 1.2,
+          arrowcolor: '#0284c7',
+          ax: labelOffsets.a?.ax ?? defA.ax,
+          ay: labelOffsets.a?.ay ?? defA.ay,
+          font: labelFont,
+          bgcolor: labelBg,
+          bordercolor: '#0284c7',
+          borderwidth: 1,
+          borderpad: 3,
+        },
+        {
+          x: distanceKm,
+          y: yB,
+          xref: 'x',
+          yref: 'y',
+          text: `<b>${siteBLabel}</b><br>${siteB.height_m.toFixed(1)} m`,
+          showarrow: true,
+          arrowhead: 0,
+          arrowwidth: 1.2,
+          arrowcolor: '#dc2626',
+          ax: labelOffsets.b?.ax ?? defB.ax,
+          ay: labelOffsets.b?.ay ?? defB.ay,
+          font: labelFont,
+          bgcolor: labelBg,
+          bordercolor: '#dc2626',
+          borderwidth: 1,
+          borderpad: 3,
+        },
+      ]
+    : [];
+
   return {
     autosize: true,
     height: 520,
@@ -444,36 +571,7 @@ export function buildProfileLayout({
       linecolor: isDark ? '#334155' : '#cbd5e1',
       tickfont: { size: 11, color: isDark ? '#94a3b8' : '#64748b' },
     },
-    annotations: [
-      {
-        x: 0,
-        y: points[0]?.cota_los_m ?? ymin + 15,
-        xref: 'x',
-        yref: 'y',
-        text: `<b>${siteALabel}</b><br>${siteA.height_m.toFixed(1)} m`,
-        showarrow: false,
-        xanchor: 'left',
-        yanchor: 'bottom',
-        font: { size: 11, color: isDark ? '#ffffff' : '#0f172a' },
-        bgcolor: isDark ? 'rgba(15, 23, 42, 0.85)' : 'rgba(255, 255, 255, 0.92)',
-        bordercolor: '#0284c7',
-        borderwidth: 1,
-      },
-      {
-        x: distanceKm,
-        y: points[points.length - 1]?.cota_los_m ?? ymin + 15,
-        xref: 'x',
-        yref: 'y',
-        text: `<b>${siteBLabel}</b><br>${siteB.height_m.toFixed(1)} m`,
-        showarrow: false,
-        xanchor: 'right',
-        yanchor: 'bottom',
-        font: { size: 11, color: isDark ? '#ffffff' : '#0f172a' },
-        bgcolor: isDark ? 'rgba(15, 23, 42, 0.85)' : 'rgba(255, 255, 255, 0.92)',
-        bordercolor: '#dc2626',
-        borderwidth: 1,
-      },
-    ],
+    annotations: siteAnnotations,
     shapes: [
       {
         type: 'line',
@@ -500,4 +598,6 @@ export const PROFILE_PLOTLY_CONFIG: Partial<Plotly.Config> = {
   displayModeBar: true,
   displaylogo: false,
   modeBarButtonsToRemove: ['lasso2d', 'select2d'],
+  // Permite arrastrar la caja de texto de las etiquetas de sitio (la flecha sigue anclada a la antena)
+  edits: { annotationTail: true },
 };

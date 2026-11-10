@@ -3,6 +3,19 @@ import { useLinkStore } from '../store/useLinkStore';
 import { useThemeStore } from '../store/useThemeStore';
 import { fetchTerrainExtension } from '../services/api';
 import { TerrainExtensionPoint } from '../types';
+import type { SiteLabelOffsets } from '../components/profile/profilePlotlyConfig';
+
+const SHOW_SITE_LABELS_STORAGE_KEY = 'anslinks_profile_show_site_labels';
+const EMPTY_LABEL_OFFSETS: SiteLabelOffsets = { a: null, b: null };
+
+function readShowSiteLabels(): boolean {
+  try {
+    // Por defecto las etiquetas quedan ocultas (el nombre se ve con el tooltip del marcador)
+    return localStorage.getItem(SHOW_SITE_LABELS_STORAGE_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
 
 export function useProfileChart(onPointClick?: (pointIndex: number, km: number, elevation: number) => void) {
   const theme = useThemeStore((s) => s.theme);
@@ -58,6 +71,22 @@ export function useProfileChart(onPointClick?: (pointIndex: number, km: number, 
   const [xRange, setXRange] = useState<[number, number] | null>(null);
   const [isFetchingExtension, setIsFetchingExtension] = useState<boolean>(false);
 
+  // Etiquetas de nombre de los sitios A/B: visibilidad (persistente) y posición arrastrada por el usuario
+  const [showSiteLabels, setShowSiteLabelsState] = useState<boolean>(readShowSiteLabels);
+  const [labelOffsets, setLabelOffsets] = useState<SiteLabelOffsets>(EMPTY_LABEL_OFFSETS);
+
+  const setShowSiteLabels = useCallback((value: boolean) => {
+    setShowSiteLabelsState(value);
+    try {
+      localStorage.setItem(SHOW_SITE_LABELS_STORAGE_KEY, String(value));
+    } catch {
+      /* localStorage no disponible */
+    }
+  }, []);
+
+  const resetLabelOffsets = useCallback(() => setLabelOffsets(EMPTY_LABEL_OFFSETS), []);
+  const hasCustomLabelOffsets = labelOffsets.a !== null || labelOffsets.b !== null;
+
   const fetchingBackwardRef = useRef<boolean>(false);
   const fetchingForwardRef = useRef<boolean>(false);
   const debounceTimerRef = useRef<any>(null);
@@ -83,6 +112,7 @@ export function useProfileChart(onPointClick?: (pointIndex: number, km: number, 
     fetchingBackwardRef.current = false;
     fetchingForwardRef.current = false;
     setXRange(null);
+    setLabelOffsets(EMPTY_LABEL_OFFSETS);
   }, [profile?.distancia_total_km, profile?.azimut_ab_deg, activeHopIndex, activeCpeId]);
 
   // Pre-carga inmediata en segundo plano de un buffer inicial de terreno periférico (ej. 2.5 km)
@@ -289,6 +319,28 @@ export function useProfileChart(onPointClick?: (pointIndex: number, km: number, 
 
   const handleRelayout = useCallback(
     (eventData: any) => {
+      // Arrastre de una etiqueta de sitio: Plotly emite 'annotations[i].ax' / 'annotations[i].ay'
+      const annotationKeys = Object.keys(eventData || {}).filter((k) =>
+        /^annotations\[[01]\]\.a[xy]$/.test(k)
+      );
+      if (annotationKeys.length > 0) {
+        setLabelOffsets((prev) => {
+          const next: SiteLabelOffsets = {
+            a: prev.a ? { ...prev.a } : null,
+            b: prev.b ? { ...prev.b } : null,
+          };
+          for (const key of annotationKeys) {
+            const side = key.startsWith('annotations[0]') ? 'a' : 'b';
+            const prop = key.endsWith('.ax') ? 'ax' : 'ay';
+            const value = Number(eventData[key]);
+            if (Number.isNaN(value)) continue;
+            next[side] = { ...(next[side] || {}), [prop]: value };
+          }
+          return next;
+        });
+        return;
+      }
+
       let min: number | undefined;
       let max: number | undefined;
 
@@ -431,6 +483,11 @@ export function useProfileChart(onPointClick?: (pointIndex: number, km: number, 
     getTerrainElevationAtKm,
     handleRelayout,
     handleClick,
+    showSiteLabels,
+    setShowSiteLabels,
+    labelOffsets,
+    resetLabelOffsets,
+    hasCustomLabelOffsets,
   };
 }
 
