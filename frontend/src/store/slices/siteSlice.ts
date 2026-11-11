@@ -5,6 +5,7 @@ import {
   ValidatedSiteConfig,
 } from '../../types';
 import {
+  computeCanopyProfile,
   computeChainProfile,
   computeChainRFBudget,
 } from '../../services/api';
@@ -383,6 +384,38 @@ export const createSiteSlice = (set: StoreSet, get: StoreGet): SiteSlice => ({
         factor_k: state.factorK,
         samples_per_hop: 100,
       });
+
+      const enrichedHops = await Promise.all(
+        chainProf.hops.map(async (h) => {
+          const pts = h.profile?.puntos || [];
+          if (pts.length === 0) return h;
+          try {
+            const canopyRes = await computeCanopyProfile({
+              puntos: pts,
+              exclusiones: [],
+              sobreescrituras_puntuales: [],
+              sobreescrituras_edificios_puntuales: [],
+              obstaculos_manuales: [],
+              ee_project: state.eeProject,
+            });
+            return {
+              ...h,
+              profile: {
+                ...h.profile,
+                puntos: canopyRes.puntos,
+                resumen_despeje: {
+                  ...h.profile.resumen_despeje,
+                  puntos_con_obstruccion: canopyRes.total_obstrucciones_los,
+                  estado_linea_vista: canopyRes.estado_general,
+                },
+              },
+            };
+          } catch {
+            return h;
+          }
+        })
+      );
+      chainProf.hops = enrichedHops;
 
       const aA = state.antennas.find((a) => a.id === state.selectedAntennaAId);
       const aB = state.antennas.find((a) => a.id === state.selectedAntennaBId) || aA;

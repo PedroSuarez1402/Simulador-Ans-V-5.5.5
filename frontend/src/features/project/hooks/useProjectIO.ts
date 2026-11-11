@@ -23,6 +23,7 @@ export const useProjectIO = (
     siteA,
     siteB,
     profile,
+    chainProfile,
     selectedRadioAId,
     selectedRadioBId,
     selectedAntennaAId,
@@ -242,7 +243,7 @@ export const useProjectIO = (
             factor_k: factorK,
             capacidad_requerida_mbps: requiredCapacityMbps,
             margen_disponibilidad_min_db: minFadeMarginDb,
-            puntos: i === activeHopIndex && profile ? profile.puntos : [],
+            puntos: (i === activeHopIndex && profile?.puntos?.length) ? profile.puntos : (chainProfile?.hops?.find(h => h.hop_index === i)?.profile?.puntos || []),
           }));
 
         kmzBlob = await downloadChainKmz3D({

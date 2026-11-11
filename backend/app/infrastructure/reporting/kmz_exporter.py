@@ -16,7 +16,10 @@ from app.domain.rf_math import (
 )
 from app.infrastructure.database.models.antenna import Antenna
 from app.infrastructure.database.models.radio import Radio
-from app.infrastructure.reporting.chart_renderer import render_profile_chart_png
+from app.infrastructure.reporting.chart_renderer import (
+    _ensure_hop_profile_points,
+    render_profile_chart_png,
+)
 from app.infrastructure.reporting.pdf_canvas import (
     calculate_antenna_tilt_deg,
     estimate_magnetic_declination_west,
@@ -117,6 +120,112 @@ def _build_fresnel_3d_tube_polygons(
             )
     polys_kml.append("</MultiGeometry>")
     return "".join(polys_kml)
+
+
+def _build_obstacle_placemarks(
+    puntos: List[ProfilePoint],
+    hop_label: str = "",
+) -> Tuple[List[str], List[str], List[str]]:
+    """Genera placemarks KML 3D para árboles (ETH 10m), edificaciones (2.5D) y puntos críticos."""
+    trees_placemarks: List[str] = []
+    buildings_placemarks: List[str] = []
+    critical_placemarks: List[str] = []
+
+    hop_extra = f"Salto: {html.escape(hop_label)}<br/>" if hop_label else ""
+
+    for p in puntos:
+        tree_h = float(p.altura_arbol_m or 0.0)
+        bldg_h = float(getattr(p, "altura_edificio_m", 0.0) or 0.0)
+        terr_h = float(p.elevacion_terreno_m)
+
+        if tree_h > 0.5:
+            top_tree = terr_h + tree_h
+            poly_coords = _square_footprint_coords(p.lat, p.lon, half_side_m=6.0, alt_m=top_tree)
+            trees_placemarks.append(
+                f"""
+                <Placemark>
+                  <name>🌳 Árbol ({tree_h:.1f} m) @ {p.distancia_km:.2f} km</name>
+                  <description><![CDATA[
+                    <b>Vegetación ETH Zurich 10m</b><br/>
+                    {hop_extra}Distancia desde A: {p.distancia_km:.3f} km<br/>
+                    Elevación terreno: {terr_h:.1f} msnm<br/>
+                    Altura árbol: <b>{tree_h:.1f} m</b><br/>
+                    Cota copa: {top_tree:.1f} msnm
+                  ]]></description>
+                  <Style>
+                    <LineStyle><color>ff1b8a1b</color><width>1</width></LineStyle>
+                    <PolyStyle><color>b83ac838</color><fill>1</fill><outline>1</outline></PolyStyle>
+                  </Style>
+                  <Polygon>
+                    <extrude>1</extrude>
+                    <altitudeMode>absolute</altitudeMode>
+                    <outerBoundaryIs><LinearRing><coordinates>{poly_coords}</coordinates></LinearRing></outerBoundaryIs>
+                  </Polygon>
+                </Placemark>
+                """
+            )
+
+        if bldg_h > 0.5:
+            top_bldg = terr_h + bldg_h
+            tipo_lbl = html.escape((getattr(p, "tipo_estructura", None) or "Edificación 2.5D").replace("_", " ").upper())
+            poly_coords = _square_footprint_coords(p.lat, p.lon, half_side_m=7.5, alt_m=top_bldg)
+            buildings_placemarks.append(
+                f"""
+                <Placemark>
+                  <name>🏢 {tipo_lbl} ({bldg_h:.1f} m) @ {p.distancia_km:.2f} km</name>
+                  <description><![CDATA[
+                    <b>Estructura / Edificación (Google 2.5D / OSM)</b><br/>
+                    {hop_extra}Tipo: <b>{tipo_lbl}</b><br/>
+                    Distancia desde A: {p.distancia_km:.3f} km<br/>
+                    Elevación terreno: {terr_h:.1f} msnm<br/>
+                    Altura estructura: <b style="color:#dc2626;">{bldg_h:.1f} m</b><br/>
+                    Cota techo: {top_bldg:.1f} msnm
+                  ]]></description>
+                  <Style>
+                    <LineStyle><color>ff1b1b99</color><width>1.5</width></LineStyle>
+                    <PolyStyle><color>d82626dc</color><fill>1</fill><outline>1</outline></PolyStyle>
+                  </Style>
+                  <Polygon>
+                    <extrude>1</extrude>
+                    <altitudeMode>absolute</altitudeMode>
+                    <outerBoundaryIs><LinearRing><coordinates>{poly_coords}</coordinates></LinearRing></outerBoundaryIs>
+                  </Polygon>
+                </Placemark>
+                """
+            )
+
+        if isinstance(p.status, str) and ("Obstru" in p.status or "Fresnel" in p.status or p.status in ("OBSTRUCTED", "FRESNEL_WARNING")):
+            obs_top = float(p.cota_obstruccion_m or (terr_h + max(tree_h, bldg_h)))
+            clr = float(p.margen_despeje_m or 0.0)
+            critical_placemarks.append(
+                f"""
+                <Placemark>
+                  <name>⚠️ {html.escape(str(p.status))} @ {p.distancia_km:.2f} km ({clr:.1f} m)</name>
+                  <description><![CDATA[
+                    <b>Punto Crítico en Ruta</b><br/>
+                    {hop_extra}Distancia: {p.distancia_km:.3f} km ({int(round(p.distancia_km * 1000))} m)<br/>
+                    Coordenadas: {p.lat:.5f}, {p.lon:.5f}<br/>
+                    Cota obstáculo: {obs_top:.1f} msnm<br/>
+                    Cota LOS: {p.cota_los_m:.1f} msnm<br/>
+                    Margen despeje: <b>{clr:.2f} m</b>
+                  ]]></description>
+                  <Style>
+                    <IconStyle>
+                      <color>ff00aaff</color>
+                      <scale>1.1</scale>
+                      <Icon><href>http://maps.google.com/mapfiles/kml/shapes/caution.png</href></Icon>
+                    </IconStyle>
+                  </Style>
+                  <Point>
+                    <extrude>1</extrude>
+                    <altitudeMode>absolute</altitudeMode>
+                    <coordinates>{p.lon:.6f},{p.lat:.6f},{obs_top:.2f}</coordinates>
+                  </Point>
+                </Placemark>
+                """
+            )
+
+    return trees_placemarks, buildings_placemarks, critical_placemarks
 
 
 def generate_link_kmz_bytes(
@@ -230,101 +339,7 @@ def generate_link_kmz_bytes(
         num_sides=10,
     )
 
-    trees_placemarks: List[str] = []
-    buildings_placemarks: List[str] = []
-    critical_placemarks: List[str] = []
-
-    for p in puntos:
-        tree_h = float(p.altura_arbol_m or 0.0)
-        bldg_h = float(getattr(p, "altura_edificio_m", 0.0) or 0.0)
-        terr_h = float(p.elevacion_terreno_m)
-
-        if tree_h > 0.5:
-            top_tree = terr_h + tree_h
-            poly_coords = _square_footprint_coords(p.lat, p.lon, half_side_m=6.0, alt_m=top_tree)
-            trees_placemarks.append(
-                f"""
-                <Placemark>
-                  <name>🌳 Árbol ({tree_h:.1f} m) @ {p.distancia_km:.2f} km</name>
-                  <description><![CDATA[
-                    <b>Vegetación ETH Zurich 10m</b><br/>
-                    Distancia desde A: {p.distancia_km:.3f} km<br/>
-                    Elevación terreno: {terr_h:.1f} msnm<br/>
-                    Altura árbol: <b>{tree_h:.1f} m</b><br/>
-                    Cota copa: {top_tree:.1f} msnm
-                  ]]></description>
-                  <Style>
-                    <LineStyle><color>ff1b8a1b</color><width>1</width></LineStyle>
-                    <PolyStyle><color>b83ac838</color><fill>1</fill><outline>1</outline></PolyStyle>
-                  </Style>
-                  <Polygon>
-                    <extrude>1</extrude>
-                    <altitudeMode>absolute</altitudeMode>
-                    <outerBoundaryIs><LinearRing><coordinates>{poly_coords}</coordinates></LinearRing></outerBoundaryIs>
-                  </Polygon>
-                </Placemark>
-                """
-            )
-
-        if bldg_h > 0.5:
-            top_bldg = terr_h + bldg_h
-            tipo_lbl = html.escape((getattr(p, "tipo_estructura", None) or "Edificación 2.5D").replace("_", " ").upper())
-            poly_coords = _square_footprint_coords(p.lat, p.lon, half_side_m=7.5, alt_m=top_bldg)
-            buildings_placemarks.append(
-                f"""
-                <Placemark>
-                  <name>🏢 {tipo_lbl} ({bldg_h:.1f} m) @ {p.distancia_km:.2f} km</name>
-                  <description><![CDATA[
-                    <b>Estructura / Edificación (Google 2.5D / OSM)</b><br/>
-                    Tipo: <b>{tipo_lbl}</b><br/>
-                    Distancia desde A: {p.distancia_km:.3f} km<br/>
-                    Elevación terreno: {terr_h:.1f} msnm<br/>
-                    Altura estructura: <b style="color:#dc2626;">{bldg_h:.1f} m</b><br/>
-                    Cota techo: {top_bldg:.1f} msnm
-                  ]]></description>
-                  <Style>
-                    <LineStyle><color>ff1b1b99</color><width>1.5</width></LineStyle>
-                    <PolyStyle><color>d82626dc</color><fill>1</fill><outline>1</outline></PolyStyle>
-                  </Style>
-                  <Polygon>
-                    <extrude>1</extrude>
-                    <altitudeMode>absolute</altitudeMode>
-                    <outerBoundaryIs><LinearRing><coordinates>{poly_coords}</coordinates></LinearRing></outerBoundaryIs>
-                  </Polygon>
-                </Placemark>
-                """
-            )
-
-        if isinstance(p.status, str) and ("Obstru" in p.status or "Fresnel" in p.status or p.status in ("OBSTRUCTED", "FRESNEL_WARNING")):
-            obs_top = float(p.cota_obstruccion_m or (terr_h + max(tree_h, bldg_h)))
-            clr = float(p.margen_despeje_m or 0.0)
-            critical_placemarks.append(
-                f"""
-                <Placemark>
-                  <name>⚠️ {html.escape(str(p.status))} @ {p.distancia_km:.2f} km ({clr:.1f} m)</name>
-                  <description><![CDATA[
-                    <b>Punto Crítico en Ruta</b><br/>
-                    Distancia: {p.distancia_km:.3f} km ({int(round(p.distancia_km * 1000))} m)<br/>
-                    Coordenadas: {p.lat:.5f}, {p.lon:.5f}<br/>
-                    Cota obstáculo: {obs_top:.1f} msnm<br/>
-                    Cota LOS: {p.cota_los_m:.1f} msnm<br/>
-                    Margen despeje: <b>{clr:.2f} m</b>
-                  ]]></description>
-                  <Style>
-                    <IconStyle>
-                      <color>ff00aaff</color>
-                      <scale>1.1</scale>
-                      <Icon><href>http://maps.google.com/mapfiles/kml/shapes/caution.png</href></Icon>
-                    </IconStyle>
-                  </Style>
-                  <Point>
-                    <extrude>1</extrude>
-                    <altitudeMode>absolute</altitudeMode>
-                    <coordinates>{p.lon:.6f},{p.lat:.6f},{obs_top:.2f}</coordinates>
-                  </Point>
-                </Placemark>
-                """
-            )
+    trees_placemarks, buildings_placemarks, critical_placemarks = _build_obstacle_placemarks(puntos)
 
     tower_a_coords = _square_footprint_coords(request.lat_a, request.lon_a, half_side_m=2.5, alt_m=ant_alt_a_m)
     tower_b_coords = _square_footprint_coords(request.lat_b, request.lon_b, half_side_m=2.5, alt_m=ant_alt_b_m)
@@ -601,22 +616,116 @@ def export_chain_kmz_3d(
 
     hop_folders: List[str] = []
     site_placemarks: List[str] = []
+    all_trees_placemarks: List[str] = []
+    all_buildings_placemarks: List[str] = []
+    all_critical_placemarks: List[str] = []
 
-    seen_sites: Dict[str, Tuple[float, float, float]] = {}
-    for h in request.hops:
-        seen_sites[h.site_from_name] = (h.lat_a, h.lon_a, h.height_a_m)
-        seen_sites[h.site_to_name] = (h.lat_b, h.lon_b, h.height_b_m)
+    radio_cache: Dict[int, Optional[Radio]] = {}
+    antenna_cache: Dict[int, Optional[Antenna]] = {}
 
-    for s_name, (s_lat, s_lon, s_h) in seen_sites.items():
+    def _get_radio_name(rid: Optional[int]) -> str:
+        if not rid or not session:
+            return "Radio PTP 5 GHz"
+        if rid not in radio_cache:
+            try:
+                radio_cache[rid] = session.get(Radio, rid)
+            except Exception:
+                radio_cache[rid] = None
+        r = radio_cache[rid]
+        return f"{r.fabricante} {r.modelo}" if r else "Radio PTP 5 GHz"
+
+    def _get_antenna_name(aid: Optional[int]) -> str:
+        if not aid or not session:
+            return "Antena Directiva"
+        if aid not in antenna_cache:
+            try:
+                antenna_cache[aid] = session.get(Antenna, aid)
+            except Exception:
+                antenna_cache[aid] = None
+        a = antenna_cache[aid]
+        return f"{a.fabricante} {a.modelo}" if a else "Antena Directiva"
+
+    resolved_hops_points: List[List[ProfilePoint]] = [
+        _ensure_hop_profile_points(h) for h in request.hops
+    ]
+
+    seen_sites: Dict[str, Dict[str, Any]] = {}
+    for idx_h, h in enumerate(request.hops):
+        d_km = haversine_distance(h.lat_a, h.lon_a, h.lat_b, h.lon_b)
+        puntos = resolved_hops_points[idx_h]
+        if len(puntos) > 1:
+            d_km = max(d_km, float(puntos[-1].distancia_km))
+
+        az_ab, az_ba = calculate_bearing(h.lat_a, h.lon_a, h.lat_b, h.lon_b)
+        elev_a = float(puntos[0].elevacion_terreno_m) if puntos else 0.0
+        elev_b = float(puntos[-1].elevacion_terreno_m) if puntos else 0.0
+
+        _, tilt_a_str = calculate_antenna_tilt_deg(
+            elev_a, h.height_a_m, elev_b, h.height_b_m, d_km, h.factor_k
+        )
+        _, tilt_b_str = calculate_antenna_tilt_deg(
+            elev_b, h.height_b_m, elev_a, h.height_a_m, d_km, h.factor_k
+        )
+
+        radio_a_name = _get_radio_name(h.radio_a_id)
+        antenna_a_name = _get_antenna_name(h.antenna_a_id)
+
+        radio_b_id = h.radio_a_id if (h.symmetric or not h.radio_b_id) else h.radio_b_id
+        antenna_b_id = h.antenna_a_id if (h.symmetric or not h.antenna_b_id) else h.antenna_b_id
+        radio_b_name = _get_radio_name(radio_b_id)
+        antenna_b_name = _get_antenna_name(antenna_b_id)
+
+        if h.site_from_name not in seen_sites:
+            seen_sites[h.site_from_name] = {
+                "name": h.site_from_name,
+                "lat": h.lat_a,
+                "lon": h.lon_a,
+                "height_m": h.height_a_m,
+                "radio": radio_a_name,
+                "antenna": antenna_a_name,
+                "azimut": az_ab,
+                "tilt": tilt_a_str,
+                "target": h.site_to_name,
+            }
+
+        if h.site_to_name not in seen_sites:
+            seen_sites[h.site_to_name] = {
+                "name": h.site_to_name,
+                "lat": h.lat_b,
+                "lon": h.lon_b,
+                "height_m": h.height_b_m,
+                "radio": radio_b_name,
+                "antenna": antenna_b_name,
+                "azimut": az_ba,
+                "tilt": tilt_b_str,
+                "target": h.site_from_name,
+            }
+
+    for s_name, s_data in seen_sites.items():
         s_safe = html.escape(s_name)
+        s_target_safe = html.escape(s_data["target"])
+        s_radio = html.escape(s_data["radio"])
+        s_antenna = html.escape(s_data["antenna"])
+        s_lat = s_data["lat"]
+        s_lon = s_data["lon"]
+        s_h = s_data["height_m"]
+        s_az = s_data["azimut"]
+        s_tilt = s_data["tilt"]
+
         site_placemarks.append(
             f"""
       <Placemark>
         <name>🗼 {s_safe}</name>
         <description><![CDATA[
-          <h3>Sitio: {s_safe}</h3>
-          <p><b>Coordenadas:</b> {format_dms(s_lat, True)}, {format_dms(s_lon, False)} ({s_lat:.6f}, {s_lon:.6f})</p>
-          <p><b>Altura Torre:</b> {s_h:.1f} m AGL</p>
+          <div style="font-family:Arial,sans-serif;font-size:12px;width:340px;">
+            <h3 style="margin:0 0 6px 0;color:#163a70;">Sitio: {s_safe}</h3>
+            <p style="margin:3px 0;"><b>Coordenadas:</b> {format_dms(s_lat, True)}, {format_dms(s_lon, False)} ({s_lat:.6f}°, {s_lon:.6f}°)</p>
+            <p style="margin:3px 0;"><b>Altura Torre:</b> {s_h:.1f} m</p>
+            <p style="margin:3px 0;"><b>Tipo de Radio:</b> {s_radio}</p>
+            <p style="margin:3px 0;"><b>Tipo de Antena:</b> {s_antenna}</p>
+            <p style="margin:3px 0;"><b>Azimut:</b> {s_az:.2f}° (Hacia {s_target_safe})</p>
+            <p style="margin:3px 0;"><b>Tilt:</b> {s_tilt}</p>
+          </div>
         ]]></description>
         <styleUrl>#sn_tower</styleUrl>
         <Point>
@@ -629,19 +738,42 @@ def export_chain_kmz_3d(
         )
 
     chart_files: Dict[str, bytes] = {}
-    for h in request.hops:
+    for idx_h, h in enumerate(request.hops):
         h_title = f"Salto {h.hop_index + 1}: {h.site_from_name} ➔ {h.site_to_name}"
         az_ab, _ = calculate_bearing(h.lat_a, h.lon_a, h.lat_b, h.lon_b)
-        puntos = h.puntos or []
+        puntos = resolved_hops_points[idx_h]
 
         if puntos:
             los_coords_str = " ".join(f"{p.lon:.6f},{p.lat:.6f},{p.cota_los_m:.2f}" for p in puntos)
-            fresnel_60 = _build_fresnel_3d_tube_polygons(
+            fresnel_60_mesh = _build_fresnel_3d_tube_polygons(
                 puntos=puntos, azimuth_ab_deg=az_ab, freq_ghz=h.frecuencia_ghz, ratio=0.60, num_sides=8
             )
-            fresnel_100 = _build_fresnel_3d_tube_polygons(
+            fresnel_100_mesh = _build_fresnel_3d_tube_polygons(
                 puntos=puntos, azimuth_ab_deg=az_ab, freq_ghz=h.frecuencia_ghz, ratio=1.00, num_sides=8
             )
+
+            fresnel_60 = f"""
+      <Placemark>
+        <name>Zona de Fresnel 60% F1: {html.escape(h_title)}</name>
+        <styleUrl>#sn_fresnel_60</styleUrl>
+        {fresnel_60_mesh}
+      </Placemark>
+            """ if fresnel_60_mesh else ""
+
+            fresnel_100 = f"""
+      <Placemark>
+        <name>Zona de Fresnel 100% F1: {html.escape(h_title)}</name>
+        <visibility>0</visibility>
+        <styleUrl>#sn_fresnel_100</styleUrl>
+        {fresnel_100_mesh}
+      </Placemark>
+            """ if fresnel_100_mesh else ""
+
+            h_label = f"{h.site_from_name} ➔ {h.site_to_name}"
+            h_trees, h_bldgs, h_crit = _build_obstacle_placemarks(puntos, hop_label=h_label)
+            all_trees_placemarks.extend(h_trees)
+            all_buildings_placemarks.extend(h_bldgs)
+            all_critical_placemarks.extend(h_crit)
 
             p_png = render_profile_chart_png(
                 puntos=puntos,
@@ -719,6 +851,24 @@ def export_chain_kmz_3d(
       <name>🔗 Saltos Consecutivos ({len(request.hops)})</name>
       <open>1</open>
       {"".join(hop_folders)}
+    </Folder>
+
+    <Folder>
+      <name>🏢 Edificaciones 2.5D en Rojo ({len(all_buildings_placemarks)})</name>
+      <open>1</open>
+      {"".join(all_buildings_placemarks)}
+    </Folder>
+
+    <Folder>
+      <name>🌳 Arborización ETH 10m en Verde ({len(all_trees_placemarks)})</name>
+      <open>0</open>
+      {"".join(all_trees_placemarks)}
+    </Folder>
+
+    <Folder>
+      <name>⚠️ Puntos Críticos / Obstrucciones ({len(all_critical_placemarks)})</name>
+      <open>1</open>
+      {"".join(all_critical_placemarks)}
     </Folder>
 
   </Document>
