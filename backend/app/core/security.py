@@ -21,7 +21,7 @@ from sqlmodel import Session
 
 from app.core.config import settings
 from app.core.database import get_session
-from app.models.user import User
+from app.infrastructure.database.models.user import User
 
 bearer_scheme = HTTPBearer(auto_error=False)
 

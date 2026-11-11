@@ -5,8 +5,8 @@ from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlmodel import Session, or_, select
 from app.core.database import get_session
-from app.models.antenna import Antenna
-from app.schemas.antenna import AntennaCreate, AntennaRead, AntennaUpdate
+from app.infrastructure.database.models.antenna import Antenna
+from app.api.v1.schemas.antenna import AntennaCreate, AntennaRead, AntennaUpdate
 
 router = APIRouter()
 

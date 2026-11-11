@@ -2,7 +2,7 @@
 
 from typing import Any, Dict, List
 from fastapi import APIRouter, HTTPException, status
-from app.schemas.profile import (
+from app.api.v1.schemas.profile import (
     ChainHopProfileResponse,
     ChainProfileRequest,
     ChainProfileResponse,
@@ -10,8 +10,8 @@ from app.schemas.profile import (
     ProfileRequest,
     ProfileResponse,
 )
-from app.services.elevation_service import get_elevation_profile
-from app.services.geo_service import calculate_bearing, calculate_profile_geometry, haversine_distance
+from app.infrastructure.elevation.dem_provider import get_elevation_profile
+from app.domain.rf_math import calculate_bearing, calculate_profile_geometry, haversine_distance
 
 router = APIRouter()
 

@@ -21,9 +21,9 @@ from sqlmodel import Session, SQLModel, create_engine
 
 from app.api.v1.endpoints.import_export import import_kmz_file
 from app.api.v1.endpoints.rf import compute_pmp_rf_budget
-from app.schemas.rf import PmpApInput, PmpBudgetRequest, PmpCpeInput
-from app.services.geo_service import haversine_distance
-from app.services.kmz_parser import parse_kmz_placemarks
+from app.api.v1.schemas.rf import PmpApInput, PmpBudgetRequest, PmpCpeInput
+from app.domain.rf_math import haversine_distance
+from app.infrastructure.parsers.kmz_parser import parse_kmz_placemarks
 
 
 class _MemoryUploadFile:

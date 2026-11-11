@@ -8,9 +8,9 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, Up
 from sqlmodel import Session, func, select
 from app.core.config import settings
 from app.core.database import get_session
-from app.models.antenna import Antenna
-from app.models.radio import Radio
-from app.services.datasheet_service import (
+from app.infrastructure.database.models.antenna import Antenna
+from app.infrastructure.database.models.radio import Radio
+from app.infrastructure.parsers.pdf_parser import (
     generate_template_bytes,
     parse_antenna_pdf_bytes,
     parse_bulk_spreadsheet,
@@ -19,22 +19,21 @@ from app.services.datasheet_service import (
 
 router = APIRouter()
 
-def find_data_file(filename: str) -> Path:
-    """Busca el archivo de datos legacy en múltiples ubicaciones relativas posibles."""
+def find_seed_file(filename: str) -> Path:
+    # Retorna la ruta al archivo JSON de semillas iniciales del catálogo.
     current = Path(__file__).resolve()
     for parent in current.parents:
-        cand = parent / "legacy_streamlit" / "data" / filename
+        cand = parent / "app" / "infrastructure" / "database" / "seeds" / filename
         if cand.exists():
             return cand
-    for parent in [Path.cwd(), Path.cwd().parent]:
-        cand = parent / "legacy_streamlit" / "data" / filename
-        if cand.exists():
-            return cand
-    return current.parents[4] / "legacy_streamlit" / "data" / filename
+        cand_direct = parent / "infrastructure" / "database" / "seeds" / filename
+        if cand_direct.exists():
+            return cand_direct
+    return current.parent.parent.parent / "infrastructure" / "database" / "seeds" / filename
 
 
-RADIOS_JSON = find_data_file("radios.json")
-ANTENNAS_JSON = find_data_file("antennas.json")
+RADIOS_JSON = find_seed_file("radios.json")
+ANTENNAS_JSON = find_seed_file("antennas.json")
 
 
 @router.get(

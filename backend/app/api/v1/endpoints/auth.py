@@ -15,15 +15,15 @@ from app.core.security import (
     get_current_user_and_claims,
     verify_oauth_state_token,
 )
-from app.models.user import User
-from app.schemas.auth import (
+from app.infrastructure.database.models.user import User
+from app.api.v1.schemas.auth import (
     AuthConfigResponse,
     LoginRequest,
     SetPasswordRequest,
     TokenResponse,
     UserPublic,
 )
-from app.services.auth_service import (
+from app.use_cases.auth.auth_use_case import (
     authenticate_with_password,
     build_google_authorization_url,
     exchange_google_code_for_profile,

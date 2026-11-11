@@ -1,0 +1,79 @@
+import React from 'react';
+import { Loader2 } from 'lucide-react';
+
+export type ButtonVariant = 'primary' | 'secondary' | 'danger' | 'ghost' | 'outline' | 'success';
+export type ButtonSize = 'xs' | 'sm' | 'md' | 'lg';
+
+export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
+  variant?: ButtonVariant;
+  size?: ButtonSize;
+  isLoading?: boolean;
+  loadingText?: string;
+  leftIcon?: React.ReactNode;
+  rightIcon?: React.ReactNode;
+}
+
+const VARIANT_CLASSES: Record<ButtonVariant, string> = {
+  primary:
+    'bg-blue-600 hover:bg-blue-700 dark:bg-blue-600 dark:hover:bg-blue-500 text-white border border-transparent shadow-sm',
+  secondary:
+    'bg-slate-200 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-300/80 dark:border-slate-700',
+  danger:
+    'bg-rose-600 hover:bg-rose-700 dark:bg-rose-600 dark:hover:bg-rose-500 text-white border border-transparent shadow-sm',
+  ghost:
+    'bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 border border-transparent',
+  outline:
+    'bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700',
+  success:
+    'bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white border border-transparent shadow-sm',
+};
+
+const SIZE_CLASSES: Record<ButtonSize, string> = {
+  xs: 'px-2 py-0.5 text-[11px] rounded-md gap-1',
+  sm: 'px-3 py-1.5 text-xs rounded-lg gap-1.5',
+  md: 'px-4 py-2 text-xs rounded-xl gap-2',
+  lg: 'px-5 py-2.5 text-sm rounded-xl gap-2',
+};
+
+export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
+  (
+    {
+      variant = 'primary',
+      size = 'sm',
+      isLoading = false,
+      loadingText,
+      leftIcon,
+      rightIcon,
+      disabled,
+      className = '',
+      type = 'button',
+      children,
+      ...rest
+    },
+    ref
+  ) => {
+    const isDisabled = disabled || isLoading;
+
+    return (
+      <button
+        ref={ref}
+        type={type}
+        disabled={isDisabled}
+        className={`inline-flex items-center justify-center font-semibold transition-all cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed select-none ${VARIANT_CLASSES[variant]} ${SIZE_CLASSES[size]} ${className}`.trim()}
+        {...rest}
+      >
+        {isLoading ? (
+          <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+        ) : (
+          leftIcon && <span className="shrink-0 inline-flex items-center">{leftIcon}</span>
+        )}
+        {isLoading && loadingText ? <span>{loadingText}</span> : children}
+        {!isLoading && rightIcon && (
+          <span className="shrink-0 inline-flex items-center">{rightIcon}</span>
+        )}
+      </button>
+    );
+  }
+);
+
+Button.displayName = 'Button';

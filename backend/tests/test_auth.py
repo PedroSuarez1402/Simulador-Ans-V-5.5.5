@@ -34,8 +34,8 @@ from app.core.security import (
     verify_password,
 )
 from app.main import app
-from app.models.user import User
-from app.services.auth_service import upsert_google_user, validate_corporate_domain
+from app.infrastructure.database.models.user import User
+from app.use_cases.auth.auth_use_case import upsert_google_user, validate_corporate_domain
 
 
 TEST_EMAILS = [
@@ -161,7 +161,7 @@ def test_hybrid_google_jit_first_time_password_and_traditional_login(clean_test_
         "suspended": False,
     }
 
-    with patch("app.services.auth_service.fetch_directory_user_info", return_value=mock_dir_info):
+    with patch("app.use_cases.auth.auth_use_case.fetch_directory_user_info", return_value=mock_dir_info):
         with Session(engine) as session:
             # 1A. Usuario de @anscomunicaciones.com.co
             user_com = upsert_google_user(
@@ -305,7 +305,7 @@ def test_google_oauth_callback_redirects_with_hash_token(clean_test_users):
                 "picture": "https://lh3.googleusercontent.com/a/cb",
             },
         ),
-        patch("app.services.auth_service.fetch_directory_user_info", return_value={}),
+        patch("app.use_cases.auth.auth_use_case.fetch_directory_user_info", return_value={}),
     ):
         with TestClient(app) as client:
             res = client.get(

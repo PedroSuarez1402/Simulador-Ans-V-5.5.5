@@ -9,25 +9,28 @@ from sqlmodel import Session
 from app.api.v1.endpoints.rf import compute_rf_budget
 from app.core.config import settings
 from app.core.database import get_session
-from app.models.antenna import Antenna
-from app.models.radio import Radio
-from app.schemas.report import (
+from app.infrastructure.database.models.antenna import Antenna
+from app.infrastructure.database.models.radio import Radio
+from app.api.v1.schemas.report import (
     BOMItemSchema,
     ChainDefaultBOMRequest,
     ChainInstallationReportRequest,
     DefaultBOMRequest,
     InstallationReportRequest,
 )
-from app.schemas.rf import RFBudgetRequest
-from app.services.geo_service import haversine_distance
-from app.services.kmz_service import export_chain_kmz_3d, generate_link_kmz_bytes
-from app.services.report_service import (
-    generate_chain_bom,
+from app.api.v1.schemas.rf import RFBudgetRequest
+from app.domain.rf_math import default_rx_sensitivity_for_bw, haversine_distance
+from app.infrastructure.reporting.bom_builder import generate_chain_bom, generate_default_bom
+from app.infrastructure.reporting.kmz_exporter import export_chain_kmz_3d, generate_link_kmz_bytes
+from app.infrastructure.reporting.pdf_canvas import (
     generate_chain_installation_report_pdf,
-    generate_default_bom,
     generate_installation_report_pdf,
 )
-from app.services.rf_service import default_rx_sensitivity_for_bw
+from app.use_cases.report_generation.strategies import (
+    PTPReportStrategy,
+    ReportGeneratorContext,
+    resolve_report_strategy,
+)
 
 router = APIRouter()
 
@@ -85,49 +88,8 @@ def create_installation_report_pdf(
     session: Session = Depends(get_session),
 ) -> Response:
     """Genera el archivo PDF ejecutivo con resumen de enlace, perfil de alta resolución, BOM y disponibilidad 99.99%."""
-    radio_a: Optional[Radio] = session.get(Radio, request.radio_a_id) if request.radio_a_id else None
-    radio_b: Optional[Radio] = (
-        session.get(Radio, request.radio_b_id)
-        if (not request.symmetric and request.radio_b_id)
-        else radio_a
-    )
-    antenna_a: Optional[Antenna] = session.get(Antenna, request.antenna_a_id) if request.antenna_a_id else None
-    antenna_b: Optional[Antenna] = (
-        session.get(Antenna, request.antenna_b_id)
-        if (not request.symmetric and request.antenna_b_id)
-        else antenna_a
-    )
-
-    dist_km = haversine_distance(request.lat_a, request.lon_a, request.lat_b, request.lon_b)
-    if dist_km <= 0.001 and request.puntos and len(request.puntos) > 1:
-        dist_km = float(request.puntos[-1].distancia_km)
-
-    gain_a = float(antenna_a.ganancia_dbi) if antenna_a else 28.0
-    gain_b = float(antenna_b.ganancia_dbi) if antenna_b else gain_a
-
-    elev_a_amsl = float(request.puntos[0].elevacion_terreno_m) if request.puntos else 632.0
-    elev_b_amsl = float(request.puntos[-1].elevacion_terreno_m) if request.puntos else 265.0
-    alt_a_amsl = elev_a_amsl + float(request.height_a_m)
-    alt_b_amsl = elev_b_amsl + float(request.height_b_m)
-
-    # Calcular presupuesto RF y tabla MCS mediante el motor riguroso ITU-R P.530-17
-    rf_req = RFBudgetRequest(
-        distancia_km=max(0.1, dist_km),
-        frecuencia_ghz=request.frecuencia_ghz,
-        ancho_canal_mhz=request.ancho_canal_mhz,
-        potencia_tx_dbm=request.potencia_tx_dbm,
-        ganancia_antena_a_dbi=gain_a,
-        ganancia_antena_b_dbi=gain_b,
-        perdidas_adicionales_db=request.perdidas_adicionales_db,
-        altitud_a_m=alt_a_amsl,
-        altitud_b_m=alt_b_amsl,
-        sensibilidad_rx_dbm=default_rx_sensitivity_for_bw(request.ancho_canal_mhz),
-        margen_disponibilidad_min_db=request.margen_disponibilidad_min_db,
-        factor_k=request.factor_k,
-        radio_id=request.radio_a_id,
-    )
-    rf_res = compute_rf_budget(rf_req, session=session)
-    budget_dict = rf_res.model_dump()
+    strategy = PTPReportStrategy(session=session)
+    context = ReportGeneratorContext(strategy=strategy)
 
     acquired = _REPORT_SEMAPHORE.acquire(timeout=20.0)
     if not acquired:
@@ -136,14 +98,7 @@ def create_installation_report_pdf(
             detail="Servidor ocupado generando otros reportes de alta resolución. Por favor reintente en unos segundos.",
         )
     try:
-        pdf_bytes = generate_installation_report_pdf(
-            request=request,
-            radio_a=radio_a,
-            radio_b=radio_b,
-            antenna_a=antenna_a,
-            antenna_b=antenna_b,
-            budget_data=budget_dict,
-        )
+        pdf_bytes = context.execute_generation(request)
     finally:
         _REPORT_SEMAPHORE.release()
 
@@ -275,7 +230,10 @@ def create_chain_installation_report_pdf(
     request: ChainInstallationReportRequest,
     session: Session = Depends(get_session),
 ) -> Response:
-    """Genera el reporte PDF consolidado para la red de enlaces encadenados."""
+    """Genera el reporte PDF consolidado instanciando la estrategia correspondiente (MultiHop o PMP)."""
+    strategy = resolve_report_strategy(request=request, session=session)
+    context = ReportGeneratorContext(strategy=strategy)
+
     acquired = _REPORT_SEMAPHORE.acquire(timeout=20.0)
     if not acquired:
         raise HTTPException(
@@ -283,7 +241,7 @@ def create_chain_installation_report_pdf(
             detail="Servidor ocupado generando otros reportes técnicos. Por favor reintente en unos segundos.",
         )
     try:
-        pdf_bytes = generate_chain_installation_report_pdf(request, session=session)
+        pdf_bytes = context.execute_generation(request)
     finally:
         _REPORT_SEMAPHORE.release()
 

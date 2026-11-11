@@ -4,7 +4,7 @@ from typing import List
 from fastapi import APIRouter, File, HTTPException, UploadFile, status
 from pydantic import BaseModel, Field
 
-from app.services.kmz_parser import MAX_KMZ_SIZE_BYTES, parse_kmz_placemarks
+from app.infrastructure.parsers.kmz_parser import MAX_KMZ_SIZE_BYTES, parse_kmz_placemarks
 
 router = APIRouter()
 

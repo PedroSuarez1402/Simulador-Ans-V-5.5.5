@@ -10,10 +10,11 @@ if str(backend_dir) not in sys.path:
 from sqlmodel import Session, SQLModel, create_engine
 
 from app.api.v1.endpoints.rf import compute_rf_budget
-from app.models.radio import Radio, normalize_rx_sensitivity_map
-from app.schemas.rf import RFBudgetRequest
-from app.services.pdf_parser import (
-     _extract_multicolumn_antenna_family,
+from app.domain.rf_math import normalize_rx_sensitivity_map
+from app.infrastructure.database.models.radio import Radio
+from app.api.v1.schemas.rf import RFBudgetRequest
+from app.infrastructure.parsers.pdf_parser import (
+    _extract_multicolumn_antenna_family,
     _extract_rx_sensitivity_structure,
     _extract_tx_power_dbm,
 )

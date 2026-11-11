@@ -9,7 +9,7 @@ import pytest
 
 def test_buenavista_riometa_profile_curvature_and_straight_los():
     """Valida que la geometría de perfil use LOS recta y abombamiento de 95 m en el centro."""
-    from app.services.geo_service import calculate_profile_geometry
+    from app.domain.rf_math import calculate_profile_geometry
 
     dists = [0.0, 40.1, 80.2]
     elevs = [632.0, 200.0, 265.0]

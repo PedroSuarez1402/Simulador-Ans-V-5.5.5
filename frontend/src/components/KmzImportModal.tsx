@@ -11,6 +11,7 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
+import { Button, Modal, Select, Input } from './ui';
 
 interface KmzImportModalProps {
   isOpen: boolean;
@@ -198,47 +199,64 @@ export const KmzImportModal: React.FC<KmzImportModalProps> = ({
     onClose();
   };
 
-  if (!isOpen) return null;
-
   return (
-    <div
-      className="fixed inset-0 z-[9999] bg-slate-950/60 dark:bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4"
-      onClick={onClose}
-    >
-      <div
-        className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl max-w-4xl w-full max-h-[88vh] flex flex-col overflow-hidden text-slate-900 dark:text-slate-100"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Encabezado */}
-        <div className="px-5 py-3.5 bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-lg bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-xs">
-              <Globe className="w-4 h-4" />
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                  Importar Marcadores Geográficos desde KMZ / KML
-                </h3>
-                <span className="text-[11px] font-mono bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 px-2 py-0.5 rounded border border-slate-300 dark:border-slate-700 truncate max-w-[220px]">
-                  {filename}
-                </span>
-              </div>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Se detectaron <strong>{placemarks.length}</strong> ubicaciones puntuales. Selecciona la topología destino y asigna cada sitio.
-              </p>
-            </div>
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      maxWidthClass="max-w-4xl"
+      title={
+        <div className="flex items-center gap-2 flex-wrap">
+          <span>Importar Marcadores Geográficos desde KMZ / KML</span>
+          <span className="text-[11px] font-mono bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 px-2 py-0.5 rounded border border-slate-300 dark:border-slate-700 truncate max-w-[220px]">
+            {filename}
+          </span>
+        </div>
+      }
+      subtitle={`Se detectaron ${placemarks.length} ubicaciones puntuales. Selecciona la topología destino y asigna cada sitio.`}
+      icon={<Globe className="w-4 h-4 text-blue-600 dark:text-sky-400" />}
+      footer={
+        <div className="w-full flex flex-wrap items-center justify-between gap-3">
+          <div className="text-xs text-slate-600 dark:text-slate-400 flex items-center gap-1.5">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+            {targetMode === 'PTP_MULTIHOP' ? (
+              <span>
+                Se cargarán <strong>{ptpAssignedOrdered.length}</strong> sitio(s) en modo{' '}
+                <strong>PTP Lineal</strong>
+                {ptpAssignedOrdered.length >= 2
+                  ? ` (${ptpAssignedOrdered.length - 1} salto${ptpAssignedOrdered.length - 1 > 1 ? 's' : ''})`
+                  : ''}
+                .
+              </span>
+            ) : (
+              <span>
+                Sector <strong>PMP Radial</strong>:{' '}
+                <strong>{pmpApRow ? `AP "${pmpApRow.name}"` : 'AP actual conservado'}</strong>{' '}
+                &rarr; <strong>{pmpCpeRows.length}</strong> suscriptor(es) CPE.
+              </span>
+            )}
           </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-200/80 dark:text-slate-400 dark:hover:text-white dark:hover:bg-slate-800 cursor-pointer transition-colors"
-            title="Cerrar"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-2">
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={onClose}
+            >
+              Cancelar
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              disabled={!canConfirm}
+              onClick={handleApplyImport}
+            >
+              Aplicar Nodos al Proyecto
+            </Button>
+          </div>
         </div>
+      }
+    >
+      <div className="flex flex-col text-slate-900 dark:text-slate-100">
 
         {/* Selector de Topología Destino + Acciones Rápidas */}
         <div className="px-5 py-3 bg-slate-100/80 dark:bg-slate-900/90 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
@@ -271,32 +289,32 @@ export const KmzImportModal: React.FC<KmzImportModalProps> = ({
 
           <div className="flex items-center gap-2 flex-wrap">
             {targetMode === 'PTP_MULTIHOP' ? (
-              <button
-                type="button"
+              <Button
+                variant="secondary"
+                size="xs"
                 onClick={handleAutoAssignSequentialPtp}
-                className="flex items-center gap-1 px-2.5 py-1 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 rounded-lg text-xs font-medium cursor-pointer transition-colors shadow-2xs"
+                leftIcon={<Sparkles className="w-3.5 h-3.5 text-blue-600 dark:text-sky-400" />}
               >
-                <Sparkles className="w-3.5 h-3.5 text-blue-600 dark:text-sky-400" />
-                <span>Auto-asignar en secuencia (A → B → C...)</span>
-              </button>
+                Auto-asignar en secuencia (A → B → C...)
+              </Button>
             ) : (
-              <button
-                type="button"
+              <Button
+                variant="secondary"
+                size="xs"
                 onClick={handleAutoAssignRadialPmp}
-                className="flex items-center gap-1 px-2.5 py-1 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 rounded-lg text-xs font-medium cursor-pointer transition-colors shadow-2xs"
+                leftIcon={<RadioTower className="w-3.5 h-3.5 text-blue-600 dark:text-sky-400" />}
               >
-                <RadioTower className="w-3.5 h-3.5 text-blue-600 dark:text-sky-400" />
-                <span>1.º como AP y resto como CPEs</span>
-              </button>
+                1.º como AP y resto como CPEs
+              </Button>
             )}
 
-            <button
-              type="button"
+            <Button
+              variant="ghost"
+              size="xs"
               onClick={handleClearSelection}
-              className="px-2.5 py-1 bg-slate-200 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 rounded-lg text-xs font-medium cursor-pointer transition-colors"
             >
               Omitir todos
-            </button>
+            </Button>
           </div>
         </div>
 
@@ -357,11 +375,12 @@ export const KmzImportModal: React.FC<KmzImportModalProps> = ({
                         {row.lat.toFixed(6)}, {row.lon.toFixed(6)}
                       </td>
                       <td className="py-2 px-3">
-                        <input
+                        <Input
                           type="number"
                           min="1"
                           max="300"
                           step="1"
+                          mono
                           value={row.height_m}
                           onChange={(e) =>
                             setRows((prev) =>
@@ -372,15 +391,15 @@ export const KmzImportModal: React.FC<KmzImportModalProps> = ({
                               )
                             )
                           }
-                          className="w-24 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded px-2 py-1 text-xs text-slate-900 dark:text-slate-100 font-mono text-center focus:ring-2 focus:ring-blue-600 focus:border-blue-600 focus:outline-none"
+                          className="w-24 text-center py-1 text-xs"
                         />
                       </td>
                       <td className="py-2 px-3">
                         {targetMode === 'PTP_MULTIHOP' ? (
-                          <select
+                          <Select
                             value={String(row.ptpSlot)}
                             onChange={(e) => handleSetPtpSlot(idx, e.target.value)}
-                            className={`w-full rounded-lg px-2.5 py-1 text-xs font-semibold border focus:ring-2 focus:ring-blue-600 focus:outline-none ${
+                            className={`py-1 text-xs font-semibold ${
                               row.ptpSlot !== 'SKIP'
                                 ? 'bg-blue-50 dark:bg-sky-950/60 border-blue-300 dark:border-sky-700 text-blue-800 dark:text-sky-200'
                                 : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-400'
@@ -399,7 +418,7 @@ export const KmzImportModal: React.FC<KmzImportModalProps> = ({
                                 </option>
                               );
                             })}
-                          </select>
+                          </Select>
                         ) : (
                           <div className="flex items-center gap-1">
                             <button
@@ -459,48 +478,7 @@ export const KmzImportModal: React.FC<KmzImportModalProps> = ({
             </label>
           )}
         </div>
-
-        {/* Pie de confirmación */}
-        <div className="px-5 py-3.5 bg-slate-50 dark:bg-slate-950 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
-          <div className="text-xs text-slate-600 dark:text-slate-400 flex items-center gap-1.5">
-            <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-            {targetMode === 'PTP_MULTIHOP' ? (
-              <span>
-                Se cargarán <strong>{ptpAssignedOrdered.length}</strong> sitio(s) en modo{' '}
-                <strong>PTP Lineal</strong>
-                {ptpAssignedOrdered.length >= 2
-                  ? ` (${ptpAssignedOrdered.length - 1} salto${ptpAssignedOrdered.length - 1 > 1 ? 's' : ''})`
-                  : ''}
-                .
-              </span>
-            ) : (
-              <span>
-                Sector <strong>PMP Radial</strong>:{' '}
-                <strong>{pmpApRow ? `AP "${pmpApRow.name}"` : 'AP actual conservado'}</strong>{' '}
-                &rarr; <strong>{pmpCpeRows.length}</strong> suscriptor(es) CPE.
-              </span>
-            )}
-          </div>
-
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-3.5 py-1.5 bg-slate-200 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-lg text-xs font-medium cursor-pointer transition-colors"
-            >
-              Cancelar
-            </button>
-            <button
-              type="button"
-              disabled={!canConfirm}
-              onClick={handleApplyImport}
-              className="px-4 py-1.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-45 disabled:cursor-not-allowed text-white rounded-lg text-xs font-semibold shadow-sm cursor-pointer transition-colors"
-            >
-              Aplicar Nodos al Proyecto
-            </button>
-          </div>
-        </div>
       </div>
-    </div>
+    </Modal>
   );
 };

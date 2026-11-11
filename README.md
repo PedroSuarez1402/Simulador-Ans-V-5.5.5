@@ -37,8 +37,7 @@ El sistema está construido bajo una arquitectura moderna **Full-Stack desacopla
   * Cartografía interactiva 2D con **Leaflet** (colocación rápida de sitios A, B, C, D... con clic de rueda central del ratón o arrastre de pines).
   * Gráfico de perfil topográfico interactivo con **Plotly.js** y editor puntual/masivo de obstáculos, árboles y edificios.
   * Módulo **Biblioteca RF** para administrar radios y antenas, cargar hojas de datos PDF o importar lotes masivos por Excel/CSV.
-* **`legacy_streamlit/` (Versión Monolítica de Respaldo)**:
-  * Conserva el aplicativo inicial en Streamlit y los catálogos base (`radios.json` y `antennas.json`) utilizados para poblar la base de datos inicial.
+  * Catálogo base inicial sembrado desde archivos JSON limpios en `backend/app/infrastructure/database/seeds/`.
 
 ---
 
@@ -292,7 +291,7 @@ cd ..
 
 ### Paso 5.2. Poblar la Base de Datos con el Catálogo Inicial de Equipos (Seed)
 
-El proyecto incluye un catálogo base de radios y antenas (Cambium, Mimosa, Ubiquiti, SAF, ALGcom, RFElements) en `legacy_streamlit/data/radios.json` y `antennas.json`.
+El proyecto incluye un catálogo base de radios y antenas (Cambium, Mimosa, Ubiquiti, SAF, ALGcom, RFElements) en `backend/app/infrastructure/database/seeds/radios.json` y `antennas.json`.
 
 Cuando un usuario autenticado ingresa a la interfaz web por primera vez y las tablas `radios` y `antennas` están vacías, el Frontend invoca automáticamente `POST /api/v1/catalog/seed` (con su token JWT Bearer) para poblar el catálogo inicial.
 
@@ -432,45 +431,155 @@ server {
 
 ## 📁 9. Estructura del Repositorio
 
+El proyecto ha sido refactorizado bajo estándares de ingeniería de software de alto nivel: **Clean Architecture y Domain-Driven Design (DDD)** en el Backend (eliminando God Objects y aplicando patrones Facade, Strategy y Flyweight), y **Atomic Design + Feature-Sliced Design (FSD)** en el Frontend.
+
 ```text
 Simulador-Ans-V-5.5.5/
 │
-├── backend/                          # Backend API REST (FastAPI + SQLModel + MySQL)
-│   ├── alembic/                      # Migraciones Alembic (radios, antennas, projects, users)
-│   ├── alembic.ini                   # Configuración de Alembic
-│   ├── .env.example                  # Plantilla de variables de entorno, MySQL y Google OAuth 2.0
-│   ├── requirements.txt              # Dependencias de Python del Backend
-│   ├── tests/                        # Pruebas automatizadas con pytest (geo, rf, memoria, auth)
-│   └── app/
-│       ├── main.py                   # Punto de entrada FastAPI, Lifespan, CORS y Health Check
-│       ├── core/                     # config.py (.env), security.py (scrypt + JWT HS256), database.py (MySQL)
-│       ├── models/                   # Modelos SQLModel (User, Radio, Antenna, Project)
-│       ├── schemas/                  # Esquemas Pydantic (auth, profile, rf, report)
-│       ├── services/                 # Motores de negocio y cálculo:
-│       │   ├── auth_service.py       # Login híbrido Google OIDC, Directorio Grupo ANS y contraseñas
-│       │   ├── geo_service.py        # Geodesia, Fresnel, curvatura K y FSPL
-│       │   ├── elevation_service.py  # Google Elevation API, Open-Meteo y Open-Elevation
-│       │   ├── canopy_service.py     # Árboles GEE (ETH/GEDI), edificios 2.5D y OSM Overpass (Caché LRU+TTL)
-│       │   ├── report_service.py     # Generador de Reporte Ejecutivo PDF y BOM (PTP y Multihop)
-│       │   ├── kmz_service.py        # Exportador 3D georreferenciado KMZ para Google Earth Pro
-│       │   └── datasheet_service.py  # Lector inteligente de PDFs y plantillas Excel/CSV
-│       └── api/v1/                   # Endpoints REST (/auth, /elevation, /canopy, /rf, /report, /catalog)
+├── backend/                                  # Backend API REST (FastAPI + SQLModel + MySQL)
+│   ├── alembic/                              # Migraciones de base de datos con Alembic
+│   ├── alembic.ini                           # Configuración de migraciones Alembic
+│   ├── .env.example                          # Plantilla de variables de entorno, MySQL y Google OAuth 2.0
+│   ├── requirements.txt                      # Dependencias de Python del Backend
+│   ├── tests/                                # Suite de pruebas automatizadas con pytest (36+ tests)
+│   │   ├── test_auth.py                      # Pruebas de autenticación híbrida y JWT
+│   │   ├── test_clean_architecture_patterns.py # Validación de patrones Facade, Strategy y Flyweight
+│   │   ├── test_crud.py                      # Pruebas de endpoints CRUD de equipos
+│   │   ├── test_geo_service.py               # Fórmulas geodésicas y pérdidas FSPL
+│   │   ├── test_kmz_and_pmp.py               # Importación KMZ y controlador multipunto (PMP)
+│   │   ├── test_pdf_parser_and_mcs.py        # Parsers PDF y curvas de sensibilidad MCS
+│   │   ├── test_performance_and_memory.py    # Cachés Flyweight, estabilidad de RAM y benchmarking
+│   │   ├── test_profile_curvature.py         # Curvatura terrestre y despeje de Fresnel
+│   │   └── test_profile_endpoints.py         # Endpoints de perfil, Link Budget y calibración LINKPlanner
+│   │
+│   └── app/                                  # Arquitectura Limpia por Capas (Clean Architecture & DDD)
+│       ├── main.py                           # Punto de entrada FastAPI, Lifespan, CORS y Health Check
+│       │
+│       ├── core/                             # Configuración global y seguridad
+│       │   ├── config.py                     # Carga de variables de entorno (.env) con Pydantic Settings
+│       │   ├── constants.py                  # Constantes core de la aplicación
+│       │   ├── database.py                   # Motor SQLAlchemy, conexión MySQL y pool
+│       │   └── security.py                   # Primitivas criptográficas (scrypt RFC 7914, JWT HS256, OAuth CSRF)
+│       │
+│       ├── domain/                           # Dominio Puro (Sin dependencias de frameworks ni DB)
+│       │   ├── constants.py                  # Constantes físicas, elipsoide WGS-84 y perfiles MCS (0 a 13)
+│       │   ├── entities.py                   # Entidades de negocio puras, Value Objects (GeoPoint) y Enums
+│       │   ├── interfaces.py                 # Contratos e interfaces abstractas (Ports para Flyweight y Strategy)
+│       │   └── rf_math.py                    # Funciones matemáticas puras (Vincenty, FSPL, ITU-R P.530-17, Tilt)
+│       │
+│       ├── infrastructure/                   # Adaptadores de Infraestructura (Interacción con el exterior)
+│       │   ├── database/
+│       │   │   └── models/                   # Entidades ORM SQLModel (Radio, Antenna, Project, User)
+│       │   ├── elevation/                    # Proveedores DEM y Patrón Flyweight
+│       │   │   ├── dem_provider.py           # Consultas a Open-Meteo, Google Maps y Open-Elevation
+│       │   │   └── flyweight_cache.py        # FlyweightElevationAdapter y pool estático de celdas SRTM
+│       │   ├── canopy/                       # Proveedores de dosel vegetal y edificaciones
+│       │   │   ├── gee_provider.py           # Conexión a Google Earth Engine (ETH 10m / GEDI) y OSM
+│       │   │   └── gee_adapter.py            # Adaptador de integración con caché acotado LRU
+│       │   ├── parsers/                      # Extracción y procesamiento de archivos
+│       │   │   ├── kmz_parser.py             # Parser de Placemarks desde ficheros KMZ/KML
+│       │   │   ├── pdf_parser.py             # Extractor heurístico de tablas PDF con pdfplumber
+│       │   │   └── datasheet_parser.py       # Parser de hojas de datos con asistencia opcional Gemini
+│       │   ├── reporting/                    # Módulos especializados de generación documental
+│       │   │   ├── chart_renderer.py         # Renderizado en alta resolución de perfiles con Pillow
+│       │   │   ├── bom_builder.py            # Ensamblador de listas de materiales (BOM) PTP, Multihop y PMP
+│       │   │   ├── pdf_canvas.py             # Generación de reportes ejecutivos en PDF con ReportLab
+│       │   │   └── kmz_exporter.py           # Constructor de paquetes Google Earth 3D (.kmz / doc.kml)
+│       │   └── repositories/
+│       │       └── equipment_repository.py   # Repositorio SQLModel para catálogo de radios y antenas
+│       │
+│       ├── use_cases/                        # Capa de Aplicación / Casos de Uso
+│       │   ├── auth/                         # Orquestación de autenticación corporativa y aprovisionamiento
+│       │   │   └── auth_use_case.py          # Ciclo de login Google OAuth, Directorio Grupo ANS y contraseñas
+│       │   ├── rf_calculation/               # Orquestación RF (Patrón Facade)
+│       │   │   └── link_budget_facade.py     # LinkBudgetFacade: simplifica Geodesia + DEM + Canopy + RF Math
+│       │   └── report_generation/            # Generación de reportes (Patrón Strategy)
+│       │       └── strategies.py             # PTPReportStrategy, MultiHopReportStrategy y PMPReportStrategy
+│       │
+│       └── api/v1/                           # Capa de Presentación / Controladores REST
+│           ├── router.py                     # Enrutador central unificado de la API v1
+│           ├── schemas/                      # DTOs y esquemas Pydantic de Request/Response
+│           │   ├── antenna.py                # Esquemas de entrada/salida para antenas
+│           │   ├── auth.py                   # Esquemas de login, perfil y tokens
+│           │   ├── profile.py                # Esquemas de perfiles topográficos y elevación
+│           │   ├── radio.py                  # Esquemas de radios y matrices de sensibilidad
+│           │   ├── report.py                 # Esquemas de generación de reportes y BOM
+│           │   └── rf.py                     # Esquemas de presupuesto RF, Multihop y Multipunto (PMP)
+│           └── endpoints/                    # Controladores HTTP delgados
+│               ├── antennas.py               # CRUD de catálogo de antenas
+│               ├── auth.py                   # Endpoints de autenticación, OAuth callback y usuarios
+│               ├── canopy.py                 # Consulta de dosel vegetal y diagnóstico de caché
+│               ├── catalog.py                # Semilla de datos y resúmenes de catálogo
+│               ├── elevation.py              # Perfiles de elevación topográfica
+│               ├── geo.py                    # Cálculos geodésicos puros y zonas de Fresnel
+│               ├── import_export.py          # Cargas masivas, importación KMZ y extracción de datasheets
+│               ├── radios.py                 # CRUD de catálogo de radios
+│               ├── report.py                 # Descarga de reportes PDF y paquetes KMZ 3D
+│               └── rf.py                     # Cálculo de Link Budget (PTP, Cadena Multi-salto y PMP)
 │
-├── frontend/                         # Frontend Web SPA (React + TypeScript + Vite)
-│   ├── package.json                  # Dependencias Node.js y scripts de compilación
-│   ├── vite.config.ts                # Configuración de Vite y proxy hacia el Backend
+├── frontend/                                 # Frontend Web SPA (React + TypeScript + Vite)
+│   ├── package.json                          # Dependencias Node.js y scripts de compilación
+│   ├── vite.config.ts                        # Configuración de Vite, proxy y optimizaciones
+│   ├── tsconfig.json                         # Configuración estricta de TypeScript
 │   └── src/
-│       ├── App.tsx                   # Guardia de sesión, perfil corporativo y layout principal
-│       ├── components/               # LoginPage, SetPasswordModal, LinkHeader, SiteMap, ProfileChart,
-│       │                             # EquipmentPanel, ObstacleEditor, CatalogManager, ReportModal
-│       ├── services/api.ts           # Cliente HTTP Axios con interceptor Bearer JWT hacia /api/v1
-│       ├── store/useAuthStore.ts     # Estado global de sesión híbrida y OAuth callback
-│       ├── store/useLinkStore.ts     # Estado global persistido en localStorage y motor geométrico 0ms
-│       └── utils/                    # Conversores e intérpretes de coordenadas (Decimal / DMS)
+│       ├── App.tsx                           # Orquestador principal, guardias de sesión y layout
+│       ├── main.tsx                          # Punto de entrada de la aplicación React
+│       ├── style.css                         # Estilos globales y utilidades de Tailwind CSS
+│       ├── types.ts                          # Definición de interfaces y tipos TypeScript compartidos
+│       │
+│       ├── components/                       # Componentes compartidos y contenedores principales
+│       │   ├── ui/                           # Átomos UI Reutilizables (Patrón Atomic Design)
+│       │   │   ├── Button.tsx                # Botón unificado ('primary' | 'secondary' | 'danger', isLoading)
+│       │   │   ├── Input.tsx                 # Campo de texto/número ('solid' | 'ghost', mono, estados focus)
+│       │   │   ├── Select.tsx                # Lista desplegable estandarizada para opciones tipadas
+│       │   │   ├── Badge.tsx                 # Insignias de estado ('success', 'danger', 'warning', 'neutral')
+│       │   │   ├── Modal.tsx                 # Contenedor genérico de modales con backdrop-blur y cierre
+│       │   │   └── index.ts                  # Barril de exportación de componentes atómicos
+│       │   ├── EquipmentPanel.tsx            # Panel de configuración y selección de radios/antenas
+│       │   ├── KmzImportModal.tsx            # Modal de importación de archivos Google Earth KMZ
+│       │   ├── LinkHeader.tsx                # Barra de control de sitios A/B/PMP y pegado inteligente
+│       │   ├── LoginPage.tsx                 # Vista de autenticación con Google Workspace y contraseña
+│       │   ├── SearchableSelect.tsx          # Selector buscable para catálogo de equipos
+│       │   └── SetPasswordModal.tsx          # Modal de configuración de contraseña en primer ingreso
+│       │
+│       ├── features/                         # Módulos de Dominio (Feature-Sliced Design - FSD)
+│       │   ├── catalog/                      # Feature: Biblioteca y Catálogo de Equipos RF
+│       │   │   ├── components/               # CatalogManager, CatalogTable, CatalogModal, Formularios
+│       │   │   ├── hooks/                    # useCatalogManager: gestión de inventario, ingesta y paginación
+│       │   │   └── index.ts                  # Exportación pública del módulo catalog
+│       │   ├── profile/                      # Feature: Gráfico de Perfil Topográfico
+│       │   │   ├── components/               # ProfileChart y ProfileChartHeader
+│       │   │   ├── hooks/                    # useProfileChart: navegación, extensiones periféricas y eventos
+│       │   │   ├── utils/                    # chartConfigBuilder: constructor puro de trazas y layout Plotly
+│       │   │   └── index.ts                  # Exportación pública del módulo profile
+│       │   ├── report/                       # Feature: Generación y Personalización de Reportes
+│       │   │   ├── components/               # ReportModal, ReportProjectForm, ReportBomTable, Previews
+│       │   │   ├── hooks/                    # useReportModal: descarga de PDF/KMZ y gestión de BOM
+│       │   │   └── index.ts                  # Exportación pública del módulo report
+│       │   ├── obstacles/                    # Feature: Editor de Obstáculos y Estructuras
+│       │   │   ├── components/               # ObstacleEditor, ObstacleSummaryBar, Modales y Exclusiones
+│       │   │   ├── hooks/                    # useObstacleEditor: gestión de alturas, árboles y edificios 2.5D
+│       │   │   └── index.ts                  # Exportación pública del módulo obstacles
+│       │   └── map/                          # Feature: Cartografía y Visualización Geoespacial
+│       │       ├── components/               # SiteMap con capas satelitales, pines y trazado de vanos
+│       │       └── index.ts                  # Exportación pública del módulo map
+│       │
+│       ├── store/                            # Gestión del Estado Global (Zustand)
+│       │   ├── useAuthStore.ts               # Estado de autenticación corporativa y token JWT
+│       │   ├── useLinkStore.ts               # Estado global del enlace (persistencia localStorage)
+│       │   ├── useThemeStore.ts              # Selector de tema (claro / oscuro)
+│       │   ├── slices/                       # Rebanadas modulares de estado (cálculos, equipos, obstáculos)
+│       │   └── types/                        # Tipos internos del store Zustand
+│       │
+│       ├── services/                         # Servicios de Comunicación
+│       │   └── api.ts                        # Cliente Axios con interceptores de autorización Bearer
+│       │
+│       └── utils/                            # Utilidades del Cliente
+│           ├── coordinateParser.ts           # Parser omnívoro de coordenadas (DMS, decimal, grados)
+│           ├── coordinates.ts                # Operaciones de formateo de coordenadas
+│           └── towerOptimizer.ts             # Algoritmo de sugerencia de altura óptima de torres
 │
-├── data/                             # Archivos de respaldo y clave opcional de Google Maps
-├── legacy_streamlit/                 # Versión anterior en Streamlit y catálogos JSON semilla
-└── README.md                         # Guía oficial de instalación, MySQL, OAuth 2.0 y producción
+└── README.md                                 # Guía oficial de instalación, configuración y arquitectura
 ```
 
 ---

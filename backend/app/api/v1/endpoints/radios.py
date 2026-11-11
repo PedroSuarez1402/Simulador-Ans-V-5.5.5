@@ -5,8 +5,8 @@ from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlmodel import Session, col, or_, select
 from app.core.database import get_session
-from app.models.radio import Radio
-from app.schemas.radio import RadioCreate, RadioRead, RadioUpdate
+from app.infrastructure.database.models.radio import Radio
+from app.api.v1.schemas.radio import RadioCreate, RadioRead, RadioUpdate
 
 router = APIRouter()
 

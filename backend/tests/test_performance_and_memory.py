@@ -19,31 +19,31 @@ import pytest
 
 from app.core.config import settings
 from app.core.database import get_engine_args
-from app.schemas.profile import ProfilePoint
-from app.schemas.report import InstallationReportRequest
-from app.services.canopy_service import (
+from app.api.v1.schemas.profile import ProfilePoint
+from app.api.v1.schemas.report import InstallationReportRequest
+from app.infrastructure.canopy.gee_provider import (
     BoundedTTLCache,
     clear_canopy_and_buildings_cache,
     get_canopy_cache_diagnostics,
 )
-from app.services.datasheet_service import (
+from app.infrastructure.parsers.pdf_parser import (
     extract_pdf_text_and_tables,
     validate_pdf_bytes,
 )
-from app.services.geo_service import (
+from app.domain.rf_math import (
     calculate_bearing,
     free_space_path_loss,
     fresnel_zone_radius,
     haversine_distance,
 )
-from app.services.kmz_service import generate_link_kmz_bytes
-from app.services.report_service import (
+from app.infrastructure.reporting.kmz_exporter import generate_link_kmz_bytes
+from app.infrastructure.reporting.chart_renderer import render_profile_chart_png
+from app.infrastructure.reporting.pdf_canvas import (
     calculate_antenna_tilt_deg,
     estimate_magnetic_declination_west,
     format_decimal_cardinal,
     format_dms,
     generate_installation_report_pdf,
-    render_profile_chart_png,
 )
 
 

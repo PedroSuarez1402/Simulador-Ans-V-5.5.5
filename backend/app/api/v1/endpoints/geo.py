@@ -3,10 +3,10 @@
 import logging
 from typing import List
 from fastapi import APIRouter, HTTPException, Query, status
-from app.core.constants import DEFAULT_K_FACTOR, EARTH_RADIUS_KM
-from app.schemas.profile import TerrainExtensionPoint, TerrainExtensionResponse
-from app.services.elevation_service import get_elevation_profile
-from app.services.geo_service import geodesic_wgs84_direct
+from app.domain.constants import DEFAULT_K_FACTOR, EARTH_RADIUS_KM
+from app.api.v1.schemas.profile import TerrainExtensionPoint, TerrainExtensionResponse
+from app.infrastructure.elevation.dem_provider import get_elevation_profile
+from app.domain.rf_math import geodesic_wgs84_direct
 
 logger = logging.getLogger(__name__)
 

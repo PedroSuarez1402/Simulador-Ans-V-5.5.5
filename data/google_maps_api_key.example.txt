@@ -1,9 +1,0 @@
-# Pega aquí tu clave de API de Google Maps y renombra este archivo como:
-# google_maps_api_key.txt
-#
-# APIs de Google Cloud requeridas:
-# 1. Elevation API (para generar perfiles de elevación del terreno)
-# 2. Map Tiles API / Photorealistic 3D Tiles (opcional, para visualización en 3D con CesiumJS)
-#
-# Ejemplo:
-# AIzaSyDxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx

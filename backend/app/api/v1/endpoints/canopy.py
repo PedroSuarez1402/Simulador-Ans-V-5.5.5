@@ -2,8 +2,8 @@
 
 from typing import Any, Dict, List
 from fastapi import APIRouter, HTTPException, status
-from app.schemas.profile import CanopyProfileRequest, CanopyProfileResponse, ProfilePoint
-from app.services.canopy_service import (
+from app.api.v1.schemas.profile import CanopyProfileRequest, CanopyProfileResponse, ProfilePoint
+from app.infrastructure.canopy.gee_provider import (
     clear_canopy_and_buildings_cache,
     compute_combined_canopy_profile,
     get_canopy_cache_diagnostics,

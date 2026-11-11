@@ -44,9 +44,16 @@ def get_session() -> Generator[Session, None, None]:
 
 
 def init_db() -> None:
-    """Crea todas las tablas registradas en el metadata de SQLModel.
-
-    Útil para inicialización rápida en entornos de desarrollo o pruebas.
-    En producción se recomienda el uso de migraciones con Alembic.
-    """
+    # Inicializa las tablas registradas y asegura columnas requeridas.
     SQLModel.metadata.create_all(engine)
+    try:
+        from sqlalchemy import inspect, text
+        inspector = inspect(engine)
+        if "users" in inspector.get_table_names():
+            columns = [c["name"] for c in inspector.get_columns("users")]
+            if "telefono" not in columns:
+                with engine.connect() as conn:
+                    conn.execute(text("ALTER TABLE users ADD COLUMN telefono VARCHAR(50) NULL;"))
+                    conn.commit()
+    except Exception:
+        pass

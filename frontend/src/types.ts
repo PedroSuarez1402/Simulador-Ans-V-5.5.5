@@ -82,6 +82,8 @@ export interface AuthUser {
   nombre: string;
   foto_url?: string | null;
   cargo?: string | null;
+  telefono?: string | null;
+  phone?: string | null;
   has_password: boolean;
   auth_method: 'google' | 'password' | string;
   ultimo_acceso?: string | null;

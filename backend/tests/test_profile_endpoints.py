@@ -34,22 +34,22 @@ from app.api.v1.endpoints.rf import compute_chain_rf_budget, compute_rf_budget
 from app.core.database import engine
 from app.core.security import create_access_token
 from app.main import app
-from app.models.user import User
-from app.schemas.profile import (
+from app.infrastructure.database.models.user import User
+from app.api.v1.schemas.profile import (
     CanopyProfileRequest,
     ChainProfileRequest,
     ProfilePoint,
     ProfileRequest,
     SiteNodeSchema,
 )
-from app.schemas.report import (
+from app.api.v1.schemas.report import (
     ChainDefaultBOMRequest,
     ChainHopReportConfig,
     ChainInstallationReportRequest,
     DefaultBOMRequest,
     InstallationReportRequest,
 )
-from app.schemas.rf import ChainRFBudgetRequest, HopRFBudgetInput, RFBudgetRequest
+from app.api.v1.schemas.rf import ChainRFBudgetRequest, HopRFBudgetInput, RFBudgetRequest
 
 
 @pytest.fixture
@@ -433,7 +433,7 @@ def test_chain_bom_and_report_endpoints(db_session):
 
 def test_buenavista_riometa_linkplanner_calibration(db_session):
     """Valida la calibración milimétrica WGS-84, EIRP/RX, ITU-R P.530-17 y MCS contra Cambium LinkPlanner v6.4.3."""
-    from app.services.geo_service import calculate_bearing, free_space_path_loss, haversine_distance
+    from app.domain.rf_math import calculate_bearing, free_space_path_loss, haversine_distance
 
     # 1. Distancia geodésica WGS-84 y azimuts verdaderos (Buenavista a RIOMETA)
     lat_a, lon_a = 4.84563056, -72.85115000
