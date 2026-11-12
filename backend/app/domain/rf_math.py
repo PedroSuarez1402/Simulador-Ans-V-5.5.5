@@ -551,21 +551,16 @@ def calculate_eirp_and_rx(
     perdida_cable_b_db: Optional[float] = None,
     perdida_exceso_db: float = 0.0,
 ) -> Tuple[float, float, float, float]:
-    """Calcula EIRP A, EIRP B, Nivel RX y Target RX según la convención de ingeniería LINKPlanner.
+    """Calcula EIRP A, EIRP B, Nivel RX y Target RX puramente en base a potencia TX, ganancias de antenas y FSPL.
 
-    - `EIRP = P_tx + G_tx - L_cable_tx`
-    - `P_rx = EIRP_A + G_rx_B - L_cable_rx - FSPL - L_excess`
+    - `EIRP_A = P_tx + G_tx_A`
+    - `EIRP_B = P_tx + G_tx_B`
+    - `P_rx = EIRP_A + G_rx_B - FSPL`
     - `Target_RX = floor(P_rx)`
+    Las pérdidas adicionales, de cable y de exceso impactan exclusivamente el Fade Margin en `evaluate_rf_budget`.
     """
-    if perdida_cable_a_db is not None or perdida_cable_b_db is not None:
-        l_cable_a = float(perdida_cable_a_db) if perdida_cable_a_db is not None else float(perdidas_adicionales_db) / 2.0
-        l_cable_b = float(perdida_cable_b_db) if perdida_cable_b_db is not None else float(perdidas_adicionales_db) / 2.0
-    else:
-        l_cable_a = float(perdidas_adicionales_db) / 2.0
-        l_cable_b = float(perdidas_adicionales_db) / 2.0
-
-    eirp_a_dbm = round(potencia_tx_dbm + ganancia_antena_a_dbi - l_cable_a, 2)
-    eirp_b_dbm = round(potencia_tx_dbm + ganancia_antena_b_dbi - l_cable_b, 2)
+    eirp_a_dbm = round(potencia_tx_dbm + ganancia_antena_a_dbi, 2)
+    eirp_b_dbm = round(potencia_tx_dbm + ganancia_antena_b_dbi, 2)
 
     nivel_rx_dbm = round(
         eirp_a_dbm + ganancia_antena_b_dbi - fspl_db,
@@ -719,7 +714,12 @@ def evaluate_rf_budget(
         rx_map, request.ancho_canal_mhz, fallback_sens
     )
 
-    total_perdidas_extra = float(request.perdidas_adicionales_db or 0.0) + float(getattr(request, "perdida_exceso_db", 0.0) or 0.0)
+    if request.perdida_cable_a_db is not None or request.perdida_cable_b_db is not None:
+        cable_losses_db = float(request.perdida_cable_a_db or 0.0) + float(request.perdida_cable_b_db or 0.0)
+    else:
+        cable_losses_db = float(request.perdidas_adicionales_db or 0.0)
+
+    total_perdidas_extra = cable_losses_db + float(getattr(request, "perdida_exceso_db", 0.0) or 0.0)
     fade_margin_db = round((nivel_rx_dbm - sensibilidad_base_dbm) - total_perdidas_extra, 2)
 
     alt_a_m, alt_b_m, has_explicit_heights = resolve_antenna_altitudes_amsl(

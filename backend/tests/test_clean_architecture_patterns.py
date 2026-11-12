@@ -193,3 +193,39 @@ def test_report_strategy_selection_and_pdf_generation():
     assert strat_pmp.topology_kind == TopologyKind.PMP
     pdf_pmp = ReportGeneratorContext(strat_pmp).execute_generation(pmp_req)
     assert pdf_pmp.startswith(b"%PDF")
+
+
+def test_rx_and_eirp_invariant_to_additional_losses():
+    """Verifica que EIRP y RX Estimado dependen solo de TX, ganancias y distancia (FSPL), y que las pérdidas adicionales solo afectan al Fade Margin."""
+    from app.domain.rf_math import evaluate_rf_budget
+    from app.api.v1.schemas.rf import RFBudgetRequest
+
+    req_zero_loss = RFBudgetRequest(
+        distancia_km=74.751,
+        frecuencia_ghz=6.43,
+        ancho_canal_mhz=20,
+        potencia_tx_dbm=28.0,
+        ganancia_antena_a_dbi=36.5,
+        ganancia_antena_b_dbi=36.5,
+        perdidas_adicionales_db=0.0,
+        sensibilidad_rx_dbm=-92.0,
+    )
+    req_with_loss = RFBudgetRequest(
+        distancia_km=74.751,
+        frecuencia_ghz=6.43,
+        ancho_canal_mhz=20,
+        potencia_tx_dbm=28.0,
+        ganancia_antena_a_dbi=36.5,
+        ganancia_antena_b_dbi=36.5,
+        perdidas_adicionales_db=4.0,
+        sensibilidad_rx_dbm=-92.0,
+    )
+
+    res_0 = evaluate_rf_budget(req_zero_loss)
+    res_4 = evaluate_rf_budget(req_with_loss)
+
+    assert res_0.eirp_a_dbm == 64.5
+    assert res_4.eirp_a_dbm == 64.5
+    assert res_0.nivel_rx_dbm == res_4.nivel_rx_dbm
+    assert round(res_0.fade_margin_db - res_4.fade_margin_db, 2) == 4.0
+

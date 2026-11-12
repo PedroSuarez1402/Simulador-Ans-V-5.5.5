@@ -293,7 +293,7 @@ def generate_installation_report_pdf(
     modulacion_str = str(budget_data.get("modulacion_alcanzable", "1024-QAM"))
     cap_neta_mbps = float(budget_data.get("capacidad_util_mbps", 238.0))
     dir_mbps = round(cap_neta_mbps / 2.0, 2)
-    eirp_a_dbm = float(budget_data.get("eirp_a_dbm", request.potencia_tx_dbm + gain_a - request.perdidas_adicionales_db / 2.0))
+    eirp_a_dbm = float(budget_data.get("eirp_a_dbm", request.potencia_tx_dbm + gain_a))
     link_loss_db = round(fspl_db + request.perdidas_adicionales_db, 2)
 
     if request.bom_items is not None:
