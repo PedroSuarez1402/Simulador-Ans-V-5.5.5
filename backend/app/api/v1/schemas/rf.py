@@ -90,6 +90,9 @@ class RFBudgetResponse(BaseModel):
     nivel_rx_target_dbm: float = -50.0
     sensibilidad_rx_dbm: float
     fade_margin_db: float
+    fade_margin_favorable_db: float = 0.0
+    fade_margin_desfavorable_db: float = 0.0
+    perdidas_adicionales_db: float = 0.0
     margen_requerido_99_99_db: float
     inclinacion_mrad: float = 0.0
     altitud_min_m: float = 0.0
@@ -231,6 +234,9 @@ class PmpCpeBudgetResult(BaseModel):
     nivel_rx_dbm: float
     sensibilidad_rx_dbm: float
     fade_margin_db: float
+    fade_margin_favorable_db: float = 0.0
+    fade_margin_desfavorable_db: float = 0.0
+    perdidas_adicionales_db: float = 0.0
     margen_requerido_99_99_db: float
     disponibilidad_itu_pct: float
     tiempo_fuera_servicio_min_anual: float

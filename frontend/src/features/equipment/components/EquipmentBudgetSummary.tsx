@@ -1,6 +1,7 @@
 import React from 'react';
 import { Lock, Network, ShieldCheck, Wifi, XCircle } from 'lucide-react';
 import { Badge } from '../../../components/ui';
+import { getDualFadeMargin } from '../../../utils/rfUtils';
 import {
   ChainRFBudgetResponse,
   PmpBudgetResponse,
@@ -34,12 +35,18 @@ export const EquipmentBudgetSummary: React.FC<EquipmentBudgetSummaryProps> = ({
   activeCpeId,
   setActiveCpeId,
 }) => {
+  const dualFm = budget ? getDualFadeMargin(budget) : null;
+  const deltaLabel = dualFm ? dualFm.lossesDelta.toFixed(1).replace(/\.0$/, '') : '0';
+
   return (
     <>
-      {budget && (
+      {budget && dualFm && (
         <div className="flex flex-col gap-2.5">
           <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 text-center">
-            <div className="bg-gray-50 dark:bg-slate-950 p-2 rounded-lg border border-gray-200 dark:border-slate-800 shadow-2xs">
+            <div
+              className="bg-gray-50 dark:bg-slate-950 p-2 rounded-lg border border-gray-200 dark:border-slate-800 shadow-2xs"
+              title={`Pérdidas de Espacio Libre (ITU-R P.525):\nFSPL = 92.45 + 20·log10(d_km) + 20·log10(f_GHz)\nPara d = ${budget.distancia_km.toFixed(2)} km y f = ${budget.frecuencia_ghz.toFixed(2)} GHz ➔ ${budget.fspl_db.toFixed(1)} dB`}
+            >
               <span className="text-[10px] text-gray-600 dark:text-slate-400 block font-medium">
                 FSPL
               </span>
@@ -48,7 +55,10 @@ export const EquipmentBudgetSummary: React.FC<EquipmentBudgetSummaryProps> = ({
               </strong>
             </div>
 
-            <div className="bg-gray-50 dark:bg-slate-950 p-2 rounded-lg border border-gray-200 dark:border-slate-800 shadow-2xs">
+            <div
+              className="bg-gray-50 dark:bg-slate-950 p-2 rounded-lg border border-gray-200 dark:border-slate-800 shadow-2xs"
+              title={`Potencia Isotrópica Radiada Equivalente (${isPmp ? 'AP' : 'Sitio A'}):\nEIRP = Potencia TX + Ganancia Antena TX\nEIRP = ${budget.eirp_a_dbm.toFixed(1)} dBm`}
+            >
               <span className="text-[10px] text-gray-600 dark:text-slate-400 block font-medium">
                 {isPmp ? 'EIRP AP' : 'EIRP A'}
               </span>
@@ -57,7 +67,10 @@ export const EquipmentBudgetSummary: React.FC<EquipmentBudgetSummaryProps> = ({
               </strong>
             </div>
 
-            <div className="bg-gray-50 dark:bg-slate-950 p-2 rounded-lg border border-gray-200 dark:border-slate-800 shadow-2xs">
+            <div
+              className="bg-gray-50 dark:bg-slate-950 p-2 rounded-lg border border-gray-200 dark:border-slate-800 shadow-2xs"
+              title={`Nivel de Recepción Estimado en RX (invariante a pérdidas extras):\nRX Estimado = EIRP A + Ganancia Antena B - FSPL\nRX = ${budget.nivel_rx_dbm.toFixed(1)} dBm`}
+            >
               <span className="text-[10px] text-gray-600 dark:text-slate-400 block font-medium">
                 RX Estimado
               </span>
@@ -89,22 +102,31 @@ export const EquipmentBudgetSummary: React.FC<EquipmentBudgetSummaryProps> = ({
 
             <div
               className="bg-gray-50 dark:bg-slate-950 p-2 rounded-lg border border-gray-200 dark:border-slate-800 shadow-2xs"
-              title={`Fade Margin = RX (${budget.nivel_rx_dbm} dBm) - Sensibilidad RX (${budget.sensibilidad_rx_dbm} dBm). Mínimo requerido: ${reqMargin} dB`}
+              title={`Base (RX - Sens) = -${dualFm.base.toFixed(1)} dB | Muy favorable (+${deltaLabel} dB): -${dualFm.favorable.toFixed(1)} dB | Poco favorable (-${deltaLabel} dB): -${dualFm.unfavorable.toFixed(1)} dB (ITU-R evalúa peor caso; mínimo requerido: ${reqMargin} dB)`}
             >
               <span className="text-[10px] text-gray-600 dark:text-slate-400 block font-medium">
-                Fade Margin
+                Fade Margin (±{deltaLabel} dB)
               </span>
-              <strong
-                className={`text-xs font-mono font-bold ${
-                  budget.fade_margin_db >= reqMargin
-                    ? 'text-emerald-700 dark:text-emerald-400'
-                    : budget.fade_margin_db >= 20
-                    ? 'text-amber-700 dark:text-amber-400'
-                    : 'text-rose-700 dark:text-rose-400'
-                }`}
-              >
-                {budget.fade_margin_db.toFixed(1)} dB
-              </strong>
+              <div className="flex flex-col items-center leading-tight mt-0.5">
+                <span
+                  className="text-[10px] font-mono font-semibold text-emerald-700 dark:text-emerald-400"
+                  title="Caso muy favorable"
+                >
+                  +{deltaLabel}: -{dualFm.favorable.toFixed(1)} dB
+                </span>
+                <strong
+                  title="Caso poco favorable (peor caso evaluado en ITU-R)"
+                  className={`text-[11px] font-mono font-bold ${
+                    dualFm.unfavorable >= reqMargin
+                      ? 'text-emerald-700 dark:text-emerald-400'
+                      : dualFm.unfavorable >= 20
+                      ? 'text-amber-700 dark:text-amber-400'
+                      : 'text-rose-700 dark:text-rose-400'
+                  }`}
+                >
+                  -{deltaLabel}: -{dualFm.unfavorable.toFixed(1)} dB
+                </strong>
+              </div>
             </div>
 
             <div
@@ -169,8 +191,8 @@ export const EquipmentBudgetSummary: React.FC<EquipmentBudgetSummaryProps> = ({
 
             <div className="flex justify-between text-[10px] text-gray-500 dark:text-slate-400 font-mono">
               <span>
-                Meta Fade Margin: &ge; {reqMargin.toFixed(1)} dB (Actual:{' '}
-                {budget.fade_margin_db.toFixed(1)} dB)
+                Meta Fade Margin: &ge; {reqMargin.toFixed(1)} dB (Favorable:{' '}
+                {dualFm.favorable.toFixed(1)} / Peor caso: {dualFm.unfavorable.toFixed(1)} dB)
               </span>
               <span>
                 Outage anual: {budget.tiempo_fuera_servicio_min_anual.toFixed(2)} min/año (Máx
@@ -339,8 +361,10 @@ export const EquipmentBudgetSummary: React.FC<EquipmentBudgetSummaryProps> = ({
                                 ? 'text-emerald-700 dark:text-emerald-400'
                                 : 'text-amber-700 dark:text-amber-400'
                             }`}
+                            title="Muy favorable / Poco favorable (peor caso)"
                           >
-                            {item.fade_margin_db.toFixed(1)} dB
+                            {(item.fade_margin_favorable_db ?? item.fade_margin_db).toFixed(1)} /{' '}
+                            {(item.fade_margin_desfavorable_db ?? item.fade_margin_db).toFixed(1)} dB
                           </td>
                           <td
                             className={`py-1.5 px-2.5 text-right font-bold ${

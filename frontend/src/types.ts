@@ -184,6 +184,9 @@ export interface RFBudgetResponse {
   nivel_rx_target_dbm?: number;
   sensibilidad_rx_dbm: number;
   fade_margin_db: number;
+  fade_margin_favorable_db?: number;
+  fade_margin_desfavorable_db?: number;
+  perdidas_adicionales_db?: number;
   margen_requerido_99_99_db: number;
   inclinacion_mrad?: number;
   altitud_min_m?: number;
@@ -380,6 +383,9 @@ export interface PmpCpeBudgetResult {
   nivel_rx_dbm: number;
   sensibilidad_rx_dbm: number;
   fade_margin_db: number;
+  fade_margin_favorable_db?: number;
+  fade_margin_desfavorable_db?: number;
+  perdidas_adicionales_db?: number;
   margen_requerido_99_99_db: number;
   disponibilidad_itu_pct: number;
   tiempo_fuera_servicio_min_anual: number;

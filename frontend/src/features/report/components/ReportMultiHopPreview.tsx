@@ -3,6 +3,7 @@ import { Network, Compass, CheckCircle2, AlertTriangle, ArrowRight } from 'lucid
 import { MultiHopSummaryData } from '../hooks/useReportModal';
 import { toDMS } from './reportHelpers';
 import { Badge } from '../../../components/ui';
+import { getDualFadeMargin } from '../../../utils/rfUtils';
 
 interface ReportMultiHopPreviewProps {
   summary: MultiHopSummaryData;
@@ -175,7 +176,17 @@ export const ReportMultiHopPreview: React.FC<ReportMultiHopPreviewProps> = ({ su
                   </div>
                   <div className="text-[10px] space-y-0.5 text-slate-600 dark:text-slate-400 font-mono">
                     <div>Nivel RX: <span className="font-bold text-slate-900 dark:text-slate-200">{hop.budget?.nivel_rx_dbm?.toFixed(1) ?? '—'} dBm</span></div>
-                    <div>Fade Margin: <span className="font-bold text-slate-900 dark:text-slate-200">{hop.budget?.fade_margin_db?.toFixed(1) ?? '—'} dB</span></div>
+                    <div>
+                      Fade Margin:{' '}
+                      <span className="font-bold text-slate-900 dark:text-slate-200">
+                        {hop.budget
+                          ? (() => {
+                              const fm = getDualFadeMargin(hop.budget);
+                              return `${fm.favorable.toFixed(1)} / ${fm.unfavorable.toFixed(1)} dB`;
+                            })()
+                          : '— dB'}
+                      </span>
+                    </div>
                     <div>Modulación: <span className="font-bold text-blue-700 dark:text-sky-300">{hop.budget?.modo_mcs_alcanzable ?? '1024-QAM'}</span></div>
                     <div>Throughput: <span className="font-bold text-emerald-700 dark:text-emerald-400">{hop.budget?.capacidad_util_mbps?.toFixed(1) ?? '—'} Mbps</span></div>
                   </div>

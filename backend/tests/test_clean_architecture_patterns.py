@@ -229,3 +229,71 @@ def test_rx_and_eirp_invariant_to_additional_losses():
     assert res_0.nivel_rx_dbm == res_4.nivel_rx_dbm
     assert round(res_0.fade_margin_db - res_4.fade_margin_db, 2) == 4.0
 
+
+def test_antenna_gain_interpolation_by_frequency():
+    """Verifica que resolve_antenna_gain_dbi interpole la ganancia según low/mid/high y frecuencia operativa."""
+    from app.domain.rf_math import resolve_antenna_gain_dbi
+
+    uhp_5800_35 = {
+        "ganancia_dbi": 36.0,
+        "ganancia_low_dbi": 33.1,
+        "ganancia_mid_dbi": 34.8,
+        "ganancia_high_dbi": 36.0,
+        "frec_min_ghz": 4.9,
+        "frec_max_ghz": 6.425,
+    }
+
+    assert resolve_antenna_gain_dbi(uhp_5800_35, 4.8) == 33.1
+    assert resolve_antenna_gain_dbi(uhp_5800_35, 4.9) == 33.1
+    assert resolve_antenna_gain_dbi(uhp_5800_35, 5.6625) == 34.8
+    assert resolve_antenna_gain_dbi(uhp_5800_35, 6.425) == 36.0
+    assert resolve_antenna_gain_dbi(uhp_5800_35, 6.6) == 36.0
+
+    # A 5.42 GHz debe interpolar entre low (33.1 @ 4.9 GHz) y mid (34.8 @ 5.6625 GHz)
+    gain_542 = resolve_antenna_gain_dbi(uhp_5800_35, 5.42)
+    assert gain_542 == 34.26
+
+    # Antena sin sub-bandas mantiene ganancia_dbi fija
+    assert resolve_antenna_gain_dbi({"ganancia_dbi": 30.0}, 5.42) == 30.0
+
+
+def test_dual_fade_margin_favorable_and_unfavorable_with_worst_case_itur():
+    """Verifica los dos casos de Fade Margin (Base ± Pérdidas adicionales) y evaluación ITU-R sobre el peor caso."""
+    from app.domain.rf_math import calculate_itu_p530_multipath, evaluate_rf_budget, free_space_path_loss
+    from app.api.v1.schemas.rf import RFBudgetRequest
+
+    # Caso exacto planteado: TX + G_A + G_B - FSPL ≈ -45 dBm con Sens. RX = -90 dBm y pérdidas = 5 dB
+    req = RFBudgetRequest(
+        distancia_km=47.72,
+        frecuencia_ghz=5.42,
+        ancho_canal_mhz=20,
+        potencia_tx_dbm=28.0,
+        ganancia_antena_a_dbi=33.85,
+        ganancia_antena_b_dbi=33.85,
+        perdidas_adicionales_db=5.0,
+        altitud_a_m=100.0,
+        altitud_b_m=100.0,
+        sensibilidad_rx_dbm=-90.0,
+    )
+    res = evaluate_rf_budget(req)
+    fspl = free_space_path_loss(47.72, 5.42)
+    expected_rx = round(28.0 + 33.85 + 33.85 - fspl, 2)
+    base_fm = round(expected_rx - (-90.0), 2)
+
+    assert res.nivel_rx_dbm == expected_rx
+    assert res.fade_margin_favorable_db == round(base_fm + 5.0, 2)
+    assert res.fade_margin_desfavorable_db == round(base_fm - 5.0, 2)
+    assert res.fade_margin_db == res.fade_margin_desfavorable_db
+
+    # ITU-R debe evaluarse exactamente con el caso poco favorable (peor caso)
+    _, avail_worst, _, _, _ = calculate_itu_p530_multipath(
+        fade_margin_db=res.fade_margin_desfavorable_db,
+        distancia_km=req.distancia_km,
+        frecuencia_ghz=req.frecuencia_ghz,
+        altitud_a_m=100.0,
+        altitud_b_m=100.0,
+        has_explicit_heights=True,
+    )
+    assert res.disponibilidad_estimada_pct == avail_worst
+
+

@@ -14,6 +14,7 @@ import {
   StoreSet,
   TopologySlice,
 } from '../types/linkStoreTypes';
+import { resolveAntennaGainDbi } from '../../utils/rfUtils';
 import {
   cpeToSiteConfig,
   createBlankCpeNode,
@@ -362,8 +363,12 @@ export const createTopologySlice = (set: StoreSet, get: StoreGet): TopologySlice
     const effAntBId = symmetricEquipment ? selectedAntennaAId : selectedAntennaBId;
     const aB = antennas.find((a) => a.id === effAntBId) || aA;
 
-    const gainAp = aA ? aA.ganancia_dbi : (rA?.ganancia_integrada_dbi ?? 17.0);
-    const gainCpeDefault = aB ? aB.ganancia_dbi : (rB?.ganancia_integrada_dbi ?? 25.0);
+    const gainAp = aA
+      ? resolveAntennaGainDbi(aA, freqGhz, rA?.ganancia_integrada_dbi ?? 17.0)
+      : (rA?.ganancia_integrada_dbi ?? 17.0);
+    const gainCpeDefault = aB
+      ? resolveAntennaGainDbi(aB, freqGhz, rB?.ganancia_integrada_dbi ?? 25.0)
+      : (rB?.ganancia_integrada_dbi ?? 25.0);
 
     const sensAp = getRadioRxSensitivity(rA, channelMhz);
     const sensCpe = getRadioRxSensitivity(rB, channelMhz);
@@ -379,7 +384,9 @@ export const createTopologySlice = (set: StoreSet, get: StoreGet): TopologySlice
         height_m: c.height_m || 15.0,
         radio_id: c.radio_id ?? effRadioBId,
         antenna_id: c.antenna_id ?? effAntBId,
-        antenna_gain_dbi: customAnt ? customAnt.ganancia_dbi : gainCpeDefault,
+        antenna_gain_dbi: customAnt
+          ? resolveAntennaGainDbi(customAnt, freqGhz, gainCpeDefault)
+          : gainCpeDefault,
         sensibilidad_rx_dbm: customRad
           ? getRadioRxSensitivity(customRad, channelMhz)
           : Math.max(sensAp, sensCpe),

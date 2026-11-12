@@ -222,6 +222,8 @@ class LinkBudgetFacade:
                     nivel_rx_dbm=rf_res.nivel_rx_dbm,
                     sensibilidad_rx_dbm=rf_res.sensibilidad_rx_dbm,
                     fade_margin_db=rf_res.fade_margin_db,
+                    fade_margin_favorable_db=rf_res.fade_margin_favorable_db,
+                    fade_margin_desfavorable_db=rf_res.fade_margin_desfavorable_db,
                     margen_requerido_99_99_db=rf_res.margen_requerido_99_99_db,
                     disponibilidad_itu_pct=rf_res.disponibilidad_estimada_pct,
                     tiempo_fuera_servicio_min_anual=rf_res.tiempo_fuera_servicio_min_anual,

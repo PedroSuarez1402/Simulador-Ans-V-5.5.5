@@ -21,6 +21,7 @@ import {
   pushMapHistorySnapshot,
   recalculateProfileHeights,
 } from '../helpers/linkStoreHelpers';
+import { resolveAntennaGainDbi } from '../../utils/rfUtils';
 
 // Crea el slice de administración de sitios PTP y enlaces multi-salto.
 export const createSiteSlice = (set: StoreSet, get: StoreGet): SiteSlice => ({
@@ -487,8 +488,8 @@ export const createSiteSlice = (set: StoreSet, get: StoreGet): SiteSlice => ({
           distancia_km: h.profile.distancia_total_km,
           frecuencia_ghz: state.freqGhz,
           potencia_tx_dbm: state.txPowerDbm,
-          ganancia_antena_a_dbi: aA?.ganancia_dbi ?? 30.0,
-          ganancia_antena_b_dbi: aB?.ganancia_dbi ?? 30.0,
+          ganancia_antena_a_dbi: resolveAntennaGainDbi(aA, state.freqGhz, 30.0),
+          ganancia_antena_b_dbi: resolveAntennaGainDbi(aB, state.freqGhz, 30.0),
           perdidas_adicionales_db: state.additionalLossesDb,
           altitud_a_m: elevFrom + Number(h.site_from.height_m || 25),
           altitud_b_m: elevTo + Number(h.site_to.height_m || 25),

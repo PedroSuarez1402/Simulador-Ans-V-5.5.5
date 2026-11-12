@@ -541,6 +541,60 @@ def resolve_rx_sensitivity_details(
     return fallback_dbm, None, None
 
 
+def resolve_antenna_gain_dbi(
+    antenna: Any,
+    freq_ghz: float,
+    fallback_gain_dbi: float = 28.0,
+) -> float:
+    """Interpola la ganancia efectiva (dBi) de una antena según la frecuencia operativa (low/mid/high)."""
+    if antenna is None:
+        return round(float(fallback_gain_dbi), 2)
+
+    def _get(field: str, alt: Optional[str] = None) -> Optional[float]:
+        val = antenna.get(field) if isinstance(antenna, dict) else getattr(antenna, field, None)
+        if val is None and alt:
+            val = antenna.get(alt) if isinstance(antenna, dict) else getattr(antenna, alt, None)
+        if val is None:
+            return None
+        try:
+            num = float(val)
+            return num if math.isfinite(num) else None
+        except (TypeError, ValueError):
+            return None
+
+    nominal = _get("ganancia_dbi", "gain_dbi")
+    if nominal is None:
+        nominal = float(fallback_gain_dbi)
+
+    g_low = _get("ganancia_low_dbi", "gain_low_dbi")
+    g_mid = _get("ganancia_mid_dbi", "gain_mid_dbi")
+    g_high = _get("ganancia_high_dbi", "gain_high_dbi")
+
+    if g_low is None and g_mid is None and g_high is None:
+        return round(nominal, 2)
+
+    low = g_low if g_low is not None else (g_mid if g_mid is not None else nominal)
+    high = g_high if g_high is not None else nominal
+    mid = g_mid if g_mid is not None else (low + high) / 2.0
+
+    f_min = _get("frec_min_ghz", "frequency_min_ghz")
+    f_max = _get("frec_max_ghz", "frequency_max_ghz")
+
+    if freq_ghz is None or freq_ghz <= 0 or f_min is None or f_max is None or f_max <= f_min:
+        return round(mid if g_mid is not None else nominal, 2)
+
+    f_mid = (f_min + f_max) / 2.0
+    if freq_ghz <= f_min:
+        return round(low, 2)
+    if freq_ghz >= f_max:
+        return round(high, 2)
+    if freq_ghz <= f_mid:
+        t = (freq_ghz - f_min) / (f_mid - f_min)
+        return round(low + t * (mid - low), 2)
+    t = (freq_ghz - f_mid) / (f_max - f_mid)
+    return round(mid + t * (high - mid), 2)
+
+
 def calculate_eirp_and_rx(
     potencia_tx_dbm: float,
     ganancia_antena_a_dbi: float,
@@ -720,7 +774,10 @@ def evaluate_rf_budget(
         cable_losses_db = float(request.perdidas_adicionales_db or 0.0)
 
     total_perdidas_extra = cable_losses_db + float(getattr(request, "perdida_exceso_db", 0.0) or 0.0)
-    fade_margin_db = round((nivel_rx_dbm - sensibilidad_base_dbm) - total_perdidas_extra, 2)
+    fade_margin_base_db = round(nivel_rx_dbm - sensibilidad_base_dbm, 2)
+    fade_margin_favorable_db = round(fade_margin_base_db + total_perdidas_extra, 2)
+    fade_margin_desfavorable_db = round(fade_margin_base_db - total_perdidas_extra, 2)
+    fade_margin_db = fade_margin_desfavorable_db
 
     alt_a_m, alt_b_m, has_explicit_heights = resolve_antenna_altitudes_amsl(
         altitud_a_m=request.altitud_a_m,
@@ -888,6 +945,9 @@ def evaluate_rf_budget(
         nivel_rx_target_dbm=nivel_rx_target_dbm,
         sensibilidad_rx_dbm=sensibilidad_base_dbm,
         fade_margin_db=fade_margin_db,
+        fade_margin_favorable_db=fade_margin_favorable_db,
+        fade_margin_desfavorable_db=fade_margin_desfavorable_db,
+        perdidas_adicionales_db=round(total_perdidas_extra, 2),
         margen_requerido_99_99_db=margen_req_99_99,
         inclinacion_mrad=inclinacion_mrad,
         altitud_min_m=alt_min_m,

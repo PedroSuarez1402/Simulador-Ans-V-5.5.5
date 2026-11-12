@@ -4,6 +4,7 @@ import { SiteConfig, RFBudgetResponse } from '../../../types';
 import { toDMS } from './reportHelpers';
 import { GeoPreviewData } from '../hooks/useReportModal';
 import { Badge } from '../../../components/ui';
+import { getDualFadeMargin } from '../../../utils/rfUtils';
 
 interface ReportSingleHopPreviewProps {
   siteA: SiteConfig;
@@ -108,7 +109,12 @@ export const ReportSingleHopPreview: React.FC<ReportSingleHopPreviewProps> = ({
           </span>
           <span className="text-slate-600 dark:text-slate-400 font-medium">Nivel RX / Fade Margin:</span>
           <span className="font-mono text-slate-900 dark:text-slate-200 text-right font-semibold">
-            {budget?.nivel_rx_dbm?.toFixed(1) ?? '-50.0'} dBm ({budget?.fade_margin_db?.toFixed(1) ?? '30.0'} dB)
+            {budget
+              ? (() => {
+                  const fm = getDualFadeMargin(budget);
+                  return `${budget.nivel_rx_dbm.toFixed(1)} dBm (+${fm.lossesDelta.toFixed(1).replace(/\.0$/, '')}: ${fm.favorable.toFixed(1)} / -${fm.lossesDelta.toFixed(1).replace(/\.0$/, '')}: ${fm.unfavorable.toFixed(1)} dB)`;
+                })()
+              : '-50.0 dBm (30.0 dB)'}
           </span>
           <span className="text-slate-600 dark:text-slate-400 font-medium">Modulación Garantizada:</span>
           <span className="font-mono text-blue-700 dark:text-sky-300 font-bold text-right">

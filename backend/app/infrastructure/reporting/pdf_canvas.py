@@ -27,12 +27,15 @@ from app.api.v1.schemas.report import (
     ChainInstallationReportRequest,
     InstallationReportRequest,
 )
+from app.api.v1.schemas.rf import RFBudgetRequest
 from app.domain.constants import DEFAULT_K_FACTOR, EARTH_RADIUS_KM
 from app.domain.rf_math import (
     calculate_bearing,
-    calculate_eirp_and_rx,
+    default_rx_sensitivity_for_bw,
+    evaluate_rf_budget,
     free_space_path_loss,
     haversine_distance,
+    resolve_antenna_gain_dbi,
 )
 from app.infrastructure.database.models.antenna import Antenna
 from app.infrastructure.database.models.radio import Radio
@@ -261,8 +264,12 @@ def generate_installation_report_pdf(
         else f"{radio_b.fabricante} {radio_b.modelo}"
     )
 
-    gain_a = float(antenna_a.ganancia_dbi) if antenna_a else 28.0
-    gain_b = float(antenna_b.ganancia_dbi) if (not request.symmetric and antenna_b) else gain_a
+    gain_a = resolve_antenna_gain_dbi(antenna_a, request.frecuencia_ghz, fallback_gain_dbi=28.0)
+    gain_b = (
+        resolve_antenna_gain_dbi(antenna_b, request.frecuencia_ghz, fallback_gain_dbi=gain_a)
+        if (not request.symmetric and antenna_b)
+        else gain_a
+    )
     ant_a_name = (
         f"{antenna_a.fabricante} {antenna_a.modelo} ({gain_a:.1f} dBi)"
         if antenna_a
@@ -283,6 +290,8 @@ def generate_installation_report_pdf(
     rx_dbm = float(budget_data.get("nivel_rx_dbm", -49.36))
     rx_target_dbm = float(budget_data.get("nivel_rx_target_dbm", math.floor(rx_dbm)))
     fade_margin_db = float(budget_data.get("fade_margin_db", 30.0))
+    fade_margin_favorable_db = float(budget_data.get("fade_margin_favorable_db", fade_margin_db))
+    fade_margin_desfavorable_db = float(budget_data.get("fade_margin_desfavorable_db", fade_margin_db))
     req_margin_db = float(budget_data.get("margen_requerido_99_99_db", 27.28))
     avail_pct = float(budget_data.get("disponibilidad_estimada_pct", 99.9950))
     downtime_min = float(budget_data.get("tiempo_fuera_servicio_min_anual", 26.28))
@@ -515,7 +524,10 @@ def generate_installation_report_pdf(
         ("RF Channel Bandwidth", f"{request.ancho_canal_mhz} MHz"),
         (
             "Annual Availability (ITU-R P.530-17)",
-            f"{avail_pct:.4f}% — {status_99_99_str} (Fade Margin: {fade_margin_db:.2f} dB / Req 99.99%: {req_margin_db:.2f} dB)",
+            f"{avail_pct:.4f}% — {status_99_99_str} "
+            f"(Fade Margin Muy Favorable +{request.perdidas_adicionales_db:.1f} dB: {fade_margin_favorable_db:.2f} dB / "
+            f"Poco Favorable -{request.perdidas_adicionales_db:.1f} dB: {fade_margin_desfavorable_db:.2f} dB | "
+            f"Req 99.99%: {req_margin_db:.2f} dB)",
         ),
     ]
     story.append(_build_kv_table("Summary", summary_rows))
@@ -706,7 +718,12 @@ def generate_installation_report_pdf(
         ("Frame Size", "1518 Bytes"),
         ("Mean IP Throughput Predicted (Per Direction / Aggregate)", f"{dir_mbps:.2f} Mbps ({cap_neta_mbps:.2f} Mbps Aggregate)"),
         ("Mean IP Throughput Required", f"{request.capacidad_requerida_mbps:.2f} Mbps"),
-        ("Minimum Fade Margin Available vs Required (99.99%)", f"{fade_margin_db:.2f} dB (Req: {req_margin_db:.2f} dB)"),
+        (
+            "Fade Margin (Muy Favorable / Poco Favorable vs Req 99.99%)",
+            f"+{request.perdidas_adicionales_db:.1f} dB: {fade_margin_favorable_db:.2f} dB / "
+            f"-{request.perdidas_adicionales_db:.1f} dB: {fade_margin_desfavorable_db:.2f} dB "
+            f"(Req: {req_margin_db:.2f} dB)",
+        ),
         (
             "Minimum IP Throughput Availability Predicted",
             f"{avail_pct:.4f}% (unavailable for {downtime_sec} secs/year ≈ {downtime_min:.2f} min/year)",
@@ -1167,7 +1184,6 @@ def generate_chain_installation_report_pdf(
         if hop_d_km <= 0.001 and hop_pts and len(hop_pts) > 1:
             hop_d_km = float(hop_pts[-1].distancia_km)
         hop_az_ab, hop_az_ba = calculate_bearing(h.lat_a, h.lon_a, h.lat_b, h.lon_b)
-        hop_fspl = free_space_path_loss(hop_d_km, h.frecuencia_ghz)
 
         # Cálculo de elevaciones y ángulo de inclinación mecánica (Tilt)
         elev_a_m = float(hop_pts[0].elevacion_terreno_m) if hop_pts else 0.0
@@ -1175,19 +1191,34 @@ def generate_chain_installation_report_pdf(
         _, tilt_ab_str = calculate_antenna_tilt_deg(elev_a_m, h.height_a_m, elev_b_m, h.height_b_m, hop_d_km, h.factor_k)
         _, tilt_ba_str = calculate_antenna_tilt_deg(elev_b_m, h.height_b_m, elev_a_m, h.height_a_m, hop_d_km, h.factor_k)
 
-        # Resolución de antenas y cálculo del nivel de recepción estimado (RX)
+        # Resolución de antenas y cálculo del nivel de recepción estimado (RX) y Fade Margin dual
         ant_a = session.get(Antenna, h.antenna_a_id) if (session and h.antenna_a_id) else None
         ant_b = session.get(Antenna, h.antenna_b_id) if (session and h.antenna_b_id) else None
-        gain_a = float(ant_a.ganancia_dbi) if ant_a and ant_a.ganancia_dbi else 30.0
-        gain_b = float(ant_b.ganancia_dbi) if ant_b and ant_b.ganancia_dbi else (gain_a if h.symmetric else 30.0)
+        radio_h = session.get(Radio, h.radio_a_id) if (session and h.radio_a_id) else None
+        gain_a = resolve_antenna_gain_dbi(ant_a, h.frecuencia_ghz, fallback_gain_dbi=30.0)
+        gain_b = (
+            resolve_antenna_gain_dbi(ant_b, h.frecuencia_ghz, fallback_gain_dbi=gain_a)
+            if (ant_b and not h.symmetric)
+            else gain_a
+        )
 
-        _, _, hop_rx_dbm, _ = calculate_eirp_and_rx(
+        hop_rf_req = RFBudgetRequest(
+            distancia_km=max(0.1, hop_d_km),
+            frecuencia_ghz=h.frecuencia_ghz,
+            ancho_canal_mhz=h.ancho_canal_mhz,
             potencia_tx_dbm=h.potencia_tx_dbm,
             ganancia_antena_a_dbi=gain_a,
             ganancia_antena_b_dbi=gain_b,
-            fspl_db=hop_fspl,
             perdidas_adicionales_db=h.perdidas_adicionales_db,
+            altitud_a_m=elev_a_m + float(h.height_a_m),
+            altitud_b_m=elev_b_m + float(h.height_b_m),
+            sensibilidad_rx_dbm=default_rx_sensitivity_for_bw(h.ancho_canal_mhz),
+            margen_disponibilidad_min_db=h.margen_disponibilidad_min_db,
+            factor_k=h.factor_k,
+            radio_id=h.radio_a_id,
         )
+        hop_budget = evaluate_rf_budget(request=hop_rf_req, db_radio=radio_h)
+        hop_rx_dbm = hop_budget.nivel_rx_dbm
 
         origin_label = "Estación Base AP (A)" if is_pmp else "Sitio Origen (A)"
         dest_label = "Suscriptor CPE (B)" if is_pmp else "Sitio Destino (B)"
@@ -1203,6 +1234,12 @@ def generate_chain_installation_report_pdf(
             (tilt_a_label, tilt_ab_str),
             (tilt_b_label, tilt_ba_str),
             ("Nivel RX Estimado", f"{hop_rx_dbm:.1f} dBm (± {h.perdidas_adicionales_db:.1f} dB extras)"),
+            (
+                "Fade Margin (Muy Favorable / Poco Favorable)",
+                f"+{h.perdidas_adicionales_db:.1f} dB: {hop_budget.fade_margin_favorable_db:.1f} dB / "
+                f"-{h.perdidas_adicionales_db:.1f} dB: {hop_budget.fade_margin_desfavorable_db:.1f} dB "
+                f"(Disp. ITU-R: {hop_budget.disponibilidad_estimada_pct:.4f}%)",
+            ),
             ("Frecuencia / Canal", f"{h.frecuencia_ghz:.2f} GHz / {h.ancho_canal_mhz} MHz"),
             ("Potencia TX / Pérdidas Extra", f"{h.potencia_tx_dbm:.1f} dBm / {h.perdidas_adicionales_db:.1f} dB"),
             (origin_label, f"{h.site_from_name} ({format_dms(h.lat_a, True)}, {format_dms(h.lon_a, False)}) - Torre: {h.height_a_m:.1f}m"),

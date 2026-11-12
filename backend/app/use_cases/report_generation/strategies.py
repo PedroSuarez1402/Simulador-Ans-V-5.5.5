@@ -17,7 +17,12 @@ from app.api.v1.schemas.report import ChainInstallationReportRequest, Installati
 from app.api.v1.schemas.rf import RFBudgetRequest
 from app.domain.entities import TopologyKind
 from app.domain.interfaces import ReportStrategy
-from app.domain.rf_math import default_rx_sensitivity_for_bw, evaluate_rf_budget, haversine_distance
+from app.domain.rf_math import (
+    default_rx_sensitivity_for_bw,
+    evaluate_rf_budget,
+    haversine_distance,
+    resolve_antenna_gain_dbi,
+)
 from app.infrastructure.reporting.pdf_canvas import (
     generate_chain_installation_report_pdf,
     generate_installation_report_pdf,
@@ -50,8 +55,12 @@ class PTPReportStrategy(ReportStrategy):
         if dist_km <= 0.001 and request.puntos and len(request.puntos) > 1:
             dist_km = float(request.puntos[-1].distancia_km)
 
-        gain_a = float(antenna_a.ganancia_dbi) if antenna_a else 28.0
-        gain_b = float(antenna_b.ganancia_dbi) if antenna_b else gain_a
+        gain_a = resolve_antenna_gain_dbi(antenna_a, request.frecuencia_ghz, fallback_gain_dbi=28.0)
+        gain_b = (
+            resolve_antenna_gain_dbi(antenna_b, request.frecuencia_ghz, fallback_gain_dbi=gain_a)
+            if antenna_b
+            else gain_a
+        )
 
         elev_a_m = float(request.puntos[0].elevacion_terreno_m) if request.puntos else 632.0
         elev_b_m = float(request.puntos[-1].elevacion_terreno_m) if request.puntos else 265.0

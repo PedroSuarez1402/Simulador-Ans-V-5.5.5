@@ -13,6 +13,7 @@ from app.domain.rf_math import (
     free_space_path_loss,
     fresnel_zone_radius,
     haversine_distance,
+    resolve_antenna_gain_dbi,
 )
 from app.infrastructure.database.models.antenna import Antenna
 from app.infrastructure.database.models.radio import Radio
@@ -265,8 +266,12 @@ def generate_link_kmz_bytes(
         if (request.symmetric or not radio_b)
         else f"{radio_b.fabricante} {radio_b.modelo}"
     )
-    gain_a = float(antenna_a.ganancia_dbi) if antenna_a else 28.0
-    gain_b = float(antenna_b.ganancia_dbi) if (not request.symmetric and antenna_b) else gain_a
+    gain_a = resolve_antenna_gain_dbi(antenna_a, request.frecuencia_ghz, fallback_gain_dbi=28.0)
+    gain_b = (
+        resolve_antenna_gain_dbi(antenna_b, request.frecuencia_ghz, fallback_gain_dbi=gain_a)
+        if (not request.symmetric and antenna_b)
+        else gain_a
+    )
     ant_a_str = f"{antenna_a.fabricante} {antenna_a.modelo} ({gain_a:.1f} dBi)" if antenna_a else f"Antena Directiva ({gain_a:.1f} dBi)"
     ant_b_str = ant_a_str if (request.symmetric or not antenna_b) else f"{antenna_b.fabricante} {antenna_b.modelo} ({gain_b:.1f} dBi)"
 

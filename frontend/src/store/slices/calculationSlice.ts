@@ -16,6 +16,7 @@ import {
   getRadioRxSensitivity,
   radioBObjFallback,
 } from '../helpers/linkStoreHelpers';
+import { resolveAntennaGainDbi } from '../../utils/rfUtils';
 
 // Crea el slice de ejecución y almacenamiento de perfiles de terreno y balances RF.
 export const createCalculationSlice = (set: StoreSet, get: StoreGet): CalculationSlice => ({
@@ -193,8 +194,12 @@ export const createCalculationSlice = (set: StoreSet, get: StoreGet): Calculatio
     const aA = antennas.find((a) => a.id === selectedAntennaAId);
     const aB = antennas.find((a) => a.id === selectedAntennaBId);
 
-    const gainA = aA ? aA.ganancia_dbi : (rA?.ganancia_integrada_dbi ?? 0);
-    const gainB = aB ? aB.ganancia_dbi : (rB?.ganancia_integrada_dbi ?? 0);
+    const gainA = aA
+      ? resolveAntennaGainDbi(aA, freqGhz, rA?.ganancia_integrada_dbi ?? 0)
+      : (rA?.ganancia_integrada_dbi ?? 0);
+    const gainB = aB
+      ? resolveAntennaGainDbi(aB, freqGhz, rB?.ganancia_integrada_dbi ?? 0)
+      : (rB?.ganancia_integrada_dbi ?? 0);
 
     const sensA = getRadioRxSensitivity(rA, channelMhz);
     const sensB = rB ? getRadioRxSensitivity(radioBObjFallback(rB, rA), channelMhz) : sensA;

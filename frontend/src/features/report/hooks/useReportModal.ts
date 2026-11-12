@@ -23,6 +23,7 @@ import {
   computeDistanceKm,
   computeTiltDeg,
 } from '../components/reportHelpers';
+import { resolveAntennaGainDbi } from '../../../utils/rfUtils';
 
 export interface GeoPreviewData {
   elevA: number;
@@ -393,10 +394,10 @@ export function useReportModal(isOpen: boolean) {
         ? `${rBObj.fabricante} ${rBObj.modelo}`
         : radioFrom;
       const antennaFrom = aAObj
-        ? `${aAObj.fabricante} ${aAObj.modelo} (${aAObj.ganancia_dbi} dBi)`
+        ? `${aAObj.fabricante} ${aAObj.modelo} (${resolveAntennaGainDbi(aAObj, freqGhz, aAObj.ganancia_dbi).toFixed(1)} dBi)`
         : 'Antena Parabólica';
       const antennaTo = aBObj
-        ? `${aBObj.fabricante} ${aBObj.modelo} (${aBObj.ganancia_dbi} dBi)`
+        ? `${aBObj.fabricante} ${aBObj.modelo} (${resolveAntennaGainDbi(aBObj, freqGhz, aBObj.ganancia_dbi).toFixed(1)} dBi)`
         : antennaFrom;
 
       hopCards.push({
@@ -456,6 +457,7 @@ export function useReportModal(isOpen: boolean) {
     selectedAntennaAId,
     selectedAntennaBId,
     symmetricEquipment,
+    freqGhz,
   ]);
 
   const pmpSummary = useMemo<PmpSummaryData | null>(() => {
@@ -470,7 +472,7 @@ export function useReportModal(isOpen: boolean) {
       ? `${apRadioObj.fabricante} ${apRadioObj.modelo}`
       : 'Radio AP';
     const antennaAp = apAntObj
-      ? `${apAntObj.fabricante} ${apAntObj.modelo} (${apAntObj.ganancia_dbi} dBi)`
+      ? `${apAntObj.fabricante} ${apAntObj.modelo} (${resolveAntennaGainDbi(apAntObj, freqGhz, apAntObj.ganancia_dbi).toFixed(1)} dBi)`
       : 'Antena Sectorial';
 
     const cpeCards: PmpCpeCardData[] = validPmpCpes.map((cpe) => {
@@ -510,7 +512,7 @@ export function useReportModal(isOpen: boolean) {
         ? `${cpeRadObj.fabricante} ${cpeRadObj.modelo}`
         : 'Radio Suscriptor';
       const antennaName = cpeAntObj
-        ? `${cpeAntObj.fabricante} ${cpeAntObj.modelo} (${cpeAntObj.ganancia_dbi} dBi)`
+        ? `${cpeAntObj.fabricante} ${cpeAntObj.modelo} (${resolveAntennaGainDbi(cpeAntObj, freqGhz, cpeAntObj.ganancia_dbi).toFixed(1)} dBi)`
         : 'Antena CPE';
 
       return {
@@ -565,6 +567,7 @@ export function useReportModal(isOpen: boolean) {
     selectedRadioBId,
     selectedAntennaAId,
     selectedAntennaBId,
+    freqGhz,
   ]);
 
   const handleUpdateBomItem = (idx: number, field: keyof BOMItem, value: string | number) => {

@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useLinkStore, getRadioChannelOptions } from '../../../store/useLinkStore';
 import { SearchableOption } from '../../../components/SearchableSelect';
+import { resolveAntennaGainDbi } from '../../../utils/rfUtils';
 
 // Hook que gestiona la selección de equipos RF, parámetros y presupuesto de enlace
 export const useEquipmentPanel = () => {
@@ -45,8 +46,12 @@ export const useEquipmentPanel = () => {
   const loFreq = radioA?.frec_min_ghz ?? 4.9;
   const hiFreq = Math.max(loFreq + 0.1, radioA?.frec_max_ghz ?? 7.125);
 
-  const gainA = antennaA ? antennaA.ganancia_dbi : (radioA?.ganancia_integrada_dbi ?? 0);
-  const gainB = antennaB ? antennaB.ganancia_dbi : (radioB?.ganancia_integrada_dbi ?? 0);
+  const gainA = antennaA
+    ? resolveAntennaGainDbi(antennaA, freqGhz, radioA?.ganancia_integrada_dbi ?? 0)
+    : (radioA?.ganancia_integrada_dbi ?? 0);
+  const gainB = antennaB
+    ? resolveAntennaGainDbi(antennaB, freqGhz, radioB?.ganancia_integrada_dbi ?? 0)
+    : (radioB?.ganancia_integrada_dbi ?? 0);
 
   // Construye las opciones buscables de radios con metadatos técnicos
   const radioOptions = useMemo<SearchableOption[]>(

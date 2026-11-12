@@ -19,7 +19,7 @@ from app.api.v1.schemas.report import (
     InstallationReportRequest,
 )
 from app.api.v1.schemas.rf import RFBudgetRequest
-from app.domain.rf_math import default_rx_sensitivity_for_bw, haversine_distance
+from app.domain.rf_math import default_rx_sensitivity_for_bw, haversine_distance, resolve_antenna_gain_dbi
 from app.infrastructure.reporting.bom_builder import generate_chain_bom, generate_default_bom
 from app.infrastructure.reporting.kmz_exporter import export_chain_kmz_3d, generate_link_kmz_bytes
 from app.infrastructure.reporting.pdf_canvas import (
@@ -146,8 +146,12 @@ def create_link_kmz_3d(
     if dist_km <= 0.001 and request.puntos and len(request.puntos) > 1:
         dist_km = float(request.puntos[-1].distancia_km)
 
-    gain_a = float(antenna_a.ganancia_dbi) if antenna_a else 28.0
-    gain_b = float(antenna_b.ganancia_dbi) if antenna_b else gain_a
+    gain_a = resolve_antenna_gain_dbi(antenna_a, request.frecuencia_ghz, fallback_gain_dbi=28.0)
+    gain_b = (
+        resolve_antenna_gain_dbi(antenna_b, request.frecuencia_ghz, fallback_gain_dbi=gain_a)
+        if antenna_b
+        else gain_a
+    )
 
     elev_a_amsl = float(request.puntos[0].elevacion_terreno_m) if request.puntos else 632.0
     elev_b_amsl = float(request.puntos[-1].elevacion_terreno_m) if request.puntos else 265.0
