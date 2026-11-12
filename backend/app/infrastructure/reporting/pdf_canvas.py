@@ -650,8 +650,8 @@ def generate_installation_report_pdf(
 
     comm_a_cont = [
         ("Device Height (meters)", f"{elev_a_amsl + request.height_a_m:.1f} m AMSL"),
-        ("Predicted Receive Power", f"{rx_target_dbm:.0f} dBm ± 4 dB while aligning ({rx_dbm:.2f} dBm)"),
-        ("Predicted Link Loss", f"{link_loss_db:.2f} dB ± 4.00 dB"),
+        ("Predicted Receive Power", f"{rx_target_dbm:.0f} dBm ± 5 dB while aligning ({rx_dbm:.2f} dBm)"),
+        ("Predicted Link Loss", f"{link_loss_db:.2f} dB ± 5.00 dB"),
     ]
     story.append(_build_kv_table(f"Radio Commissioning Notes for {request.site_a_name} (continued)", comm_a_cont))
     story.append(Spacer(1, 0.16 * inch))
@@ -667,8 +667,8 @@ def generate_installation_report_pdf(
         ("Device Latitude (degrees)", format_decimal_cardinal(request.lat_b, True)),
         ("Device Longitude (degrees)", format_decimal_cardinal(request.lon_b, False)),
         ("Device Height (meters)", f"{elev_b_amsl + request.height_b_m:.1f} m AMSL"),
-        ("Predicted Receive Power", f"{rx_target_dbm:.0f} dBm ± 4 dB while aligning ({rx_dbm:.2f} dBm)"),
-        ("Predicted Link Loss", f"{link_loss_db:.2f} dB ± 4.00 dB"),
+        ("Predicted Receive Power", f"{rx_target_dbm:.0f} dBm ± 5 dB while aligning ({rx_dbm:.2f} dBm)"),
+        ("Predicted Link Loss", f"{link_loss_db:.2f} dB ± 5.00 dB"),
     ]
     story.append(_build_kv_table(f"Radio Commissioning Notes for {request.site_b_name}", comm_b_rows))
     story.append(Spacer(1, 0.16 * inch))
@@ -693,8 +693,8 @@ def generate_installation_report_pdf(
     instructions = [
         f"1. Verifique con GPS en campo que se encuentra en las coordenadas exactas del sitio ({format_dms(request.lat_a, True)}, {format_dms(request.lon_a, False)} en {request.site_a_name}).",
         f"2. Verifique cuidadosamente el azimut hacia el otro extremo del enlace ({az_ab:.2f}° Norte Verdadero / {mag_ab:.2f}° Norte Magnético desde A hacia B, e inclinación mecánica {tilt_ab_str}).",
-        f"3. Al alinear las antenas, barra lentamente en azimut y elevación para encontrar el centro del lóbulo principal (Main Beam). Verifique que el nivel de potencia recibida alcance {rx_dbm:.1f} dBm (± 4 dB) para descartar alineación sobre un lóbulo secundario (Side Lobe).",
-        f"4. Una hora después de fijar los herrajes, compruebe que la pérdida media del enlace coincida con el valor predicho ({link_loss_db:.2f} dB ± 4.00 dB) y que la potencia recibida no supere -30 dBm.",
+        f"3. Al alinear las antenas, barra lentamente en azimut y elevación para encontrar el centro del lóbulo principal (Main Beam). Verifique que el nivel de potencia recibida alcance {rx_dbm:.1f} dBm (± 5 dB) para descartar alineación sobre un lóbulo secundario (Side Lobe).",
+        f"4. Una hora después de fijar los herrajes, compruebe que la pérdida media del enlace coincida con el valor predicho ({link_loss_db:.2f} dB ± 5.00 dB) y que la potencia recibida no supere -30 dBm.",
     ]
     for inst in instructions:
         story.append(Paragraph(inst, note_style))

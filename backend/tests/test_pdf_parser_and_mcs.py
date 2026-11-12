@@ -129,5 +129,5 @@ def test_rf_budget_with_structured_mcs_sensitivity():
         assert len(res.tabla_mcs) == 14
         assert res.tabla_mcs[0].umbral_rx_dbm == -83.0
         assert res.tabla_mcs[-1].umbral_rx_dbm == -44.0
-        assert res.modo_mcs_alcanzable == "256-QAM 5/6"
-        assert res.modulacion_alcanzable == "256-QAM"
+        assert res.modo_mcs_alcanzable == "64-QAM 3/4"
+        assert res.modulacion_alcanzable == "64-QAM"

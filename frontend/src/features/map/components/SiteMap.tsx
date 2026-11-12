@@ -16,7 +16,7 @@ import {
   PmpCpeNode,
   ValidatedSiteConfig,
 } from '../../../types';
-import { Navigation, MousePointer, Mouse, Sparkles } from 'lucide-react';
+import { Navigation, MousePointer, Mouse, Sparkles, Trash2 } from 'lucide-react';
 
 // Centro predeterminado sobre Colombia cuando los nodos están en blanco
 const DEFAULT_COLOMBIA_CENTER: [number, number] = [4.65, -74.08];
@@ -182,6 +182,9 @@ export const SiteMap: React.FC = () => {
     setPmpAp,
     updatePmpCpe,
     setActiveCpeId,
+    removeSite,
+    removePmpCpe,
+    undoMapAction,
   } = useLinkStore();
 
   const debounceTimer = useRef<number | null>(null);
@@ -189,6 +192,30 @@ export const SiteMap: React.FC = () => {
   const [wheelMode, setWheelMode] = useState<'auto' | 'A' | 'B'>('auto');
   const [nextSite, setNextSite] = useState<'A' | 'B'>('A');
   const [wheelToast, setWheelToast] = useState<string | null>(null);
+
+  // Escucha de teclado global para Deshacer acciones en el mapa (Ctrl + Z o Cmd + Z)
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const activeTag = (document.activeElement?.tagName || '').toLowerCase();
+      if (activeTag === 'input' || activeTag === 'textarea' || activeTag === 'select') {
+        return;
+      }
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        const undone = undoMapAction();
+        if (undone) {
+          setWheelToast('Acción deshecha (Ctrl+Z)');
+          setTimeout(() => setWheelToast(null), 2500);
+        }
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [undoMapAction]);
 
   const isPmp = topologyMode === 'PMP';
   const activeCpeIndex = Math.max(
@@ -493,6 +520,20 @@ export const SiteMap: React.FC = () => {
                       <div className="text-[10px] text-slate-500 italic mt-1">
                         * Arrastra este pin para ajustar ubicación en el mapa
                       </div>
+                      {sites.length > 2 && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            removeSite(idx);
+                          }}
+                          className="mt-2 w-full flex items-center justify-center gap-1.5 px-2 py-1 text-[11px] font-medium text-white bg-red-600 hover:bg-red-700 active:bg-red-800 rounded shadow-sm transition-colors cursor-pointer"
+                          title={`Eliminar nodo ${letter}`}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Eliminar nodo ({letter})</span>
+                        </button>
+                      )}
                     </div>
                   </Popup>
                 </Marker>
@@ -618,6 +659,20 @@ export const SiteMap: React.FC = () => {
                           <div>RX: {cpeMetric.nivel_rx_dbm.toFixed(1)} dBm</div>
                           <div>ITU-R: {cpeMetric.disponibilidad_itu_pct.toFixed(4)}%</div>
                         </div>
+                      )}
+                      {pmpCpes.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            removePmpCpe(cpe.id);
+                          }}
+                          className="mt-2 w-full flex items-center justify-center gap-1.5 px-2 py-1 text-[11px] font-medium text-white bg-red-600 hover:bg-red-700 active:bg-red-800 rounded shadow-sm transition-colors cursor-pointer"
+                          title={`Eliminar CPE ${letter}`}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Eliminar CPE ({letter})</span>
+                        </button>
                       )}
                     </div>
                   </Popup>

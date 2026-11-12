@@ -568,7 +568,7 @@ def calculate_eirp_and_rx(
     eirp_b_dbm = round(potencia_tx_dbm + ganancia_antena_b_dbi - l_cable_b, 2)
 
     nivel_rx_dbm = round(
-        eirp_a_dbm + ganancia_antena_b_dbi - l_cable_b - fspl_db - float(perdida_exceso_db),
+        eirp_a_dbm + ganancia_antena_b_dbi - fspl_db,
         2,
     )
     nivel_rx_target_dbm = float(math.floor(nivel_rx_dbm))
@@ -719,7 +719,8 @@ def evaluate_rf_budget(
         rx_map, request.ancho_canal_mhz, fallback_sens
     )
 
-    fade_margin_db = round(nivel_rx_dbm - sensibilidad_base_dbm, 2)
+    total_perdidas_extra = float(request.perdidas_adicionales_db or 0.0) + float(getattr(request, "perdida_exceso_db", 0.0) or 0.0)
+    fade_margin_db = round((nivel_rx_dbm - sensibilidad_base_dbm) - total_perdidas_extra, 2)
 
     alt_a_m, alt_b_m, has_explicit_heights = resolve_antenna_altitudes_amsl(
         altitud_a_m=request.altitud_a_m,
@@ -769,7 +770,7 @@ def evaluate_rf_budget(
         else:
             umbral_modo = round(sensibilidad_base_dbm + step["delta_snr_db"], 1)
 
-        fm_modo = round(nivel_rx_dbm - umbral_modo, 2)
+        fm_modo = round((nivel_rx_dbm - umbral_modo) - total_perdidas_extra, 2)
         alcanzable = fm_modo >= 0.0
 
         if alcanzable:

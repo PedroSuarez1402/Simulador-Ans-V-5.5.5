@@ -22,6 +22,7 @@ import {
   hasValidCpeCoords,
   initialCpe1,
   initialCpe2,
+  pushMapHistorySnapshot,
   recalculateProfileHeights,
 } from '../helpers/linkStoreHelpers';
 
@@ -119,6 +120,11 @@ export const createTopologySlice = (set: StoreSet, get: StoreGet): TopologySlice
   // Modifica los parámetros y coordenadas de la estación base (AP) en PMP.
   setPmpAp: (updates) => {
     set((state) => {
+      const isCoordChange = updates.lat !== undefined || updates.lon !== undefined;
+      const nextHistory = isCoordChange
+        ? pushMapHistorySnapshot(state.history, state)
+        : state.history;
+
       const nextAp = { ...state.pmpAp, ...updates };
       const isPmp = state.topologyMode === 'PMP';
       let nextProfile = state.profile;
@@ -151,6 +157,7 @@ export const createTopologySlice = (set: StoreSet, get: StoreGet): TopologySlice
         siteA: isPmp ? nextAp : state.siteA,
         profile: isPmp ? nextProfile : state.profile,
         budget: isPmp ? nextBudget : state.budget,
+        history: nextHistory,
       };
     });
 
@@ -183,6 +190,11 @@ export const createTopologySlice = (set: StoreSet, get: StoreGet): TopologySlice
   // Actualiza datos técnicos o coordenadas de un nodo CPE por identificador.
   updatePmpCpe: (cpeId, updates) => {
     set((state) => {
+      const isCoordChange = updates.lat !== undefined || updates.lon !== undefined;
+      const nextHistory = isCoordChange
+        ? pushMapHistorySnapshot(state.history, state)
+        : state.history;
+
       const nextCpes = state.pmpCpes.map((c) =>
         c.id === cpeId ? { ...c, ...updates } : c
       );
@@ -218,6 +230,7 @@ export const createTopologySlice = (set: StoreSet, get: StoreGet): TopologySlice
         siteB: isPmpActive && updatedCpe ? cpeToSiteConfig(updatedCpe) : state.siteB,
         profile: isPmpActive ? nextProfile : state.profile,
         budget: isPmpActive ? nextBudget : state.budget,
+        history: nextHistory,
       };
     });
 
@@ -231,6 +244,7 @@ export const createTopologySlice = (set: StoreSet, get: StoreGet): TopologySlice
     const state = get();
     if (state.pmpCpes.length <= 1) return;
 
+    const nextHistory = pushMapHistorySnapshot(state.history, state);
     const nextCpes = state.pmpCpes.filter((c) => c.id !== cpeId);
     const nextActive =
       state.activeCpeId === cpeId ? nextCpes[0] : nextCpes.find((c) => c.id === state.activeCpeId) || nextCpes[0];
@@ -251,6 +265,7 @@ export const createTopologySlice = (set: StoreSet, get: StoreGet): TopologySlice
       siteB: isPmp ? cpeToSiteConfig(nextActive) : state.siteB,
       profile: isPmp ? (cachedActive ? cachedActive.profile : null) : state.profile,
       budget: isPmp ? (cachedActive ? cachedActive.budget : null) : state.budget,
+      history: nextHistory,
     });
 
     if (hasValidSiteCoords(state.pmpAp) && nextCpes.some((c) => hasValidCpeCoords(c))) {

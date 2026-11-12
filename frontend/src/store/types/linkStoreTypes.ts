@@ -46,6 +46,7 @@ export interface SiteSlice {
   chainBudget: ChainRFBudgetResponse | null;
   loadingChain: boolean;
   chainError: string | null;
+  history: any[];
   setSiteA: (updates: Partial<SiteConfig>) => void;
   setSiteB: (updates: Partial<SiteConfig>) => void;
   applyOptimalHeights: (heightA: number, heightB: number) => void;
@@ -55,6 +56,7 @@ export interface SiteSlice {
   updateSite: (index: number, updates: Partial<SiteConfig>) => void;
   setActiveHopIndex: (index: number) => void;
   recalculateChain: () => Promise<void>;
+  undoMapAction: () => boolean;
 }
 
 // Definición de estado y acciones para catálogo de radios, antenas y parámetros RF.

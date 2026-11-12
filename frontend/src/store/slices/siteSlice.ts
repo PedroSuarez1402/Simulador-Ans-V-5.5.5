@@ -18,6 +18,7 @@ import {
   cpeToSiteConfig,
   createBlankCpeNode,
   createBlankSite,
+  pushMapHistorySnapshot,
   recalculateProfileHeights,
 } from '../helpers/linkStoreHelpers';
 
@@ -31,6 +32,7 @@ export const createSiteSlice = (set: StoreSet, get: StoreGet): SiteSlice => ({
   chainBudget: null,
   loadingChain: false,
   chainError: null,
+  history: [],
 
   // Configura parámetros del Sitio A y actualiza el salto multi-salto activo.
   setSiteA: (updates) => {
@@ -40,6 +42,11 @@ export const createSiteSlice = (set: StoreSet, get: StoreGet): SiteSlice => ({
     }
 
     set((state) => {
+      const isCoordChange = updates.lat !== undefined || updates.lon !== undefined;
+      const nextHistory = isCoordChange
+        ? pushMapHistorySnapshot(state.history, state)
+        : state.history;
+
       const nextSiteA = { ...state.siteA, ...updates };
       const nextSites = [...state.sites];
       if (nextSites[state.activeHopIndex]) {
@@ -73,6 +80,7 @@ export const createSiteSlice = (set: StoreSet, get: StoreGet): SiteSlice => ({
         sites: nextSites,
         profile: nextProfile,
         budget: nextBudget,
+        history: nextHistory,
       };
     });
     if (updates.height_m !== undefined) {
@@ -88,10 +96,16 @@ export const createSiteSlice = (set: StoreSet, get: StoreGet): SiteSlice => ({
     }
 
     set((state) => {
+      const isCoordChange = updates.lat !== undefined || updates.lon !== undefined;
+      const nextHistory = isCoordChange
+        ? pushMapHistorySnapshot(state.history, state)
+        : state.history;
+
       const nextSiteB = { ...state.siteB, ...updates };
       const nextSites = [...state.sites];
-      if (nextSites[state.activeHopIndex + 1]) {
-        nextSites[state.activeHopIndex + 1] = nextSiteB;
+      const targetHopSiteIdx = state.activeHopIndex + 1;
+      if (nextSites[targetHopSiteIdx]) {
+        nextSites[targetHopSiteIdx] = nextSiteB;
       }
 
       let nextProfile = state.profile;
@@ -121,6 +135,7 @@ export const createSiteSlice = (set: StoreSet, get: StoreGet): SiteSlice => ({
         sites: nextSites,
         profile: nextProfile,
         budget: nextBudget,
+        history: nextHistory,
       };
     });
     if (updates.height_m !== undefined) {
@@ -287,6 +302,7 @@ export const createSiteSlice = (set: StoreSet, get: StoreGet): SiteSlice => ({
     const state = get();
     if (state.sites.length <= 2) return;
 
+    const nextHistory = pushMapHistorySnapshot(state.history, state);
     const nextSites = state.sites.filter((_, idx) => idx !== index);
     const nextHopIdx = Math.min(state.activeHopIndex, nextSites.length - 2);
 
@@ -299,6 +315,7 @@ export const createSiteSlice = (set: StoreSet, get: StoreGet): SiteSlice => ({
       budget: null,
       chainProfile: nextSites.length > 2 ? state.chainProfile : null,
       chainBudget: nextSites.length > 2 ? state.chainBudget : null,
+      history: nextHistory,
     });
 
     if (hasValidSiteCoords(nextSites[nextHopIdx]) && hasValidSiteCoords(nextSites[nextHopIdx + 1])) {
@@ -314,6 +331,12 @@ export const createSiteSlice = (set: StoreSet, get: StoreGet): SiteSlice => ({
     set((state) => {
       const nextSites = [...state.sites];
       if (!nextSites[index]) return state;
+
+      const isCoordChange = updates.lat !== undefined || updates.lon !== undefined;
+      const nextHistory = isCoordChange
+        ? pushMapHistorySnapshot(state.history, state)
+        : state.history;
+
       nextSites[index] = { ...nextSites[index], ...updates };
 
       let nextSiteA = state.siteA;
@@ -331,8 +354,41 @@ export const createSiteSlice = (set: StoreSet, get: StoreGet): SiteSlice => ({
         sites: nextSites,
         siteA: nextSiteA,
         siteB: nextSiteB,
+        history: nextHistory,
       };
     });
+  },
+
+  // Deshace la última acción del mapa restaurando el estado previo de los nodos.
+  undoMapAction: () => {
+    const state = get();
+    if (!state.history || state.history.length === 0) {
+      return false;
+    }
+    const nextHistory = [...state.history];
+    const previous = nextHistory.pop()!;
+
+    set((s) => ({
+      ...s,
+      sites: previous.sites,
+      siteA: previous.siteA,
+      siteB: previous.siteB,
+      pmpAp: previous.pmpAp,
+      pmpCpes: previous.pmpCpes,
+      activeHopIndex: previous.activeHopIndex ?? s.activeHopIndex,
+      activeCpeId: previous.activeCpeId ?? s.activeCpeId,
+      history: nextHistory,
+    }));
+
+    if (get().topologyMode === 'PMP') {
+      get().recalculatePmp();
+    } else {
+      get().recalculateProfile();
+      if (get().sites.length > 2) {
+        get().recalculateChain();
+      }
+    }
+    return true;
   },
 
   // Selecciona el salto activo a visualizar y analizar en la cadena multi-salto.

@@ -249,3 +249,38 @@ export function radioBObjFallback(rB?: Radio, rA?: Radio): Radio | undefined {
 export const initialCpe1 = createBlankCpeNode(0, { id: 'cpe_init_b', name: 'Nodo B' });
 export const initialCpe2 = createBlankCpeNode(1, { id: 'cpe_init_c', name: 'Nodo C' });
 
+// Snapshot y límite del historial de acciones del mapa
+export interface MapHistorySnapshot {
+  sites: SiteConfig[];
+  siteA: SiteConfig;
+  siteB: SiteConfig;
+  pmpAp: SiteConfig;
+  pmpCpes: PmpCpeNode[];
+  activeHopIndex?: number;
+  activeCpeId?: string;
+}
+
+export function pushMapHistorySnapshot(
+  currentHistory: MapHistorySnapshot[] = [],
+  state: {
+    sites: SiteConfig[];
+    siteA: SiteConfig;
+    siteB: SiteConfig;
+    pmpAp: SiteConfig;
+    pmpCpes: PmpCpeNode[];
+    activeHopIndex?: number;
+    activeCpeId?: string;
+  }
+): MapHistorySnapshot[] {
+  const snapshot: MapHistorySnapshot = {
+    sites: JSON.parse(JSON.stringify(state.sites)),
+    siteA: JSON.parse(JSON.stringify(state.siteA)),
+    siteB: JSON.parse(JSON.stringify(state.siteB)),
+    pmpAp: JSON.parse(JSON.stringify(state.pmpAp)),
+    pmpCpes: JSON.parse(JSON.stringify(state.pmpCpes)),
+    activeHopIndex: state.activeHopIndex,
+    activeCpeId: state.activeCpeId,
+  };
+  return [...currentHistory.slice(-9), snapshot];
+}
+
