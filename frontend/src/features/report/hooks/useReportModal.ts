@@ -15,8 +15,84 @@ import {
   ChainHopReportConfig,
   hasValidSiteCoords,
   PmpCpeNode,
+  RFBudgetResponse,
+  SiteConfig,
 } from '../../../types';
-import { computeTiltDeg } from '../components/reportHelpers';
+import {
+  computeBearingDeg,
+  computeDistanceKm,
+  computeTiltDeg,
+} from '../components/reportHelpers';
+
+export interface GeoPreviewData {
+  elevA: number;
+  elevB: number;
+  distKm: number;
+  azAB: number;
+  azBA: number;
+  tiltAB: string;
+  tiltBA: string;
+}
+
+export interface MultiHopCardData {
+  hopIndex: number;
+  label: string;
+  siteFrom: SiteConfig;
+  siteTo: SiteConfig;
+  elevFrom: number;
+  elevTo: number;
+  distKm: number;
+  azAB: number;
+  azBA: number;
+  tiltAB: string;
+  tiltBA: string;
+  radioFrom: string;
+  radioTo: string;
+  antennaFrom: string;
+  antennaTo: string;
+  budget: RFBudgetResponse | null;
+}
+
+export interface MultiHopSummaryData {
+  totalHops: number;
+  totalSites: number;
+  totalDistKm: number;
+  disponibilidadAcumuladaPct: number;
+  tiempoFueraServicioTotalMin: number;
+  capacidadCuelloBotellaMbps: number;
+  cumple9999Global: boolean;
+  evaluacionGlobal: string;
+  hops: MultiHopCardData[];
+}
+
+export interface PmpCpeCardData {
+  cpe: PmpCpeNode;
+  distKm: number;
+  azimuth: number;
+  tilt: string;
+  elevCpe: number;
+  radioName: string;
+  antennaName: string;
+  rxDbm: number | null;
+  fadeMargin: number | null;
+  statusLos: string;
+  throughput: number | null;
+  modulation: string;
+  cumple9999: boolean;
+}
+
+export interface PmpSummaryData {
+  ap: SiteConfig;
+  elevAp: number;
+  radioAp: string;
+  antennaAp: string;
+  totalCpes: number;
+  cpesDespejadosLos: number;
+  cpesCumplen9999: number;
+  disponibilidadMinimaPct: number;
+  capacidadPromedioMbps: number;
+  cpes: PmpCpeCardData[];
+}
 
 export function useReportModal(isOpen: boolean) {
   const {
@@ -31,6 +107,9 @@ export function useReportModal(isOpen: boolean) {
     profile,
     budget,
     chainProfile,
+    chainBudget,
+    radios,
+    antennas,
     selectedRadioAId,
     selectedRadioBId,
     selectedAntennaAId,
@@ -244,6 +323,250 @@ export function useReportModal(isOpen: boolean) {
     };
   }, [profile, budget, siteA.height_m, siteB.height_m, factorK]);
 
+  const multiHopSummary = useMemo<MultiHopSummaryData | null>(() => {
+    if (sites.length < 2) return null;
+
+    const hopCards: MultiHopCardData[] = [];
+    let sumDist = 0;
+
+    for (let i = 0; i < sites.length - 1; i++) {
+      const sFrom = sites[i];
+      const sTo = sites[i + 1];
+      const chProfile = chainProfile?.hops?.find((h) => h.hop_index === i)?.profile;
+      const chBudget = chainBudget?.hops?.find((h) => h.hop_index === i)?.budget;
+
+      const pts = chProfile?.puntos || (i === activeHopIndex ? profile?.puntos : []) || [];
+      const elevFrom = pts.length > 0 ? pts[0].elevacion_terreno_m : 0;
+      const elevTo = pts.length > 0 ? pts[pts.length - 1].elevacion_terreno_m : 0;
+
+      const distKm =
+        chProfile?.distancia_total_km ||
+        (hasValidSiteCoords(sFrom) && hasValidSiteCoords(sTo)
+          ? computeDistanceKm(sFrom.lat, sFrom.lon, sTo.lat, sTo.lon)
+          : 0);
+
+      sumDist += distKm;
+
+      const azAB =
+        chProfile?.azimut_ab_deg ??
+        (hasValidSiteCoords(sFrom) && hasValidSiteCoords(sTo)
+          ? computeBearingDeg(sFrom.lat, sFrom.lon, sTo.lat, sTo.lon)
+          : 0);
+      const azBA =
+        chProfile?.azimut_ba_deg ??
+        (hasValidSiteCoords(sFrom) && hasValidSiteCoords(sTo)
+          ? computeBearingDeg(sTo.lat, sTo.lon, sFrom.lat, sTo.lat ? sFrom.lon : 0)
+          : 0);
+
+      const tiltAB = computeTiltDeg(
+        elevFrom,
+        sFrom.height_m,
+        elevTo,
+        sTo.height_m,
+        distKm,
+        factorK
+      );
+      const tiltBA = computeTiltDeg(
+        elevTo,
+        sTo.height_m,
+        elevFrom,
+        sFrom.height_m,
+        distKm,
+        factorK
+      );
+
+      const bg = chBudget || (i === activeHopIndex ? budget : null);
+
+      const rAObj = radios.find((r) => r.id === selectedRadioAId);
+      const rBObj = radios.find(
+        (r) => r.id === (symmetricEquipment ? selectedRadioAId : selectedRadioBId)
+      ) || rAObj;
+      const aAObj = antennas.find((a) => a.id === selectedAntennaAId);
+      const aBObj = antennas.find(
+        (a) => a.id === (symmetricEquipment ? selectedAntennaAId : selectedAntennaBId)
+      ) || aAObj;
+
+      const radioFrom = rAObj
+        ? `${rAObj.fabricante} ${rAObj.modelo}`
+        : 'Radio Estándar';
+      const radioTo = rBObj
+        ? `${rBObj.fabricante} ${rBObj.modelo}`
+        : radioFrom;
+      const antennaFrom = aAObj
+        ? `${aAObj.fabricante} ${aAObj.modelo} (${aAObj.ganancia_dbi} dBi)`
+        : 'Antena Parabólica';
+      const antennaTo = aBObj
+        ? `${aBObj.fabricante} ${aBObj.modelo} (${aBObj.ganancia_dbi} dBi)`
+        : antennaFrom;
+
+      hopCards.push({
+        hopIndex: i,
+        label: `Salto ${i + 1}: ${sFrom.name.trim() || `Sitio ${String.fromCharCode(65 + i)}`} ➔ ${sTo.name.trim() || `Sitio ${String.fromCharCode(66 + i)}`}`,
+        siteFrom: sFrom,
+        siteTo: sTo,
+        elevFrom,
+        elevTo,
+        distKm,
+        azAB,
+        azBA,
+        tiltAB,
+        tiltBA,
+        radioFrom,
+        radioTo,
+        antennaFrom,
+        antennaTo,
+        budget: bg,
+      });
+    }
+
+    const totalDist =
+      chainBudget?.distancia_total_km ||
+      chainProfile?.distancia_total_cadena_km ||
+      sumDist;
+    const dispPct = chainBudget?.disponibilidad_acumulada_pct ?? 99.99;
+    const tFuera = chainBudget?.tiempo_fuera_servicio_total_min_anual ?? 5.25;
+    const cuello = chainBudget?.capacidad_cuello_botella_mbps ?? 0;
+    const cumpleGlobal = chainBudget?.cumple_99_99_global ?? dispPct >= 99.99;
+
+    return {
+      totalHops: sites.length - 1,
+      totalSites: sites.length,
+      totalDistKm: totalDist,
+      disponibilidadAcumuladaPct: dispPct,
+      tiempoFueraServicioTotalMin: tFuera,
+      capacidadCuelloBotellaMbps: cuello,
+      cumple9999Global: cumpleGlobal,
+      evaluacionGlobal:
+        chainBudget?.evaluacion_global ||
+        (cumpleGlobal ? 'CUMPLE_OBJETIVO' : 'NO_CUMPLE'),
+      hops: hopCards,
+    };
+  }, [
+    sites,
+    chainProfile,
+    chainBudget,
+    profile,
+    budget,
+    activeHopIndex,
+    factorK,
+    radios,
+    antennas,
+    selectedRadioAId,
+    selectedRadioBId,
+    selectedAntennaAId,
+    selectedAntennaBId,
+    symmetricEquipment,
+  ]);
+
+  const pmpSummary = useMemo<PmpSummaryData | null>(() => {
+    if (!isPmp || !hasValidSiteCoords(pmpAp)) return null;
+
+    const ptsAp = profile?.puntos || [];
+    const elevAp = ptsAp.length > 0 ? ptsAp[0].elevacion_terreno_m : 0;
+
+    const apRadioObj = radios.find((r) => r.id === selectedRadioAId);
+    const apAntObj = antennas.find((a) => a.id === selectedAntennaAId);
+    const radioAp = apRadioObj
+      ? `${apRadioObj.fabricante} ${apRadioObj.modelo}`
+      : 'Radio AP';
+    const antennaAp = apAntObj
+      ? `${apAntObj.fabricante} ${apAntObj.modelo} (${apAntObj.ganancia_dbi} dBi)`
+      : 'Antena Sectorial';
+
+    const cpeCards: PmpCpeCardData[] = validPmpCpes.map((cpe) => {
+      const res = pmpResults?.results?.find((r) => r.cpe_id === cpe.id);
+      const distKm =
+        res?.distancia_km ||
+        (hasValidCpeCoords(cpe)
+          ? computeDistanceKm(pmpAp.lat, pmpAp.lon, cpe.lat, cpe.lon)
+          : 0);
+      const az =
+        res?.azimut_ap_cpe_deg ||
+        (hasValidCpeCoords(cpe)
+          ? computeBearingDeg(pmpAp.lat, pmpAp.lon, cpe.lat, cpe.lon)
+          : 0);
+
+      const elevCpe = res?.profile?.puntos?.length
+        ? res.profile.puntos[res.profile.puntos.length - 1].elevacion_terreno_m
+        : 0;
+
+      const tiltStr = computeTiltDeg(
+        elevAp,
+        pmpAp.height_m,
+        elevCpe,
+        cpe.height_m,
+        distKm,
+        factorK
+      );
+
+      const cpeRadObj = cpe.radio_id
+        ? radios.find((r) => r.id === cpe.radio_id)
+        : radios.find((r) => r.id === selectedRadioBId) || apRadioObj;
+      const cpeAntObj = cpe.antenna_id
+        ? antennas.find((a) => a.id === cpe.antenna_id)
+        : antennas.find((a) => a.id === selectedAntennaBId) || apAntObj;
+
+      const radioName = cpeRadObj
+        ? `${cpeRadObj.fabricante} ${cpeRadObj.modelo}`
+        : 'Radio Suscriptor';
+      const antennaName = cpeAntObj
+        ? `${cpeAntObj.fabricante} ${cpeAntObj.modelo} (${cpeAntObj.ganancia_dbi} dBi)`
+        : 'Antena CPE';
+
+      return {
+        cpe,
+        distKm,
+        azimuth: az,
+        tilt: tiltStr,
+        elevCpe,
+        radioName,
+        antennaName,
+        rxDbm: res?.nivel_rx_dbm ?? null,
+        fadeMargin: res?.fade_margin_db ?? null,
+        statusLos: res?.estado_los || 'DESPEJADO',
+        throughput: res?.capacidad_util_mbps ?? null,
+        modulation: res?.modo_mcs_alcanzable || '—',
+        cumple9999: res?.cumple_99_99 ?? true,
+      };
+    });
+
+    const totalCpes = validPmpCpes.length;
+    const cpesDespejados =
+      pmpResults?.cpes_despejados_los ??
+      cpeCards.filter((c) => c.statusLos === 'DESPEJADO').length;
+    const cpesCumplen =
+      pmpResults?.cpes_cumplen_99_99 ??
+      cpeCards.filter((c) => c.cumple9999).length;
+    const dispMin = pmpResults?.disponibilidad_minima_pct ?? 99.99;
+    const capProm = pmpResults?.capacidad_promedio_mbps ?? 0;
+
+    return {
+      ap: pmpAp,
+      elevAp,
+      radioAp,
+      antennaAp,
+      totalCpes,
+      cpesDespejadosLos: cpesDespejados,
+      cpesCumplen9999: cpesCumplen,
+      disponibilidadMinimaPct: dispMin,
+      capacidadPromedioMbps: capProm,
+      cpes: cpeCards,
+    };
+  }, [
+    isPmp,
+    pmpAp,
+    validPmpCpes,
+    pmpResults,
+    profile,
+    factorK,
+    radios,
+    antennas,
+    selectedRadioAId,
+    selectedRadioBId,
+    selectedAntennaAId,
+    selectedAntennaBId,
+  ]);
+
   const handleUpdateBomItem = (idx: number, field: keyof BOMItem, value: string | number) => {
     setBomItems((prev) =>
       prev.map((item, i) => (i === idx ? { ...item, [field]: value } : item))
@@ -447,7 +770,49 @@ export function useReportModal(isOpen: boolean) {
   };
 
   return {
-    isPmp, hasMultipleLinks, validPmpCpes, sites, siteA, siteB, budget, reportScope, setReportScope, projectName, setProjectName, clientName, setClientName, engineerName, setEngineerName, organization, setOrganization, phone, setPhone, email, setEmail, reportDate, setReportDate, bomItems, loadingBom, loadDefaultBom, handleAddBomItem, handleClearBom, handleRemoveBomItem, handleUpdateBomItem, geoPreview, originLetter, destLetter, displaySiteAName, displaySiteBName, errorMsg, generatingPdf, generatingKmz, handleDownloadPdf, handleDownloadKmz,
+    topologyMode,
+    isPmp,
+    hasMultipleLinks,
+    validPmpCpes,
+    sites,
+    siteA,
+    siteB,
+    budget,
+    reportScope,
+    setReportScope,
+    projectName,
+    setProjectName,
+    clientName,
+    setClientName,
+    engineerName,
+    setEngineerName,
+    organization,
+    setOrganization,
+    phone,
+    setPhone,
+    email,
+    setEmail,
+    reportDate,
+    setReportDate,
+    bomItems,
+    loadingBom,
+    loadDefaultBom,
+    handleAddBomItem,
+    handleClearBom,
+    handleRemoveBomItem,
+    handleUpdateBomItem,
+    geoPreview,
+    multiHopSummary,
+    pmpSummary,
+    originLetter,
+    destLetter,
+    displaySiteAName,
+    displaySiteBName,
+    errorMsg,
+    generatingPdf,
+    generatingKmz,
+    handleDownloadPdf,
+    handleDownloadKmz,
   };
 }
 

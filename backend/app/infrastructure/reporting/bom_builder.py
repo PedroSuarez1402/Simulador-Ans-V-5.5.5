@@ -93,20 +93,10 @@ def generate_default_bom(
     height_a_m: float = 30.0,
     height_b_m: float = 30.0,
 ) -> List[BOMItemSchema]:
-    """Genera automáticamente la Lista de Materiales (BOM) para compras y logística."""
+    """Genera automáticamente la Lista de Materiales (BOM) centrada en radios y antenas reales."""
     items: List[BOMItemSchema] = []
 
-    # 1. Supresores de sobretensión Gigabit (estilo LINKPlanner C000000L033)
-    items.append(
-        BOMItemSchema(
-            part_number="C000000L033",
-            quantity=4,
-            description="Gigabit Surge Suppressor (56V), 10/100/1000/2.5G BaseT (2 por sitio: arriba en torre y abajo en nodo)",
-            category="Protección Eléctrica",
-        )
-    )
-
-    # 2. Radios A y B
+    # 1. Radios A y B seleccionados
     pn_ra, desc_ra = _infer_radio_part_number(radio_a)
     if symmetric or not radio_b or (radio_a and radio_b and radio_a.id == radio_b.id):
         items.append(
@@ -136,17 +126,7 @@ def generate_default_bom(
             )
         )
 
-    # 3. Garantía / Soporte extendido (igual que en LINKPlanner)
-    items.append(
-        BOMItemSchema(
-            part_number="EW-PTP-EXT-2Y",
-            quantity=2,
-            description="Garantía Extendida Corporativa y Soporte de Ingeniería, 2 Años Adicionales",
-            category="Garantía y Soporte",
-        )
-    )
-
-    # 4. Antenas Parabólicas Directivas A y B
+    # 2. Antenas A y B seleccionadas
     pn_aa, desc_aa = _infer_antenna_part_number(antenna_a)
     if symmetric or not antenna_b or (antenna_a and antenna_b and antenna_a.id == antenna_b.id):
         items.append(
@@ -175,47 +155,6 @@ def generate_default_bom(
                 category="Antena Directiva",
             )
         )
-
-    # 5. Jumpers Coaxiales RF / Conectores y Herraje de Montaje
-    conn_type = (antenna_a.tipo_conector if antenna_a and antenna_a.tipo_conector else "N-Type")
-    if " twist" not in conn_type.lower() and "guía" not in conn_type.lower():
-        items.append(
-            BOMItemSchema(
-                part_number="JMP-LMR240-NM-06M",
-                quantity=4,
-                description=f"Jumper Coaxial RF Baja Pérdida LMR-240 Ultraflex (0.6m) para interconexión Radio-Antena ({conn_type}) + Cinta Vulcanizada 3M",
-                category="Conectores y Jumpers RF",
-            )
-        )
-
-    items.append(
-        BOMItemSchema(
-            part_number="BRK-HD-GALV-24",
-            quantity=2,
-            description="Herraje de Montaje Pesado Galvanizado en Caliente para Torre (abrazadera mástil Ø 2\" a 4\" con ajuste fino de Azimut y Tilt)",
-            category="Montaje en Torre",
-        )
-    )
-
-    # 6. Cableado SFTP Exterior + Conectores RJ45 Blindados + Kits de Tierra
-    cable_total_m = int(math.ceil((float(height_a_m) + float(height_b_m) + 35.0) / 10.0) * 10)
-    items.append(
-        BOMItemSchema(
-            part_number="CAB-SFTP-CAT6A-UV",
-            quantity=max(50, cable_total_m),
-            description="Metros de Cable Par Trenzado Blindado SFTP Cat6A Chaqueta Doble PE UV para Exteriores (Torre a Rack) + 8 Conectores RJ45 Metálicos Blindados",
-            category="Cableado y Conectores",
-        )
-    )
-
-    items.append(
-        BOMItemSchema(
-            part_number="GND-KIT-CU-TORRE",
-            quantity=2,
-            description="Kit de Puesta a Tierra en Torre (Barra de cobre, cable 6 AWG verde/amarillo y terminales bimetálicos para Radio, Antena y Supresor)",
-            category="Protección Eléctrica",
-        )
-    )
 
     return items
 

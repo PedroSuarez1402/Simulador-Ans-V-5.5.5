@@ -13,6 +13,7 @@ export interface ReportModalProps {
 
 export const ReportModal: React.FC<ReportModalProps> = ({ isOpen, onClose }) => {
   const {
+    topologyMode,
     isPmp,
     hasMultipleLinks,
     validPmpCpes,
@@ -44,6 +45,8 @@ export const ReportModal: React.FC<ReportModalProps> = ({ isOpen, onClose }) => 
     handleRemoveBomItem,
     handleUpdateBomItem,
     geoPreview,
+    multiHopSummary,
+    pmpSummary,
     displaySiteAName,
     displaySiteBName,
     errorMsg,
@@ -128,12 +131,17 @@ export const ReportModal: React.FC<ReportModalProps> = ({ isOpen, onClose }) => 
       />
 
       <ReportSitePreviewCards
+        topologyMode={topologyMode}
+        reportScope={reportScope}
+        hasMultipleLinks={hasMultipleLinks}
         siteA={siteA}
         siteB={siteB}
         displaySiteAName={displaySiteAName}
         displaySiteBName={displaySiteBName}
         geoPreview={geoPreview}
         budget={budget}
+        multiHopSummary={multiHopSummary}
+        pmpSummary={pmpSummary}
       />
 
       <ReportBomTable

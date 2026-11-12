@@ -590,7 +590,7 @@ def generate_installation_report_pdf(
     phys_a_part2 = [
         ("Antenna Beamwidth", f"{bw_a_deg:.1f}°"),
         ("Antenna Gain", f"{gain_a:.2f} dBi"),
-        ("Antenna Height (Sobre Torre)", f"{request.height_a_m:.1f} meters AGL"),
+        ("Antenna Height (Sobre Torre)", f"{request.height_a_m:.1f} m"),
         ("Antenna Tilt Angle (Elevación)", tilt_ab_str),
         (
             f"Bearing (Azimut) to {request.site_b_name}",
@@ -612,7 +612,7 @@ def generate_installation_report_pdf(
         ("Antenna Type", ant_b_name),
         ("Antenna Beamwidth", f"{bw_b_deg:.1f}°"),
         ("Antenna Gain", f"{gain_b:.2f} dBi"),
-        ("Antenna Height (Sobre Torre)", f"{request.height_b_m:.1f} meters AGL"),
+        ("Antenna Height (Sobre Torre)", f"{request.height_b_m:.1f} m"),
         ("Antenna Tilt Angle (Elevación)", tilt_ba_str),
         (
             f"Bearing (Azimut) to {request.site_a_name}",

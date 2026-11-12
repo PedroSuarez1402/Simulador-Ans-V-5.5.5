@@ -391,7 +391,7 @@ def generate_link_kmz_bytes(
       <open>1</open>
 
       <Placemark>
-        <name>🗼 Master: {safe_a} ({request.height_a_m:.1f}m AGL)</name>
+        <name>🗼 Master: {safe_a} ({request.height_a_m:.1f}m)</name>
         <description><![CDATA[
           <div style="font-family:Arial,sans-serif;font-size:12px;width:360px;">
             <h4 style="margin:0 0 6px 0;color:#163a70;">Sitio A (Master): {safe_a}</h4>
@@ -399,7 +399,7 @@ def generate_link_kmz_bytes(
               <tr><td><b>Latitud DMS</b></td><td>{format_dms(request.lat_a, True)} ({request.lat_a:.6f}°)</td></tr>
               <tr><td><b>Longitud DMS</b></td><td>{format_dms(request.lon_a, False)} ({request.lon_a:.6f}°)</td></tr>
               <tr><td><b>Elevación Terreno</b></td><td>{elev_a_m:.1f} m AMSL</td></tr>
-              <tr><td><b>Altura Antena (Torre)</b></td><td><b>{request.height_a_m:.1f} m AGL</b> (Cota: {ant_alt_a_m:.1f} msnm)</td></tr>
+              <tr><td><b>Altura Antena (Torre)</b></td><td><b>{request.height_a_m:.1f} m</b> (Cota: {ant_alt_a_m:.1f} msnm)</td></tr>
               <tr><td><b>Azimut hacia {safe_b}</b></td><td><b>{az_ab:.2f}° Norte Verdadero</b> ({mag_ab:.2f}° Magnético)</td></tr>
               <tr><td><b>Ángulo de Elevación (Tilt)</b></td><td><b>{tilt_ab_str}</b></td></tr>
               <tr><td><b>Radio / Antena</b></td><td>{html.escape(radio_a_str)} / {html.escape(ant_a_str)}</td></tr>
@@ -440,7 +440,7 @@ def generate_link_kmz_bytes(
       </Placemark>
 
       <Placemark>
-        <name>🗼 Slave: {safe_b} ({request.height_b_m:.1f}m AGL)</name>
+        <name>🗼 Slave: {safe_b} ({request.height_b_m:.1f}m)</name>
         <description><![CDATA[
           <div style="font-family:Arial,sans-serif;font-size:12px;width:360px;">
             <h4 style="margin:0 0 6px 0;color:#991b1b;">Sitio B (Slave): {safe_b}</h4>
@@ -448,7 +448,7 @@ def generate_link_kmz_bytes(
               <tr><td><b>Latitud DMS</b></td><td>{format_dms(request.lat_b, True)} ({request.lat_b:.6f}°)</td></tr>
               <tr><td><b>Longitud DMS</b></td><td>{format_dms(request.lon_b, False)} ({request.lon_b:.6f}°)</td></tr>
               <tr><td><b>Elevación Terreno</b></td><td>{elev_b_m:.1f} m AMSL</td></tr>
-              <tr><td><b>Altura Antena (Torre)</b></td><td><b>{request.height_b_m:.1f} m AGL</b> (Cota: {ant_alt_b_m:.1f} msnm)</td></tr>
+              <tr><td><b>Altura Antena (Torre)</b></td><td><b>{request.height_b_m:.1f} m</b> (Cota: {ant_alt_b_m:.1f} msnm)</td></tr>
               <tr><td><b>Azimut hacia {safe_a}</b></td><td><b>{az_ba:.2f}° Norte Verdadero</b> ({mag_ba:.2f}° Magnético)</td></tr>
               <tr><td><b>Ángulo de Elevación (Tilt)</b></td><td><b>{tilt_ba_str}</b></td></tr>
               <tr><td><b>Radio / Antena</b></td><td>{html.escape(radio_b_str)} / {html.escape(ant_b_str)}</td></tr>
