@@ -212,12 +212,23 @@ def _build_bom_table(bom_list: List[BOMItemSchema]) -> Table:
         textColor=colors.HexColor("#111827"),
     )
     bom_header_style = ParagraphStyle(
-        "BOMTitle", parent=styles["Normal"], fontName="Helvetica-Bold", fontSize=9, alignment=TA_CENTER
+        "BOMTitle",
+        parent=styles["Normal"],
+        fontName="Helvetica-Bold",
+        fontSize=9.5,
+        leading=12,
+        alignment=TA_CENTER,
+        textColor=colors.HexColor("#ffffff"),
     )
     bom_col_hdr = ParagraphStyle(
-        "BOMColHdr", parent=styles["Normal"], fontName="Helvetica-Bold", fontSize=8.5, textColor=colors.HexColor("#111827")
+        "BOMColHdr",
+        parent=styles["Normal"],
+        fontName="Helvetica-Bold",
+        fontSize=8.5,
+        leading=11,
+        textColor=colors.HexColor("#1e293b"),
     )
-    bom_cell = ParagraphStyle("BOMCell", parent=note_style, fontSize=8.2, leading=10.5)
+    bom_cell = ParagraphStyle("BOMCell", parent=note_style, fontSize=8.2, leading=10.5, textColor=colors.HexColor("#0f172a"))
 
     bom_table_data: List[List[Any]] = [
         [Paragraph("Bill of Materials (Lista de Materiales para Logística y Compras)", bom_header_style), "", ""],
@@ -233,18 +244,18 @@ def _build_bom_table(bom_list: List[BOMItemSchema]) -> Table:
         )
         t_styles = [
             ("SPAN", (0, 0), (2, 0)),
-            ("BACKGROUND", (0, 0), (2, 0), colors.HexColor("#e5e7eb")),
-            ("LINEABOVE", (0, 0), (2, 0), 1.1, colors.HexColor("#1f2937")),
-            ("LINEBELOW", (0, 0), (2, 0), 0.8, colors.HexColor("#1f2937")),
-            ("LINEBELOW", (0, 1), (2, 1), 0.9, colors.HexColor("#1f2937")),
-            ("LINEBELOW", (0, -1), (2, -1), 1.1, colors.HexColor("#1f2937")),
-            ("TOPPADDING", (0, 0), (-1, -1), 3.5),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 3.5),
+            ("BACKGROUND", (0, 0), (2, 0), colors.HexColor("#163a70")),
+            ("BACKGROUND", (0, 1), (2, 1), colors.HexColor("#f8fafc")),
+            ("BACKGROUND", (0, 2), (-1, -1), colors.HexColor("#ffffff")),
+            ("LINEBELOW", (0, 0), (2, 0), 0.8, colors.HexColor("#163a70")),
+            ("LINEBELOW", (0, 1), (2, -1), 0.25, colors.HexColor("#e2e8f0")),
+            ("TOPPADDING", (0, 0), (-1, -1), 4.5),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 4.5),
             ("LEFTPADDING", (0, 0), (-1, -1), 6),
             ("RIGHTPADDING", (0, 0), (-1, -1), 6),
-            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
         ]
-        bom_tbl = Table(bom_table_data, colWidths=[1.55 * inch, 0.65 * inch, 4.70 * inch], repeatRows=2)
+        bom_tbl = Table(bom_table_data, colWidths=[1.55 * inch, 0.70 * inch, 5.00 * inch], repeatRows=2)
         bom_tbl.setStyle(TableStyle(t_styles))
         return bom_tbl
 
@@ -259,20 +270,18 @@ def _build_bom_table(bom_list: List[BOMItemSchema]) -> Table:
 
     t_styles = [
         ("SPAN", (0, 0), (2, 0)),
-        ("BACKGROUND", (0, 0), (2, 0), colors.HexColor("#e5e7eb")),
-        ("LINEABOVE", (0, 0), (2, 0), 1.1, colors.HexColor("#1f2937")),
-        ("LINEBELOW", (0, 0), (2, 0), 0.8, colors.HexColor("#1f2937")),
-        ("LINEBELOW", (0, 1), (2, 1), 0.9, colors.HexColor("#1f2937")),
-        ("LINEBELOW", (0, -1), (2, -1), 1.1, colors.HexColor("#1f2937")),
-        ("TOPPADDING", (0, 0), (-1, -1), 3.5),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 3.5),
+        ("BACKGROUND", (0, 0), (2, 0), colors.HexColor("#163a70")),
+        ("BACKGROUND", (0, 1), (2, 1), colors.HexColor("#f8fafc")),
+        ("BACKGROUND", (0, 2), (-1, -1), colors.HexColor("#ffffff")),
+        ("LINEBELOW", (0, 0), (2, 0), 0.8, colors.HexColor("#163a70")),
+        ("LINEBELOW", (0, 1), (2, -1), 0.25, colors.HexColor("#e2e8f0")),
+        ("TOPPADDING", (0, 0), (-1, -1), 4.5),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 4.5),
         ("LEFTPADDING", (0, 0), (-1, -1), 6),
         ("RIGHTPADDING", (0, 0), (-1, -1), 6),
-        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
     ]
-    if len(bom_list) > 1:
-        t_styles.append(("LINEBELOW", (0, 2), (2, -2), 0.4, colors.HexColor("#9ca3af")))
 
-    bom_tbl = Table(bom_table_data, colWidths=[1.55 * inch, 0.65 * inch, 4.70 * inch], repeatRows=2)
+    bom_tbl = Table(bom_table_data, colWidths=[1.55 * inch, 0.70 * inch, 5.00 * inch], repeatRows=2)
     bom_tbl.setStyle(TableStyle(t_styles))
     return bom_tbl

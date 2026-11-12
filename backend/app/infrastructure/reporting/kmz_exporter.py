@@ -139,8 +139,7 @@ def _build_obstacle_placemarks(
         terr_h = float(p.elevacion_terreno_m)
 
         if tree_h > 0.5:
-            top_tree = terr_h + tree_h
-            poly_coords = _square_footprint_coords(p.lat, p.lon, half_side_m=6.0, alt_m=top_tree)
+            poly_coords = _square_footprint_coords(p.lat, p.lon, half_side_m=6.0, alt_m=tree_h)
             trees_placemarks.append(
                 f"""
                 <Placemark>
@@ -150,7 +149,7 @@ def _build_obstacle_placemarks(
                     {hop_extra}Distancia desde A: {p.distancia_km:.3f} km<br/>
                     Elevación terreno: {terr_h:.1f} msnm<br/>
                     Altura árbol: <b>{tree_h:.1f} m</b><br/>
-                    Cota copa: {top_tree:.1f} msnm
+                    Cota copa: {(terr_h + tree_h):.1f} msnm
                   ]]></description>
                   <Style>
                     <LineStyle><color>ff1b8a1b</color><width>1</width></LineStyle>
@@ -158,7 +157,7 @@ def _build_obstacle_placemarks(
                   </Style>
                   <Polygon>
                     <extrude>1</extrude>
-                    <altitudeMode>absolute</altitudeMode>
+                    <altitudeMode>relativeToGround</altitudeMode>
                     <outerBoundaryIs><LinearRing><coordinates>{poly_coords}</coordinates></LinearRing></outerBoundaryIs>
                   </Polygon>
                 </Placemark>
@@ -166,9 +165,8 @@ def _build_obstacle_placemarks(
             )
 
         if bldg_h > 0.5:
-            top_bldg = terr_h + bldg_h
             tipo_lbl = html.escape((getattr(p, "tipo_estructura", None) or "Edificación 2.5D").replace("_", " ").upper())
-            poly_coords = _square_footprint_coords(p.lat, p.lon, half_side_m=7.5, alt_m=top_bldg)
+            poly_coords = _square_footprint_coords(p.lat, p.lon, half_side_m=7.5, alt_m=bldg_h)
             buildings_placemarks.append(
                 f"""
                 <Placemark>
@@ -179,7 +177,7 @@ def _build_obstacle_placemarks(
                     Distancia desde A: {p.distancia_km:.3f} km<br/>
                     Elevación terreno: {terr_h:.1f} msnm<br/>
                     Altura estructura: <b style="color:#dc2626;">{bldg_h:.1f} m</b><br/>
-                    Cota techo: {top_bldg:.1f} msnm
+                    Cota techo: {(terr_h + bldg_h):.1f} msnm
                   ]]></description>
                   <Style>
                     <LineStyle><color>ff1b1b99</color><width>1.5</width></LineStyle>
@@ -187,7 +185,7 @@ def _build_obstacle_placemarks(
                   </Style>
                   <Polygon>
                     <extrude>1</extrude>
-                    <altitudeMode>absolute</altitudeMode>
+                    <altitudeMode>relativeToGround</altitudeMode>
                     <outerBoundaryIs><LinearRing><coordinates>{poly_coords}</coordinates></LinearRing></outerBoundaryIs>
                   </Polygon>
                 </Placemark>
@@ -195,7 +193,8 @@ def _build_obstacle_placemarks(
             )
 
         if isinstance(p.status, str) and ("Obstru" in p.status or "Fresnel" in p.status or p.status in ("OBSTRUCTED", "FRESNEL_WARNING")):
-            obs_top = float(p.cota_obstruccion_m or (terr_h + max(tree_h, bldg_h)))
+            obs_h = max(tree_h, bldg_h, 2.0)
+            obs_top = float(p.cota_obstruccion_m or (terr_h + obs_h))
             clr = float(p.margen_despeje_m or 0.0)
             critical_placemarks.append(
                 f"""
@@ -218,8 +217,8 @@ def _build_obstacle_placemarks(
                   </Style>
                   <Point>
                     <extrude>1</extrude>
-                    <altitudeMode>absolute</altitudeMode>
-                    <coordinates>{p.lon:.6f},{p.lat:.6f},{obs_top:.2f}</coordinates>
+                    <altitudeMode>relativeToGround</altitudeMode>
+                    <coordinates>{p.lon:.6f},{p.lat:.6f},{obs_h:.2f}</coordinates>
                   </Point>
                 </Placemark>
                 """
@@ -341,8 +340,8 @@ def generate_link_kmz_bytes(
 
     trees_placemarks, buildings_placemarks, critical_placemarks = _build_obstacle_placemarks(puntos)
 
-    tower_a_coords = _square_footprint_coords(request.lat_a, request.lon_a, half_side_m=2.5, alt_m=ant_alt_a_m)
-    tower_b_coords = _square_footprint_coords(request.lat_b, request.lon_b, half_side_m=2.5, alt_m=ant_alt_b_m)
+    tower_a_coords = _square_footprint_coords(request.lat_a, request.lon_a, half_side_m=2.5, alt_m=float(request.height_a_m))
+    tower_b_coords = _square_footprint_coords(request.lat_b, request.lon_b, half_side_m=2.5, alt_m=float(request.height_b_m))
 
     mid_lat = (request.lat_a + request.lat_b) / 2.0
     mid_lon = (request.lon_a + request.lon_b) / 2.0
@@ -428,12 +427,12 @@ def generate_link_kmz_bytes(
         <MultiGeometry>
           <Point>
             <extrude>1</extrude>
-            <altitudeMode>absolute</altitudeMode>
-            <coordinates>{request.lon_a:.6f},{request.lat_a:.6f},{ant_alt_a_m:.2f}</coordinates>
+            <altitudeMode>relativeToGround</altitudeMode>
+            <coordinates>{request.lon_a:.6f},{request.lat_a:.6f},{request.height_a_m:.1f}</coordinates>
           </Point>
           <Polygon>
             <extrude>1</extrude>
-            <altitudeMode>absolute</altitudeMode>
+            <altitudeMode>relativeToGround</altitudeMode>
             <outerBoundaryIs><LinearRing><coordinates>{tower_a_coords}</coordinates></LinearRing></outerBoundaryIs>
           </Polygon>
         </MultiGeometry>
@@ -477,12 +476,12 @@ def generate_link_kmz_bytes(
         <MultiGeometry>
           <Point>
             <extrude>1</extrude>
-            <altitudeMode>absolute</altitudeMode>
-            <coordinates>{request.lon_b:.6f},{request.lat_b:.6f},{ant_alt_b_m:.2f}</coordinates>
+            <altitudeMode>relativeToGround</altitudeMode>
+            <coordinates>{request.lon_b:.6f},{request.lat_b:.6f},{request.height_b_m:.1f}</coordinates>
           </Point>
           <Polygon>
             <extrude>1</extrude>
-            <altitudeMode>absolute</altitudeMode>
+            <altitudeMode>relativeToGround</altitudeMode>
             <outerBoundaryIs><LinearRing><coordinates>{tower_b_coords}</coordinates></LinearRing></outerBoundaryIs>
           </Polygon>
         </MultiGeometry>
@@ -712,6 +711,7 @@ def export_chain_kmz_3d(
         s_az = s_data["azimut"]
         s_tilt = s_data["tilt"]
 
+        tower_coords = _square_footprint_coords(s_lat, s_lon, half_side_m=2.5, alt_m=s_h)
         site_placemarks.append(
             f"""
       <Placemark>
@@ -728,11 +728,18 @@ def export_chain_kmz_3d(
           </div>
         ]]></description>
         <styleUrl>#sn_tower</styleUrl>
-        <Point>
-          <extrude>1</extrude>
-          <altitudeMode>relativeToGround</altitudeMode>
-          <coordinates>{s_lon:.6f},{s_lat:.6f},{s_h:.1f}</coordinates>
-        </Point>
+        <MultiGeometry>
+          <Point>
+            <extrude>1</extrude>
+            <altitudeMode>relativeToGround</altitudeMode>
+            <coordinates>{s_lon:.6f},{s_lat:.6f},{s_h:.1f}</coordinates>
+          </Point>
+          <Polygon>
+            <extrude>1</extrude>
+            <altitudeMode>relativeToGround</altitudeMode>
+            <outerBoundaryIs><LinearRing><coordinates>{tower_coords}</coordinates></LinearRing></outerBoundaryIs>
+          </Polygon>
+        </MultiGeometry>
       </Placemark>
             """
         )

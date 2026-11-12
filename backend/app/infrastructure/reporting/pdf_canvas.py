@@ -30,6 +30,7 @@ from app.api.v1.schemas.report import (
 from app.domain.constants import DEFAULT_K_FACTOR, EARTH_RADIUS_KM
 from app.domain.rf_math import (
     calculate_bearing,
+    calculate_eirp_and_rx,
     free_space_path_loss,
     haversine_distance,
 )
@@ -149,34 +150,34 @@ def estimate_antenna_beamwidth_deg(
 def _build_kv_table(
     title: str,
     rows: List[Tuple[str, str]],
-    col_widths: Tuple[float, float] = (2.8 * inch, 4.1 * inch),
+    col_widths: Tuple[float, float] = (2.85 * inch, 4.40 * inch),
 ) -> Table:
-    """Construye una tabla de dos columnas (Clave / Valor) con el estilo exacto de LINKPlanner."""
+    """Construye una tabla de dos columnas (Clave / Valor) con estilo Clean Corporate ANSLINKS."""
     styles = getSampleStyleSheet()
     header_style = ParagraphStyle(
         "LPTableHeader",
         parent=styles["Normal"],
         fontName="Helvetica-Bold",
-        fontSize=9,
-        leading=11,
+        fontSize=9.5,
+        leading=12,
         alignment=TA_CENTER,
-        textColor=colors.HexColor("#111827"),
+        textColor=colors.HexColor("#ffffff"),
     )
     key_style = ParagraphStyle(
         "LPKey",
         parent=styles["Normal"],
         fontName="Helvetica",
         fontSize=8.5,
-        leading=10.5,
-        textColor=colors.HexColor("#111827"),
+        leading=11,
+        textColor=colors.HexColor("#1e293b"),
     )
     val_style = ParagraphStyle(
         "LPVal",
         parent=styles["Normal"],
         fontName="Helvetica",
         fontSize=8.5,
-        leading=10.5,
-        textColor=colors.HexColor("#111827"),
+        leading=11,
+        textColor=colors.HexColor("#0f172a"),
     )
 
     data: List[List[Any]] = [[Paragraph(title, header_style), ""]]
@@ -188,16 +189,17 @@ def _build_kv_table(
         TableStyle(
             [
                 ("SPAN", (0, 0), (1, 0)),
-                ("BACKGROUND", (0, 0), (1, 0), colors.HexColor("#e5e7eb")),
-                ("LINEABOVE", (0, 0), (1, 0), 1.1, colors.HexColor("#1f2937")),
-                ("LINEBELOW", (0, 0), (1, 0), 0.9, colors.HexColor("#1f2937")),
-                ("LINEBELOW", (0, 1), (1, -2), 0.4, colors.HexColor("#9ca3af")),
-                ("LINEBELOW", (0, -1), (1, -1), 1.1, colors.HexColor("#1f2937")),
-                ("TOPPADDING", (0, 0), (-1, -1), 3.5),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 3.5),
-                ("LEFTPADDING", (0, 0), (-1, -1), 6),
-                ("RIGHTPADDING", (0, 0), (-1, -1), 6),
-                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("BACKGROUND", (0, 0), (1, 0), colors.HexColor("#163a70")),
+                ("BACKGROUND", (0, 1), (-1, -1), colors.HexColor("#ffffff")),
+                ("LINEBELOW", (0, 0), (1, 0), 0.8, colors.HexColor("#163a70")),
+                ("LINEBELOW", (0, 1), (1, -1), 0.25, colors.HexColor("#e2e8f0")),
+                ("TOPPADDING", (0, 0), (-1, 0), 5.5),
+                ("BOTTOMPADDING", (0, 0), (-1, 0), 5.5),
+                ("TOPPADDING", (0, 1), (-1, -1), 4.5),
+                ("BOTTOMPADDING", (0, 1), (-1, -1), 4.5),
+                ("LEFTPADDING", (0, 0), (-1, -1), 8),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
             ]
         )
     )
@@ -526,32 +528,33 @@ def generate_installation_report_pdf(
         height_a_m=request.height_a_m,
         height_b_m=request.height_b_m,
         factor_k=request.factor_k,
+        width=2200,
+        height=840,
     )
     chart_buf = io.BytesIO(png_bytes)
-    rl_img = RLImage(chart_buf, width=6.85 * inch, height=2.62 * inch)
+    rl_img = RLImage(chart_buf, width=7.25 * inch, height=2.77 * inch)
 
     profile_box = Table(
         [
             [
                 Paragraph(
                     "<b>Path Profile</b>",
-                    ParagraphStyle("PPHead", parent=styles["Normal"], fontName="Helvetica-Bold", fontSize=9, alignment=TA_CENTER),
+                    ParagraphStyle("PPHead", parent=styles["Normal"], fontName="Helvetica-Bold", fontSize=9.5, alignment=TA_CENTER, textColor=colors.HexColor("#ffffff")),
                 )
             ],
             [rl_img],
         ],
-        colWidths=[6.9 * inch],
+        colWidths=[7.25 * inch],
     )
     profile_box.setStyle(
         TableStyle(
             [
-                ("BACKGROUND", (0, 0), (0, 0), colors.HexColor("#e5e7eb")),
-                ("LINEABOVE", (0, 0), (0, 0), 1.1, colors.HexColor("#1f2937")),
-                ("LINEBELOW", (0, 0), (0, 0), 0.9, colors.HexColor("#1f2937")),
-                ("LINEBELOW", (0, 1), (0, 1), 1.1, colors.HexColor("#1f2937")),
+                ("BACKGROUND", (0, 0), (0, 0), colors.HexColor("#163a70")),
+                ("LINEBELOW", (0, 0), (0, 0), 0.8, colors.HexColor("#163a70")),
+                ("LINEBELOW", (0, 1), (0, 1), 0.25, colors.HexColor("#e2e8f0")),
                 ("ALIGN", (0, 1), (0, 1), "CENTER"),
-                ("TOPPADDING", (0, 0), (0, 0), 3.5),
-                ("BOTTOMPADDING", (0, 0), (0, 0), 3.5),
+                ("TOPPADDING", (0, 0), (0, 0), 5.5),
+                ("BOTTOMPADDING", (0, 0), (0, 0), 5.5),
                 ("TOPPADDING", (0, 1), (0, 1), 6),
                 ("BOTTOMPADDING", (0, 1), (0, 1), 6),
             ]
@@ -1142,7 +1145,7 @@ def generate_chain_installation_report_pdf(
                 section_heading,
             )
         )
-        story.append(Spacer(1, 0.08 * inch))
+        story.append(Spacer(1, 0.05 * inch))
 
         png_bytes = render_profile_chart_png(
             puntos=hop_pts,
@@ -1151,12 +1154,14 @@ def generate_chain_installation_report_pdf(
             height_a_m=h.height_a_m,
             height_b_m=h.height_b_m,
             factor_k=h.factor_k,
+            width=2200,
+            height=1620,
         )
         c_buf = io.BytesIO(png_bytes)
         chart_buffers_to_close.append(c_buf)
-        img = RLImage(c_buf, width=6.85 * inch, height=2.4 * inch)
+        img = RLImage(c_buf, width=7.25 * inch, height=5.34 * inch)
         story.append(img)
-        story.append(Spacer(1, 0.12 * inch))
+        story.append(Spacer(1, 0.08 * inch))
 
         hop_d_km = haversine_distance(h.lat_a, h.lon_a, h.lat_b, h.lon_b)
         if hop_d_km <= 0.001 and hop_pts and len(hop_pts) > 1:
@@ -1164,14 +1169,40 @@ def generate_chain_installation_report_pdf(
         hop_az_ab, hop_az_ba = calculate_bearing(h.lat_a, h.lon_a, h.lat_b, h.lon_b)
         hop_fspl = free_space_path_loss(hop_d_km, h.frecuencia_ghz)
 
+        # Cálculo de elevaciones y ángulo de inclinación mecánica (Tilt)
+        elev_a_m = float(hop_pts[0].elevacion_terreno_m) if hop_pts else 0.0
+        elev_b_m = float(hop_pts[-1].elevacion_terreno_m) if hop_pts else 0.0
+        _, tilt_ab_str = calculate_antenna_tilt_deg(elev_a_m, h.height_a_m, elev_b_m, h.height_b_m, hop_d_km, h.factor_k)
+        _, tilt_ba_str = calculate_antenna_tilt_deg(elev_b_m, h.height_b_m, elev_a_m, h.height_a_m, hop_d_km, h.factor_k)
+
+        # Resolución de antenas y cálculo del nivel de recepción estimado (RX)
+        ant_a = session.get(Antenna, h.antenna_a_id) if (session and h.antenna_a_id) else None
+        ant_b = session.get(Antenna, h.antenna_b_id) if (session and h.antenna_b_id) else None
+        gain_a = float(ant_a.ganancia_dbi) if ant_a and ant_a.ganancia_dbi else 30.0
+        gain_b = float(ant_b.ganancia_dbi) if ant_b and ant_b.ganancia_dbi else (gain_a if h.symmetric else 30.0)
+
+        _, _, hop_rx_dbm, _ = calculate_eirp_and_rx(
+            potencia_tx_dbm=h.potencia_tx_dbm,
+            ganancia_antena_a_dbi=gain_a,
+            ganancia_antena_b_dbi=gain_b,
+            fspl_db=hop_fspl,
+            perdidas_adicionales_db=h.perdidas_adicionales_db,
+        )
+
         origin_label = "Estación Base AP (A)" if is_pmp else "Sitio Origen (A)"
         dest_label = "Suscriptor CPE (B)" if is_pmp else "Sitio Destino (B)"
+        az_a_label = "Azimut AP ➔ CPE" if is_pmp else "Azimut A ➔ B"
+        az_b_label = "Azimut CPE ➔ AP" if is_pmp else "Azimut B ➔ A"
+        tilt_a_label = "Ángulo de Inclinación AP ➔ CPE (Tilt)" if is_pmp else "Ángulo de Inclinación A ➔ B (Tilt)"
+        tilt_b_label = "Ángulo de Inclinación CPE ➔ AP (Tilt)" if is_pmp else "Ángulo de Inclinación B ➔ A (Tilt)"
 
         hop_kv = [
             ("Distancia del Vano", f"{hop_d_km:.3f} km"),
-            ("Azimut A ➔ B", f"{hop_az_ab:.1f}°"),
-            ("Azimut B ➔ A", f"{hop_az_ba:.1f}°"),
-            ("Pérdidas de Espacio Libre (FSPL)", f"{hop_fspl:.2f} dB"),
+            (az_a_label, f"{hop_az_ab:.1f}°"),
+            (az_b_label, f"{hop_az_ba:.1f}°"),
+            (tilt_a_label, tilt_ab_str),
+            (tilt_b_label, tilt_ba_str),
+            ("Nivel RX Estimado", f"{hop_rx_dbm:.1f} dBm (± {h.perdidas_adicionales_db:.1f} dB extras)"),
             ("Frecuencia / Canal", f"{h.frecuencia_ghz:.2f} GHz / {h.ancho_canal_mhz} MHz"),
             ("Potencia TX / Pérdidas Extra", f"{h.potencia_tx_dbm:.1f} dBm / {h.perdidas_adicionales_db:.1f} dB"),
             (origin_label, f"{h.site_from_name} ({format_dms(h.lat_a, True)}, {format_dms(h.lon_a, False)}) - Torre: {h.height_a_m:.1f}m"),

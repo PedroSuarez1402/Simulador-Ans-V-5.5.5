@@ -134,8 +134,10 @@ def render_profile_chart_png(
     height_a_m: float,
     height_b_m: float,
     factor_k: float = DEFAULT_K_FACTOR,
+    width: int = 2200,
+    height: int = 1620,
 ) -> bytes:
-    """Renderiza una imagen PNG de alta resolución (2200x840 px, 300 DPI) del perfil topográfico (estilo LINKPlanner).
+    """Renderiza una imagen PNG de alta resolución (2200x1620 px, 300 DPI) del perfil topográfico (estilo LINKPlanner).
 
     Dibuja:
     - Ejes dobles izquierdo y derecho "Height Above Sea Level (meters)" y eje inferior "Range on path (kilometers)".
@@ -145,16 +147,15 @@ def render_profile_chart_png(
     - Zona de Fresnel del 60% como elipsoide azul traslúcido con borde azul oscuro.
     - Línea de vista directa (LOS) y curva de peor caso K.
     """
-    width, height = 2200, 840
     img = Image.new("RGBA", (width, height), (255, 255, 255, 255))
     draw = ImageDraw.Draw(img, "RGBA")
 
     # Fuentes
     try:
-        font_title = ImageFont.truetype("arialbd.ttf", 26)
-        font_label = ImageFont.truetype("arial.ttf", 24)
-        font_tick = ImageFont.truetype("arial.ttf", 21)
-        font_small = ImageFont.truetype("arial.ttf", 19)
+        font_title = ImageFont.truetype("arialbd.ttf", 28)
+        font_label = ImageFont.truetype("arial.ttf", 26)
+        font_tick = ImageFont.truetype("arial.ttf", 23)
+        font_small = ImageFont.truetype("arial.ttf", 20)
     except Exception:
         font_title = ImageFont.load_default()
         font_label = ImageFont.load_default()
@@ -201,7 +202,12 @@ def render_profile_chart_png(
     terr = [t + b for t, b in zip(terr_raw, bulge)]
     terr_worst = [t + bw for t, bw in zip(terr_raw, bulge_worst)]
 
-    min_elev = min(terr)
+    valid_terr = [t for t in terr if t > 0.0]
+    if valid_terr and len(valid_terr) >= len(terr) * 0.8 and min(valid_terr) > 50.0:
+        min_elev = min(valid_terr)
+    else:
+        min_elev = min(terr)
+
     max_top = max(
         max(f_up),
         max(t + max(tr, bl) for t, tr, bl in zip(terr, trees, bldgs)),
@@ -209,11 +215,31 @@ def render_profile_chart_png(
         terr[-1] + height_b_m,
     )
 
-    # Redondear límites Y a múltiplos limpios de 5 o 10 m (idéntico a LINKPlanner)
-    y_span = max(20.0, max_top - min_elev)
-    step_y = 5.0 if y_span <= 100 else (10.0 if y_span <= 220 else (25.0 if y_span <= 500 else 50.0))
-    ymin = math.floor((min_elev - y_span * 0.08) / step_y) * step_y
-    ymax = math.ceil((max_top + y_span * 0.10) / step_y) * step_y
+    # Cálculo dinámico optimizado de ymin y ymax:
+    # ymin debe calcularse estrictamente como el punto de elevación MÁS BAJO del trayecto
+    # menos un margen muy pequeño (15m a 20m máximo), NO acercándose a cero en cotas altas.
+    margin_bottom = 15.0
+    margin_top = 15.0
+
+    raw_ymin = min_elev - margin_bottom
+    raw_ymax = max_top + margin_top
+    y_span = max(20.0, raw_ymax - raw_ymin)
+
+    if y_span <= 60:
+        step_y = 5.0
+    elif y_span <= 140:
+        step_y = 10.0
+    elif y_span <= 300:
+        step_y = 20.0
+    elif y_span <= 600:
+        step_y = 50.0
+    elif y_span <= 1400:
+        step_y = 100.0
+    else:
+        step_y = 200.0
+
+    ymin = math.floor(raw_ymin / step_y) * step_y
+    ymax = math.ceil(raw_ymax / step_y) * step_y
     if ymax <= ymin:
         ymax = ymin + 50.0
 
@@ -323,9 +349,11 @@ def render_profile_chart_png(
         else:
             idx += 1
 
-    # 5. TERRENO (Sombra suave inferior y línea marrón gruesa estilo LINKPlanner)
+    # 5. TERRENO (Relleno marrón solo hasta ymin optimizado y línea marrón gruesa estilo LINKPlanner)
     terr_px = [to_px(x, y) for x, y in zip(dists, terr)]
-    terr_fill_poly = terr_px + [(left_m + plot_w, top_m + plot_h), (left_m, top_m + plot_h)]
+    px_end_base = to_px(dists[-1], ymin)
+    px_start_base = to_px(dists[0], ymin)
+    terr_fill_poly = terr_px + [px_end_base, px_start_base]
     draw.polygon(terr_fill_poly, fill=(215, 202, 188, 95))
     shadow_px = [(px, min(top_m + plot_h, py + 7)) for px, py in terr_px]
     draw.line(shadow_px, fill=(210, 210, 210, 190), width=6)
@@ -366,24 +394,24 @@ def render_profile_chart_png(
     bw_px = bbox_b[2] - bbox_b[0]
     draw.text((left_m + plot_w - bw_px - 18, top_m + 12), b_label, fill=(20, 20, 20, 255), font=font_label)
 
+    leg_x = left_m + 20
+    leg_y = top_m + plot_h - 36
+    draw.rectangle([leg_x, leg_y + 4, leg_x + 22, leg_y + 20], fill=(46, 204, 46, 235), outline=(24, 145, 24, 255))
+    draw.text((leg_x + 28, leg_y), "Árboles (ETH 10m)", fill=(40, 40, 40, 255), font=font_small)
+
+    leg_x2 = leg_x + 230
+    draw.rectangle([leg_x2, leg_y + 4, leg_x2 + 22, leg_y + 20], fill=(220, 38, 38, 235), outline=(153, 27, 27, 255))
+    draw.text((leg_x2 + 28, leg_y), "Edificaciones 2.5D / OSM", fill=(40, 40, 40, 255), font=font_small)
+
     wm_text = "ANSCOMUNICACIONES S.A.S - ANSLINKS"
     bbox_wm = draw.textbbox((0, 0), wm_text, font=font_small)
     wm_w = bbox_wm[2] - bbox_wm[0]
     draw.text(
-        (left_m + plot_w - wm_w - 20, top_m + plot_h - 32),
+        (left_m + plot_w - wm_w - 20, leg_y),
         wm_text,
         fill=(155, 160, 170, 220),
         font=font_small,
     )
-
-    leg_x = left_m + 20
-    leg_y = top_m + plot_h - 34
-    draw.rectangle([leg_x, leg_y + 4, leg_x + 22, leg_y + 20], fill=(46, 204, 46, 235), outline=(24, 145, 24, 255))
-    draw.text((leg_x + 28, leg_y), "Árboles (ETH 10m)", fill=(40, 40, 40, 255), font=font_small)
-
-    leg_x2 = leg_x + 220
-    draw.rectangle([leg_x2, leg_y + 4, leg_x2 + 22, leg_y + 20], fill=(220, 38, 38, 235), outline=(153, 27, 27, 255))
-    draw.text((leg_x2 + 28, leg_y), "Edificaciones 2.5D / OSM", fill=(40, 40, 40, 255), font=font_small)
 
     # Título del eje X
     x_title = "Range on path (kilometers) / Distancia en ruta (km)"
@@ -393,18 +421,18 @@ def render_profile_chart_png(
 
     # Títulos rotados 90° para los ejes Y izquierdo y derecho: "Height Above Sea Level (meters)"
     y_title = "Height Above Sea Level (meters)"
-    txt_img = Image.new("RGBA", (plot_h, 40), (255, 255, 255, 0))
+    txt_img = Image.new("RGBA", (plot_h, 45), (255, 255, 255, 0))
     try:
         txt_draw = ImageDraw.Draw(txt_img)
         bbox_yt = txt_draw.textbbox((0, 0), y_title, font=font_label)
         ytw = bbox_yt[2] - bbox_yt[0]
-        txt_draw.text(((plot_h - ytw) // 2, 4), y_title, fill=(15, 15, 15, 255), font=font_label)
+        txt_draw.text(((plot_h - ytw) // 2, 6), y_title, fill=(15, 15, 15, 255), font=font_label)
 
         left_rot = txt_img.rotate(90, expand=True)
         right_rot = txt_img.rotate(270, expand=True)
         try:
-            img.paste(left_rot, (32, top_m), left_rot)
-            img.paste(right_rot, (width - 72, top_m), right_rot)
+            img.paste(left_rot, (30, top_m), left_rot)
+            img.paste(right_rot, (width - 75, top_m), right_rot)
         finally:
             left_rot.close()
             right_rot.close()
