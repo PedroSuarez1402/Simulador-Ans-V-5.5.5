@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { useCallback, useRef } from 'react';
 import createPlotlyComponent from 'react-plotly.js/factory';
 import Plotly from 'plotly.js-dist-min';
 import { Activity, ShieldAlert } from 'lucide-react';
+import { ResizableContainer } from '../../../components/ui';
 import { useProfileChart } from '../hooks/useProfileChart';
 import { ProfileChartHeader } from './ProfileChartHeader';
 
@@ -49,53 +50,65 @@ export const ProfileChart: React.FC<ProfileChartProps> = ({ onPointClick }) => {
         stats={stats}
       />
 
-      {/* Gráfico Plotly */}
-      <div className="relative w-full h-[520px]">
-        {isBusy && (
-          <div className="absolute inset-0 z-10 bg-white/80 dark:bg-slate-950/75 backdrop-blur-sm flex flex-col items-center justify-center gap-2 text-slate-700 dark:text-slate-300">
-            <div className="w-8 h-8 border-3 border-blue-600 dark:border-sky-500 border-t-transparent rounded-full animate-spin" />
-            <span className="text-xs font-medium">
-              {isPmp
-                ? 'Calculando simultáneamente perfiles y presupuesto RF del sector Multipunto...'
-                : 'Calculando elevación, canopia ETH 10m y edificaciones Google 2.5D...'}
-            </span>
-          </div>
-        )}
+      {/* Gráfico Plotly con Contenedor Redimensionable */}
+      <ResizableContainer
+        defaultHeight={520}
+        minHeight={300}
+        maxHeight={950}
+        className="w-full rounded-lg overflow-hidden border border-gray-200/80 dark:border-slate-800/80"
+        onResizeEnd={() => {
+          setTimeout(() => {
+            window.dispatchEvent(new Event('resize'));
+          }, 60);
+        }}
+      >
+        <div className="relative w-full h-full">
+          {isBusy && (
+            <div className="absolute inset-0 z-10 bg-white/80 dark:bg-slate-950/75 backdrop-blur-sm flex flex-col items-center justify-center gap-2 text-slate-700 dark:text-slate-300">
+              <div className="w-8 h-8 border-3 border-blue-600 dark:border-sky-500 border-t-transparent rounded-full animate-spin" />
+              <span className="text-xs font-medium">
+                {isPmp
+                  ? 'Calculando simultáneamente perfiles y presupuesto RF del sector Multipunto...'
+                  : 'Calculando elevación, canopia ETH 10m y edificaciones Google 2.5D...'}
+              </span>
+            </div>
+          )}
 
-        {effectiveError && (
-          <div className="w-full h-full flex flex-col items-center justify-center text-rose-600 dark:text-rose-400 text-xs p-4 text-center">
-            <ShieldAlert className="w-8 h-8 mb-2" />
-            <span>{effectiveError}</span>
-          </div>
-        )}
+          {effectiveError && (
+            <div className="w-full h-full flex flex-col items-center justify-center text-rose-600 dark:text-rose-400 text-xs p-4 text-center">
+              <ShieldAlert className="w-8 h-8 mb-2" />
+              <span>{effectiveError}</span>
+            </div>
+          )}
 
-        {!effectiveError && points.length > 0 && (
-          <Plot
-            data={chartConfig.data}
-            layout={chartConfig.layout}
-            config={chartConfig.config}
-            onClick={handleClick}
-            onRelayout={handleRelayout}
-            onLegendClick={handleLegendClick}
-            useResizeHandler={true}
-            style={{ width: '100%', height: '100%' }}
-          />
-        )}
+          {!effectiveError && points.length > 0 && (
+            <Plot
+              data={chartConfig.data}
+              layout={chartConfig.layout}
+              config={chartConfig.config}
+              onClick={handleClick}
+              onRelayout={handleRelayout}
+              onLegendClick={handleLegendClick}
+              useResizeHandler={true}
+              style={{ width: '100%', height: '100%' }}
+            />
+          )}
 
-        {!effectiveError && points.length === 0 && !isBusy && (
-          <div className="w-full h-full flex flex-col items-center justify-center text-slate-500 dark:text-slate-400 text-xs gap-2 p-6 text-center bg-slate-50 dark:bg-slate-950/40 rounded-lg border border-dashed border-slate-300 dark:border-slate-800">
-            <Activity className="w-7 h-7 text-slate-400 dark:text-slate-600" />
-            <span className="font-medium text-slate-700 dark:text-slate-300">
-              Lienzo de Perfil Topográfico en Blanco
-            </span>
-            <span className="text-[11px] text-slate-500 max-w-md">
-              {isPmp
-                ? 'Configura las coordenadas de la Estación Base (AP) y tus suscriptores CPE en el panel superior o impórtalos desde un archivo KMZ.'
-                : 'Ingresa las coordenadas de los nodos en el panel superior o haz clic sobre el mapa interactivo para trazar el radioenlace y calcular su despeje.'}
-            </span>
-          </div>
-        )}
-      </div>
+          {!effectiveError && points.length === 0 && !isBusy && (
+            <div className="w-full h-full flex flex-col items-center justify-center text-slate-500 dark:text-slate-400 text-xs gap-2 p-6 text-center bg-slate-50 dark:bg-slate-950/40 rounded-lg border border-dashed border-slate-300 dark:border-slate-800">
+              <Activity className="w-7 h-7 text-slate-400 dark:text-slate-600" />
+              <span className="font-medium text-slate-700 dark:text-slate-300">
+                Lienzo de Perfil Topográfico en Blanco
+              </span>
+              <span className="text-[11px] text-slate-500 max-w-md">
+                {isPmp
+                  ? 'Configura las coordenadas de la Estación Base (AP) y tus suscriptores CPE en el panel superior o impórtalos desde un archivo KMZ.'
+                  : 'Ingresa las coordenadas de los nodos en el panel superior o haz clic sobre el mapa interactivo para trazar el radioenlace y calcular su despeje.'}
+              </span>
+            </div>
+          )}
+        </div>
+      </ResizableContainer>
     </div>
   );
 };

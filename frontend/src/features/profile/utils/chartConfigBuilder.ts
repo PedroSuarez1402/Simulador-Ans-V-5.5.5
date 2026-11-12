@@ -522,7 +522,6 @@ export function buildProfileLayout({
 
   return {
     autosize: true,
-    height: 520,
     dragmode: dragmode ?? 'pan',
     margin: { l: 65, r: 25, t: 48, b: 50 },
     paper_bgcolor: isDark ? '#0f172a' : '#ffffff',

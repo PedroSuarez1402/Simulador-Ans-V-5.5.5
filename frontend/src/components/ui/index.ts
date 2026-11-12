@@ -4,3 +4,5 @@ export * from './Select';
 export * from './Badge';
 export * from './Modal';
 export * from './NumberStepper';
+export * from './ResizableContainer';
+

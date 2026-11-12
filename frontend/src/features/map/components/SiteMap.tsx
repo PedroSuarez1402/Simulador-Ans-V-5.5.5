@@ -17,6 +17,7 @@ import {
   ValidatedSiteConfig,
 } from '../../../types';
 import { Navigation, MousePointer, Mouse, Sparkles, Trash2 } from 'lucide-react';
+import { ResizableContainer } from '../../../components/ui';
 
 // Centro predeterminado sobre Colombia cuando los nodos están en blanco
 const DEFAULT_COLOMBIA_CENTER: [number, number] = [4.65, -74.08];
@@ -328,8 +329,14 @@ export const SiteMap: React.FC = () => {
   }, [isPmp, pmpAp, validIndexedCpes, validIndexedSites]);
 
   return (
-    <div className="relative w-full h-[440px] min-h-[440px] rounded-xl overflow-hidden border border-gray-200 dark:border-slate-800 bg-white dark:bg-slate-950 shadow-md flex flex-col transition-colors duration-150">
-      {/* Toast informativo al colocar con la rueda */}
+    <ResizableContainer
+      defaultHeight={440}
+      minHeight={280}
+      maxHeight={850}
+      className="relative w-full rounded-xl overflow-hidden border border-gray-200 dark:border-slate-800 bg-white dark:bg-slate-950 shadow-md transition-colors duration-150"
+    >
+      <div className="relative w-full h-full flex flex-col">
+        {/* Toast informativo al colocar con la rueda */}
       {wheelToast && (
         <div className="absolute top-14 left-1/2 -translate-x-1/2 z-[1500] bg-slate-900/95 text-white border border-blue-500/80 px-3.5 py-1.5 rounded-full shadow-xl backdrop-blur-md text-xs font-semibold flex items-center gap-2">
           <Sparkles className="w-3.5 h-3.5 text-sky-400" />
@@ -431,7 +438,7 @@ export const SiteMap: React.FC = () => {
         <MapContainer
           center={validPositions.length > 0 ? validPositions[0] : DEFAULT_COLOMBIA_CENTER}
           zoom={validPositions.length > 0 ? 12 : DEFAULT_COLOMBIA_ZOOM}
-          style={{ width: '100%', height: '100%', minHeight: '440px' }}
+          style={{ width: '100%', height: '100%' }}
           scrollWheelZoom={true}
         >
           <LeafletResizer />
@@ -722,5 +729,6 @@ export const SiteMap: React.FC = () => {
         </MapContainer>
       </div>
     </div>
+  </ResizableContainer>
   );
 };
