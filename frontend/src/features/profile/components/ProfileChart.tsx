@@ -1,8 +1,9 @@
-import React, { useCallback, useRef } from 'react';
+import React, { useCallback, useEffect, useRef } from 'react';
 import createPlotlyComponent from 'react-plotly.js/factory';
 import Plotly from 'plotly.js-dist-min';
 import { Activity, ShieldAlert } from 'lucide-react';
 import { ResizableContainer } from '../../../components/ui';
+import { getDetachedWorkspaceMode } from '../../../utils/workspaceTabSync';
 import { useProfileChart } from '../hooks/useProfileChart';
 import { ProfileChartHeader } from './ProfileChartHeader';
 
@@ -10,9 +11,43 @@ const Plot = createPlotlyComponent(Plotly);
 
 export interface ProfileChartProps {
   onPointClick?: (pointIndex: number, km: number, elevation: number) => void;
+  isDetached?: boolean;
 }
 
-export const ProfileChart: React.FC<ProfileChartProps> = ({ onPointClick }) => {
+export const ProfileChart: React.FC<ProfileChartProps> = ({
+  onPointClick,
+  isDetached = Boolean(getDetachedWorkspaceMode()),
+}) => {
+  const detachedContainerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!isDetached) return;
+    const node = detachedContainerRef.current;
+    let timer: number | undefined;
+
+    const triggerPlotlyResize = () => {
+      if (timer !== undefined) window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        window.dispatchEvent(new Event('resize'));
+      }, 60);
+    };
+
+    triggerPlotlyResize();
+
+    if (typeof ResizeObserver === 'undefined' || !node) {
+      return () => {
+        if (timer !== undefined) window.clearTimeout(timer);
+      };
+    }
+
+    const observer = new ResizeObserver(triggerPlotlyResize);
+    observer.observe(node);
+
+    return () => {
+      observer.disconnect();
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
+  }, [isDetached]);
   const {
     isPmp,
     points,
@@ -34,8 +69,23 @@ export const ProfileChart: React.FC<ProfileChartProps> = ({ onPointClick }) => {
     chartConfig,
   } = useProfileChart(onPointClick);
 
+  useEffect(() => {
+    if (!isDetached || points.length === 0) return;
+    const timer = window.setTimeout(() => {
+      window.dispatchEvent(new Event('resize'));
+    }, 60);
+    return () => window.clearTimeout(timer);
+  }, [isDetached, points.length]);
+
   return (
-    <div className="w-full bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-800 rounded-xl p-4 shadow-md flex flex-col gap-3 transition-colors duration-150">
+    <div
+      ref={detachedContainerRef}
+      className={`w-full bg-white dark:bg-slate-900 flex flex-col transition-colors duration-150 ${
+        isDetached
+          ? 'h-full p-2.5 gap-2 border-0 rounded-none'
+          : 'border border-gray-200 dark:border-slate-800 rounded-xl p-4 shadow-md gap-3'
+      }`}
+    >
       <ProfileChartHeader
         isPmp={isPmp}
         sites={sites}
@@ -48,6 +98,7 @@ export const ProfileChart: React.FC<ProfileChartProps> = ({ onPointClick }) => {
         activeCpeIndex={activeCpeIndex}
         setActiveCpeId={setActiveCpeId}
         stats={stats}
+        isDetached={isDetached}
       />
 
       {/* Gráfico Plotly con Contenedor Redimensionable */}
@@ -55,7 +106,12 @@ export const ProfileChart: React.FC<ProfileChartProps> = ({ onPointClick }) => {
         defaultHeight={520}
         minHeight={300}
         maxHeight={950}
-        className="w-full rounded-lg overflow-hidden border border-gray-200/80 dark:border-slate-800/80"
+        fillParent={isDetached}
+        className={`w-full overflow-hidden ${
+          isDetached
+            ? 'flex-1 min-h-0 rounded-md border border-gray-200/60 dark:border-slate-800/60'
+            : 'rounded-lg border border-gray-200/80 dark:border-slate-800/80'
+        }`}
         onResizeEnd={() => {
           setTimeout(() => {
             window.dispatchEvent(new Event('resize'));

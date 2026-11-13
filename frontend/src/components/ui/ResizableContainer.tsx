@@ -5,6 +5,7 @@ export interface ResizableContainerProps {
   defaultHeight?: number;
   minHeight?: number;
   maxHeight?: number;
+  fillParent?: boolean;
   className?: string;
   handleClassName?: string;
   onResizeEnd?: (newHeight: number) => void;
@@ -23,6 +24,7 @@ export const ResizableContainer: React.FC<ResizableContainerProps> = ({
   defaultHeight = 440,
   minHeight = 240,
   maxHeight = 950,
+  fillParent = false,
   className = '',
   handleClassName = '',
   onResizeEnd,
@@ -141,7 +143,7 @@ export const ResizableContainer: React.FC<ResizableContainerProps> = ({
   return (
     <div
       ref={containerRef}
-      style={{ height: `${defaultHeight}px` }}
+      style={{ height: fillParent ? '100%' : `${defaultHeight}px` }}
       className={`relative flex flex-col ${className}`}
     >
       {/* Contenedor del contenido principal */}
@@ -150,16 +152,18 @@ export const ResizableContainer: React.FC<ResizableContainerProps> = ({
       </div>
 
       {/* Handle de arrastre inferior (Resizer) */}
-      <div
-        onMouseDown={onMouseDown}
-        onTouchStart={onTouchStart}
-        className={`group relative w-full h-2.5 cursor-row-resize select-none flex items-center justify-center transition-colors bg-slate-100 hover:bg-blue-500/15 dark:bg-slate-900/90 dark:hover:bg-sky-500/20 border-t border-gray-200/80 dark:border-slate-800 shrink-0 ${handleClassName}`}
-        title="Arrastra verticalmente para ajustar la altura"
-        role="separator"
-        aria-orientation="horizontal"
-      >
-        <div className="w-12 h-1 rounded-full bg-slate-300 dark:bg-slate-700 group-hover:bg-blue-600 dark:group-hover:bg-sky-400 group-active:bg-blue-700 dark:group-active:bg-sky-300 transition-colors pointer-events-none" />
-      </div>
+      {!fillParent && (
+        <div
+          onMouseDown={onMouseDown}
+          onTouchStart={onTouchStart}
+          className={`group relative w-full h-2.5 cursor-row-resize select-none flex items-center justify-center transition-colors bg-slate-100 hover:bg-blue-500/15 dark:bg-slate-900/90 dark:hover:bg-sky-500/20 border-t border-gray-200/80 dark:border-slate-800 shrink-0 ${handleClassName}`}
+          title="Arrastra verticalmente para ajustar la altura"
+          role="separator"
+          aria-orientation="horizontal"
+        >
+          <div className="w-12 h-1 rounded-full bg-slate-300 dark:bg-slate-700 group-hover:bg-blue-600 dark:group-hover:bg-sky-400 group-active:bg-blue-700 dark:group-active:bg-sky-300 transition-colors pointer-events-none" />
+        </div>
+      )}
     </div>
   );
 };

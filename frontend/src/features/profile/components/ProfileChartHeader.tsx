@@ -1,16 +1,20 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
   CheckCircle,
   ChevronLeft,
   ChevronRight,
+  ExternalLink,
+  Maximize2,
+  Minimize2,
   ShieldAlert,
   Sparkles,
 } from 'lucide-react';
 import { SiteConfig, PmpCpeNode } from '../../../types';
 import { useLinkStore } from '../../../store/useLinkStore';
 import { calculateOptimalTowerHeights } from '../../../utils/towerOptimizer';
+import { getDetachedWorkspaceMode, openDetachedWorkspace } from '../../../utils/workspaceTabSync';
 import { Badge, Button } from '../../../components/ui';
 
 interface ProfileChartHeaderProps {
@@ -33,9 +37,11 @@ interface ProfileChartHeaderProps {
     treeCount: number;
     isClear: boolean;
   } | null;
+  isDetached?: boolean;
 }
 
 export const ProfileChartHeader: React.FC<ProfileChartHeaderProps> = ({
+  isDetached = Boolean(getDetachedWorkspaceMode()),
   isPmp,
   sites,
   activeHopIndex,
@@ -49,6 +55,35 @@ export const ProfileChartHeader: React.FC<ProfileChartHeaderProps> = ({
   stats,
 }: ProfileChartHeaderProps) => {
   const [optimizationToast, setOptimizationToast] = useState<string | null>(null);
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(
+    typeof document !== 'undefined' ? Boolean(document.fullscreenElement) : false
+  );
+
+  useEffect(() => {
+    if (!isDetached) return;
+
+    const handleFullscreenChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+      window.setTimeout(() => {
+        window.dispatchEvent(new Event('resize'));
+      }, 80);
+    };
+
+    document.addEventListener('fullscreenchange', handleFullscreenChange);
+    return () => document.removeEventListener('fullscreenchange', handleFullscreenChange);
+  }, [isDetached]);
+
+  const handleToggleFullscreen = async () => {
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+      } else {
+        await document.documentElement.requestFullscreen();
+      }
+    } catch {
+      // Ignora si el navegador bloquea o no soporta el cambio a pantalla completa.
+    }
+  };
 
   const handleOptimizeHeights = () => {
     const state = useLinkStore.getState();
@@ -82,8 +117,9 @@ export const ProfileChartHeader: React.FC<ProfileChartHeaderProps> = ({
   };
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 pb-2 border-b border-gray-200 dark:border-slate-800">
-      <div className="flex items-center gap-3 flex-wrap">
+    <div className="flex flex-col gap-2.5 pb-2 border-b border-gray-200 dark:border-slate-800">
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex items-center gap-3 flex-wrap min-w-0">
         <div className="flex items-center gap-2">
           <Activity className="w-4 h-4 text-blue-600 dark:text-sky-400" />
           <div>
@@ -171,6 +207,43 @@ export const ProfileChartHeader: React.FC<ProfileChartHeaderProps> = ({
               <ChevronRight className="w-4 h-4" />
             </button>
           </div>
+        )}
+        </div>
+
+        {isDetached ? (
+          <Button
+            variant="secondary"
+            size="xs"
+            className="shrink-0"
+            leftIcon={
+              isFullscreen ? (
+                <Minimize2 className="w-3.5 h-3.5" />
+              ) : (
+                <Maximize2 className="w-3.5 h-3.5" />
+              )
+            }
+            onClick={() => {
+              void handleToggleFullscreen();
+            }}
+            title={
+              isFullscreen
+                ? 'Salir de pantalla completa (Esc)'
+                : 'Ocultar barra superior y ver a pantalla completa'
+            }
+          >
+            {isFullscreen ? 'Salir pantalla completa' : 'Pantalla completa'}
+          </Button>
+        ) : (
+          <Button
+            variant="secondary"
+            size="xs"
+            className="shrink-0"
+            leftIcon={<ExternalLink className="w-3.5 h-3.5" />}
+            onClick={() => openDetachedWorkspace('profile')}
+            title="Abrir gráfico en ventana independiente"
+          >
+            Desacoplar
+          </Button>
         )}
       </div>
 

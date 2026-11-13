@@ -1,4 +1,6 @@
 import React, { useEffect, useState } from 'react';
+import { DetachedWorkspace } from './components/DetachedWorkspace';
+import { getDetachedWorkspaceMode, initWorkspaceTabSync } from './utils/workspaceTabSync';
 import { AlertCircle, CheckCircle2 } from 'lucide-react';
 import { hasValidCpeCoords, useLinkStore } from './store/useLinkStore';
 import { useAuthStore } from './store/useAuthStore';
@@ -50,24 +52,40 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('anslinks:unauthorized', handleUnauthorized);
   }, [initializeAuth, logout]);
 
-  // Carga el catálogo RF y recalcula la topología persistida al iniciar sesión
+  // Carga el catálogo RF, sincroniza pestañas y recalcula la topología al iniciar sesión
   useEffect(() => {
     if (!isAuthenticated) return;
-    initCatalog();
 
-    const st = useLinkStore.getState();
-    if (st.topologyMode === 'PMP') {
-      if (hasValidSiteCoords(st.pmpAp) && st.pmpCpes.some((c) => hasValidCpeCoords(c))) {
-        st.recalculatePmp();
+    const triggerInitialRecalculate = async () => {
+      await initCatalog();
+      const st = useLinkStore.getState();
+      if (st.topologyMode === 'PMP') {
+        if (hasValidSiteCoords(st.pmpAp) && st.pmpCpes.some((c) => hasValidCpeCoords(c))) {
+          st.recalculatePmp();
+        }
+      } else {
+        if (hasValidSiteCoords(st.siteA) && hasValidSiteCoords(st.siteB)) {
+          st.recalculateProfile();
+        }
+        if (st.sites.length > 2 && areAllSitesValid(st.sites)) {
+          st.recalculateChain();
+        }
       }
-    } else {
-      if (hasValidSiteCoords(st.siteA) && hasValidSiteCoords(st.siteB)) {
-        st.recalculateProfile();
-      }
-      if (st.sites.length > 2 && areAllSitesValid(st.sites)) {
-        st.recalculateChain();
-      }
+    };
+
+    const detachedMode = getDetachedWorkspaceMode();
+    if (!detachedMode) {
+      void triggerInitialRecalculate();
     }
+
+    const cleanupSync = initWorkspaceTabSync({
+      isDetached: Boolean(detachedMode),
+      onInitialSyncTimeout: () => {
+        void triggerInitialRecalculate();
+      },
+    });
+
+    return cleanupSync;
   }, [isAuthenticated, initCatalog]);
 
   if (initializing) {
@@ -87,6 +105,11 @@ export const App: React.FC = () => {
 
   if (!isAuthenticated || !user) {
     return <LoginPage />;
+  }
+
+  const detachedMode = getDetachedWorkspaceMode();
+  if (detachedMode) {
+    return <DetachedWorkspace mode={detachedMode} />;
   }
 
   return (
