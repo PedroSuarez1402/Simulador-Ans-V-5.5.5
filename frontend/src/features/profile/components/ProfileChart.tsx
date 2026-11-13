@@ -67,6 +67,8 @@ export const ProfileChart: React.FC<ProfileChartProps> = ({
     handleClick,
     handleLegendClick,
     chartConfig,
+    focusFresnel,
+    setFocusFresnel,
   } = useProfileChart(onPointClick);
 
   useEffect(() => {
@@ -99,6 +101,8 @@ export const ProfileChart: React.FC<ProfileChartProps> = ({
         setActiveCpeId={setActiveCpeId}
         stats={stats}
         isDetached={isDetached}
+        focusFresnel={focusFresnel}
+        onToggleFocusFresnel={() => setFocusFresnel((prev) => !prev)}
       />
 
       {/* Gráfico Plotly con Contenedor Redimensionable */}

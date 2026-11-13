@@ -11,6 +11,7 @@ import {
   Minimize2,
   ShieldAlert,
   Sparkles,
+  ZoomIn,
 } from 'lucide-react';
 import { SiteConfig, PmpCpeNode } from '../../../types';
 import { useLinkStore } from '../../../store/useLinkStore';
@@ -43,10 +44,14 @@ interface ProfileChartHeaderProps {
     isClear: boolean;
   } | null;
   isDetached?: boolean;
+  focusFresnel?: boolean;
+  onToggleFocusFresnel?: () => void;
 }
 
 export const ProfileChartHeader: React.FC<ProfileChartHeaderProps> = ({
   isDetached = Boolean(getDetachedWorkspaceMode()),
+  focusFresnel = false,
+  onToggleFocusFresnel,
   isPmp,
   sites,
   activeHopIndex,
@@ -310,6 +315,17 @@ export const ProfileChartHeader: React.FC<ProfileChartHeaderProps> = ({
             title="Sugerir y aplicar la altura óptima de torre para librar obstáculos y el 60% de Fresnel con el menor costo de estructura"
           >
             Sugerir Altura Óptima
+          </Button>
+
+          <Button
+            variant={focusFresnel ? 'primary' : 'secondary'}
+            size="xs"
+            onClick={onToggleFocusFresnel}
+            leftIcon={<ZoomIn className="w-3.5 h-3.5" />}
+            className="rounded-full"
+            title="Recortar el eje vertical alrededor del rayo LOS y la zona de Fresnel para inspeccionarla con mayor detalle"
+          >
+            {focusFresnel ? 'Vista Completa' : 'Enfocar Fresnel'}
           </Button>
 
           {optimizationToast && (

@@ -136,6 +136,7 @@ def render_profile_chart_png(
     factor_k: float = DEFAULT_K_FACTOR,
     width: int = 2200,
     height: int = 1620,
+    focus_fresnel: bool = False,
 ) -> bytes:
     """Renderiza una imagen PNG de alta resolución (2200x1620 px, 300 DPI) del perfil topográfico (estilo LINKPlanner).
 
@@ -189,6 +190,9 @@ def render_profile_chart_png(
     los = [float(p.cota_los_m) for p in puntos]
     f_up = [float(p.fresnel_superior_m) for p in puntos]
     f_low = [float(p.fresnel_inferior_m) for p in puntos]
+    # Envolvente completa 100% de la 1.ª zona de Fresnel (F1 = F60 / 0.60)
+    f1_up = [l + max(0.0, fu - l) / 0.60 for l, fu in zip(los, f_up)]
+    f1_low = [l - max(0.0, l - fl) / 0.60 for l, fl in zip(los, f_low)]
 
     min_x = 0.0
     max_x = max(0.01, dists[-1])
@@ -209,7 +213,7 @@ def render_profile_chart_png(
         min_elev = min(terr)
 
     max_top = max(
-        max(f_up),
+        max(f1_up),
         max(t + max(tr, bl) for t, tr, bl in zip(terr, trees, bldgs)),
         terr[0] + height_a_m,
         terr[-1] + height_b_m,
@@ -221,8 +225,18 @@ def render_profile_chart_png(
     margin_bottom = 15.0
     margin_top = 15.0
 
-    raw_ymin = min_elev - margin_bottom
-    raw_ymax = max_top + margin_top
+    full_ymin = min_elev - margin_bottom
+    full_ymax = max_top + margin_top
+
+    if focus_fresnel:
+        min_fresnel = min(f1_low)
+        max_fresnel = max(f1_up)
+        raw_ymin = max(full_ymin, min_fresnel - 45.0)
+        raw_ymax = max_fresnel + margin_top
+    else:
+        raw_ymin = full_ymin
+        raw_ymax = full_ymax
+
     y_span = max(20.0, raw_ymax - raw_ymin)
 
     if y_span <= 60:
@@ -359,20 +373,29 @@ def render_profile_chart_png(
     draw.line(shadow_px, fill=(210, 210, 210, 190), width=6)
     draw.line(terr_px, fill=(140, 88, 40, 255), width=4)
 
-    # 6. ELIPSOIDE DEL 60% DE LA ZONA DE FRESNEL (Azul traslúcido con borde azul intenso)
+    # 6A. ELIPSOIDE EXTERIOR 100% DE LA 1.ª ZONA DE FRESNEL (Cian suave)
+    f1_up_px = [to_px(x, y) for x, y in zip(dists, f1_up)]
+    f1_low_px = [to_px(x, y) for x, y in zip(dists, f1_low)]
+    f1_poly = f1_up_px + list(reversed(f1_low_px))
+    if len(f1_poly) >= 4:
+        draw.polygon(f1_poly, fill=(125, 211, 252, 70))
+        draw.line(f1_up_px, fill=(14, 116, 144, 215), width=2)
+        draw.line(f1_low_px, fill=(14, 116, 144, 215), width=2)
+
+    # 6B. ELIPSOIDE DEL 60% DE LA ZONA DE FRESNEL (Azul contrastado)
     fresnel_up_px = [to_px(x, y) for x, y in zip(dists, f_up)]
     fresnel_low_px = [to_px(x, y) for x, y in zip(dists, f_low)]
     fresnel_poly = fresnel_up_px + list(reversed(fresnel_low_px))
     if len(fresnel_poly) >= 4:
-        draw.polygon(fresnel_poly, fill=(130, 160, 255, 95))
-        draw.line(fresnel_up_px, fill=(25, 55, 200, 255), width=3)
-        draw.line(fresnel_low_px, fill=(25, 55, 200, 255), width=3)
+        draw.polygon(fresnel_poly, fill=(59, 130, 246, 120))
+        draw.line(fresnel_up_px, fill=(29, 78, 216, 255), width=2)
+        draw.line(fresnel_low_px, fill=(29, 78, 216, 255), width=2)
 
-    # 7. PEOR CASO K (K=2/3 SOBRE EL TERRENO) Y LÍNEA DE VISTA DIRECTA (LOS RECTA)
+    # 7. PEOR CASO K (K=2/3 SOBRE EL TERRENO) Y LÍNEA DE VISTA DIRECTA (LOS RECTA FINA)
     worst_k_px = [to_px(x, y) for x, y in zip(dists, terr_worst)]
     draw.line(worst_k_px, fill=(120, 125, 135, 210), width=2)
     los_px = [to_px(x, y) for x, y in zip(dists, los)]
-    draw.line(los_px, fill=(227, 26, 28, 255), width=3)
+    draw.line(los_px, fill=(227, 26, 28, 240), width=2)
 
     # 8. Torres verticales en Sitio A y Sitio B
     pa_ground = to_px(dists[0], terr[0])
@@ -399,9 +422,17 @@ def render_profile_chart_png(
     draw.rectangle([leg_x, leg_y + 4, leg_x + 22, leg_y + 20], fill=(46, 204, 46, 235), outline=(24, 145, 24, 255))
     draw.text((leg_x + 28, leg_y), "Árboles (ETH 10m)", fill=(40, 40, 40, 255), font=font_small)
 
-    leg_x2 = leg_x + 230
+    leg_x2 = leg_x + 225
     draw.rectangle([leg_x2, leg_y + 4, leg_x2 + 22, leg_y + 20], fill=(220, 38, 38, 235), outline=(153, 27, 27, 255))
     draw.text((leg_x2 + 28, leg_y), "Edificaciones 2.5D / OSM", fill=(40, 40, 40, 255), font=font_small)
+
+    leg_x3 = leg_x2 + 280
+    draw.rectangle([leg_x3, leg_y + 4, leg_x3 + 22, leg_y + 20], fill=(59, 130, 246, 130), outline=(29, 78, 216, 255))
+    draw.text((leg_x3 + 28, leg_y), "Fresnel 60%", fill=(40, 40, 40, 255), font=font_small)
+
+    leg_x4 = leg_x3 + 165
+    draw.rectangle([leg_x4, leg_y + 4, leg_x4 + 22, leg_y + 20], fill=(125, 211, 252, 95), outline=(14, 116, 144, 230))
+    draw.text((leg_x4 + 28, leg_y), "Fresnel 100% (F1)", fill=(40, 40, 40, 255), font=font_small)
 
     wm_text = "ANSCOMUNICACIONES S.A.S - ANSLINKS"
     bbox_wm = draw.textbbox((0, 0), wm_text, font=font_small)

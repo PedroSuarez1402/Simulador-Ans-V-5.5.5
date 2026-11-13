@@ -30,6 +30,7 @@ export interface BuildPlotDataParams {
   getTerrainElevationAtKm: (km: number) => number;
   siteMarkers?: SiteMarkerInfo;
   showSiteLabels?: boolean;
+  focusFresnel?: boolean;
 }
 
 export interface BuildPlotDataResult {
@@ -48,6 +49,7 @@ export function buildProfilePlotData({
   getTerrainElevationAtKm,
   siteMarkers,
   showSiteLabels,
+  focusFresnel = false,
 }: BuildPlotDataParams): BuildPlotDataResult {
   if (!points || points.length === 0) {
     return { plotData: [], ymin: 0, ymax: 100 };
@@ -105,20 +107,41 @@ export function buildProfilePlotData({
       : 0.05;
   const halfStepKm = Math.min(Math.max(0.0005, avgStepKm * 0.45), Math.max(0.001, totalDist * 0.03));
 
-  // Escala Y considerando elevaciones del terreno extendido
-  const allElevations = allTerrainY.length > 0 ? allTerrainY : yTerrain;
-  const minElev = Math.min(...allElevations);
-  const maxElev = Math.max(...allElevations);
-  const maxFresnel = Math.max(...points.map((p) => p.fresnel_superior_m || p.cota_los_m));
+  // Envolventes del 60% y 100% de la 1.ª Zona de Fresnel (F1 = F60 / 0.60)
+  const yFresnel60Upper = points.map((p) => p.fresnel_superior_m ?? p.cota_los_m);
+  const yFresnel60Lower = points.map((p) => p.fresnel_inferior_m ?? p.cota_los_m);
+  const yFresnel100Upper = points.map((p, i) => {
+    const los = yLos[i];
+    const f60 = Math.max(0, yFresnel60Upper[i] - los);
+    return los + f60 / 0.6;
+  });
+  const yFresnel100Lower = points.map((p, i) => {
+    const los = yLos[i];
+    const f60 = Math.max(0, los - yFresnel60Lower[i]);
+    return los - f60 / 0.6;
+  });
+
+  // Escala Y estricta sobre el trayecto útil [0, totalDist] (sin deformar por terreno periférico)
+  const minElev = Math.min(...yTerrain);
+  const maxElev = Math.max(...yTerrain);
+  const maxFresnel = Math.max(...yFresnel100Upper);
+  const minFresnel = Math.min(...yFresnel100Lower);
   const maxObstruction = Math.max(
     ...points.map(
-      (p) =>
+      (p, i) =>
         p.cota_obstruccion_m ??
-        p.elevacion_terreno_m + Math.max(p.altura_arbol_m || 0, p.altura_edificio_m || 0)
+        yTerrain[i] + Math.max(p.altura_arbol_m || 0, p.altura_edificio_m || 0)
     )
   );
-  const computedYmin = Math.floor(minElev - 10);
-  const computedYmax = Math.ceil(Math.max(maxFresnel, maxObstruction, maxElev) + 15);
+  const fullYmin = Math.floor(minElev - 15);
+  const fullYmax = Math.ceil(Math.max(maxFresnel, maxObstruction, maxElev) + 18);
+
+  const computedYmin = focusFresnel
+    ? Math.max(fullYmin, Math.floor(minFresnel - 45))
+    : fullYmin;
+  const computedYmax = focusFresnel
+    ? Math.ceil(maxFresnel + 15)
+    : fullYmax;
 
   const traces: Plotly.Data[] = [];
 
@@ -273,22 +296,34 @@ export function buildProfilePlotData({
     });
   });
 
-  // 3. ENVOLVENTE ELIPSOIDAL DEL 60% DE FRESNEL (AZUL SEMITRANSPARENTE)
+  // 3A. ENVOLVENTE EXTERIOR 100% DE LA 1.ª ZONA DE FRESNEL (CIAN / AZUL SUAVE)
   const xFresnel = [...xDist, ...xDist.slice().reverse()];
-  const yFresnel = [
-    ...points.map((p) => p.fresnel_superior_m),
-    ...points.map((p) => p.fresnel_inferior_m).reverse(),
-  ];
+  const yFresnel100 = [...yFresnel100Upper, ...yFresnel100Lower.slice().reverse()];
 
   traces.push({
     x: xFresnel,
-    y: yFresnel,
+    y: yFresnel100,
+    type: 'scatter',
+    mode: 'lines',
+    name: 'Fresnel 100% (F1)',
+    line: { color: 'rgba(56, 189, 248, 0.72)', width: 1.2, dash: 'dash' },
+    fill: 'toself',
+    fillcolor: 'rgba(56, 189, 248, 0.11)',
+    hoverinfo: 'skip',
+  });
+
+  // 3B. ENVOLVENTE ELIPSOIDAL DEL 60% DE FRESNEL (AZUL CONTRASTADO)
+  const yFresnel60 = [...yFresnel60Upper, ...yFresnel60Lower.slice().reverse()];
+
+  traces.push({
+    x: xFresnel,
+    y: yFresnel60,
     type: 'scatter',
     mode: 'lines',
     name: 'Fresnel 60%',
-    line: { color: 'rgba(0, 120, 255, 0.55)', width: 1 },
+    line: { color: 'rgba(37, 99, 235, 0.90)', width: 1.4 },
     fill: 'toself',
-    fillcolor: 'rgba(0, 120, 255, 0.12)',
+    fillcolor: 'rgba(37, 99, 235, 0.24)',
     hoverinfo: 'skip',
   });
 
@@ -303,14 +338,14 @@ export function buildProfilePlotData({
     hovertemplate: 'Peor caso K (2/3): %{y:.1f} m<extra></extra>',
   });
 
-  // 5. LÍNEA DE VISTA DIRECTA (LOS EN ROJO #e31a1c)
+  // 5. LÍNEA DE VISTA DIRECTA (LOS EN ROJO #e31a1c, trazo fino para no tapar Fresnel)
   traces.push({
     x: xDist,
     y: yLos,
     type: 'scatter',
     mode: 'lines',
     name: 'LOS',
-    line: { color: '#e31a1c', width: 2.6 },
+    line: { color: '#e31a1c', width: 1.6 },
     hovertemplate: 'LOS: %{y:.1f} m<extra></extra>',
   });
 
@@ -434,6 +469,7 @@ export interface BuildProfileLayoutParams {
   showSiteLabels: boolean;
   labelOffsets: SiteLabelOffsets;
   dragmode?: 'pan' | 'zoom';
+  focusFresnel?: boolean;
 }
 
 /**
@@ -625,6 +661,7 @@ export interface BuildProfileChartConfigParams {
   showSiteLabels: boolean;
   labelOffsets: SiteLabelOffsets;
   dragmode?: 'pan' | 'zoom';
+  focusFresnel?: boolean;
 }
 
 export interface ProfileChartConfigResult {
@@ -656,6 +693,7 @@ export function buildProfileChartConfig(
       bHeightM: params.siteB.height_m,
     },
     showSiteLabels: params.showSiteLabels,
+    focusFresnel: params.focusFresnel,
   });
 
   const layout = buildProfileLayout({

@@ -81,6 +81,7 @@ export function useProfileChart(onPointClick?: (pointIndex: number, km: number, 
   // Herramienta activa de navegación en la gráfica: 'pan' (mover) o 'zoom' (ampliar recuadro).
   // Se inicializa en 'pan' para permitir desplazamiento intuitivo del perfil.
   const [dragmode, setDragmode] = useState<'pan' | 'zoom'>('pan');
+  const [focusFresnel, setFocusFresnel] = useState<boolean>(false);
 
   const setShowSiteLabels = useCallback((value: boolean) => {
     setShowSiteLabelsState(value);
@@ -500,6 +501,7 @@ export function useProfileChart(onPointClick?: (pointIndex: number, km: number, 
         showSiteLabels,
         labelOffsets,
         dragmode,
+        focusFresnel,
       }),
     [
       points,
@@ -519,6 +521,7 @@ export function useProfileChart(onPointClick?: (pointIndex: number, km: number, 
       showSiteLabels,
       labelOffsets,
       dragmode,
+      focusFresnel,
     ]
   );
 
@@ -560,6 +563,8 @@ export function useProfileChart(onPointClick?: (pointIndex: number, km: number, 
     hasCustomLabelOffsets,
     dragmode,
     setDragmode,
+    focusFresnel,
+    setFocusFresnel,
   };
 }
 

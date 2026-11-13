@@ -541,10 +541,10 @@ def generate_installation_report_pdf(
         height_b_m=request.height_b_m,
         factor_k=request.factor_k,
         width=2200,
-        height=840,
+        height=1300,
     )
     chart_buf = io.BytesIO(png_bytes)
-    rl_img = RLImage(chart_buf, width=7.25 * inch, height=2.77 * inch)
+    rl_img = RLImage(chart_buf, width=7.25 * inch, height=4.28 * inch)
 
     profile_box = Table(
         [
@@ -573,6 +573,49 @@ def generate_installation_report_pdf(
         )
     )
     story.append(profile_box)
+    story.append(Spacer(1, 0.12 * inch))
+
+    fresnel_png_bytes = render_profile_chart_png(
+        puntos=request.puntos,
+        site_a_name=request.site_a_name,
+        site_b_name=request.site_b_name,
+        height_a_m=request.height_a_m,
+        height_b_m=request.height_b_m,
+        factor_k=request.factor_k,
+        width=2200,
+        height=1150,
+        focus_fresnel=True,
+    )
+    fresnel_chart_buf = io.BytesIO(fresnel_png_bytes)
+    rl_fresnel_img = RLImage(fresnel_chart_buf, width=7.25 * inch, height=3.79 * inch)
+
+    fresnel_box = Table(
+        [
+            [
+                Paragraph(
+                    "<b>Fresnel Zone Detail (Focused LOS Corridor)</b>",
+                    ParagraphStyle("PPFresnelHead", parent=styles["Normal"], fontName="Helvetica-Bold", fontSize=9.5, alignment=TA_CENTER, textColor=colors.HexColor("#ffffff")),
+                )
+            ],
+            [rl_fresnel_img],
+        ],
+        colWidths=[7.25 * inch],
+    )
+    fresnel_box.setStyle(
+        TableStyle(
+            [
+                ("BACKGROUND", (0, 0), (0, 0), colors.HexColor("#163a70")),
+                ("LINEBELOW", (0, 0), (0, 0), 0.8, colors.HexColor("#163a70")),
+                ("LINEBELOW", (0, 1), (0, 1), 0.25, colors.HexColor("#e2e8f0")),
+                ("ALIGN", (0, 1), (0, 1), "CENTER"),
+                ("TOPPADDING", (0, 0), (0, 0), 5.5),
+                ("BOTTOMPADDING", (0, 0), (0, 0), 5.5),
+                ("TOPPADDING", (0, 1), (0, 1), 6),
+                ("BOTTOMPADDING", (0, 1), (0, 1), 6),
+            ]
+        )
+    )
+    story.append(fresnel_box)
     story.append(Spacer(1, 0.16 * inch))
 
     link_cfg_rows = [
@@ -943,6 +986,10 @@ def generate_installation_report_pdf(
         buffer.close()
         try:
             chart_buf.close()
+        except Exception:
+            pass
+        try:
+            fresnel_chart_buf.close()
         except Exception:
             pass
 
