@@ -391,7 +391,7 @@ def generate_installation_report_pdf(
                     banner_logo,
                     Paragraph(
                         f"<font color='#ffffff' size='15'><b>{request.organization}</b></font><br/>"
-                        "<font color='#93c5fd' size='8.5'>ANSLINKS Enterprise RF Engineering &amp; Microwave Link Planner</font>",
+                        "<font color='#93c5fd' size='8.5'>ANSLINKS</font>",
                         styles["Normal"],
                     ),
                 ]
@@ -418,7 +418,7 @@ def generate_installation_report_pdf(
                 [
                     Paragraph(
                         f"<font color='#ffffff' size='15'><b>{request.organization}</b></font><br/>"
-                        "<font color='#93c5fd' size='8.5'>ANSLINKS Enterprise RF Engineering &amp; Microwave Link Planner</font>",
+                        "<font color='#93c5fd' size='8.5'>ANSLINKS</font>",
                         styles["Normal"],
                     )
                 ]
