@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from 'react';
 import { useLinkStore } from '../store/useLinkStore';
 import { LinkStoreState } from '../store/types/linkStoreTypes';
 
@@ -38,7 +39,8 @@ type SyncedStatePayload = Pick<LinkStoreState, SyncedStateKey>;
 interface WorkspaceSyncMessage {
   id: string;
   senderId: string;
-  type: 'REQUEST_SYNC' | 'STATE_SYNC';
+  type: 'REQUEST_SYNC' | 'STATE_SYNC' | 'DETACHED_OPENED' | 'DETACHED_CLOSED';
+  mode?: DetachedWorkspaceMode;
   payload?: SyncedStatePayload;
 }
 
@@ -74,6 +76,105 @@ interface ExtendedScreen extends Screen {
   availTop?: number;
 }
 
+let detachedProfileOpen = false;
+let activePopupWindow: Window | null = null;
+let popupMonitorTimer: number | null = null;
+const detachedProfileListeners = new Set<() => void>();
+
+const setDetachedProfileOpen = (nextOpen: boolean) => {
+  if (detachedProfileOpen === nextOpen) return;
+  detachedProfileOpen = nextOpen;
+  detachedProfileListeners.forEach((listener) => listener());
+};
+
+const clearPopupMonitor = () => {
+  if (popupMonitorTimer !== null && typeof window !== 'undefined') {
+    window.clearInterval(popupMonitorTimer);
+    popupMonitorTimer = null;
+  }
+};
+
+const subscribeDetachedProfile = (listener: () => void): (() => void) => {
+  detachedProfileListeners.add(listener);
+  return () => {
+    detachedProfileListeners.delete(listener);
+  };
+};
+
+const getDetachedProfileSnapshot = (): boolean => detachedProfileOpen;
+
+/**
+ * Hook reactivo para saber si el Perfil Topográfico está abierto en ventana independiente.
+ */
+export function useDetachedProfileState(): boolean {
+  return useSyncExternalStore(
+    subscribeDetachedProfile,
+    getDetachedProfileSnapshot,
+    () => false
+  );
+}
+
+/**
+ * Trae al frente la ventana emergente del perfil si sigue abierta.
+ */
+export function focusDetachedProfile(): void {
+  if (activePopupWindow && !activePopupWindow.closed) {
+    activePopupWindow.focus();
+  }
+}
+
+const emitOneShotSyncSignal = (
+  type: 'DETACHED_OPENED' | 'DETACHED_CLOSED',
+  mode: DetachedWorkspaceMode
+) => {
+  if (typeof window === 'undefined') return;
+  const message: WorkspaceSyncMessage = {
+    id: createUniqueId(),
+    senderId: TAB_ID,
+    type,
+    mode,
+  };
+  if (typeof BroadcastChannel !== 'undefined') {
+    try {
+      const channel = new BroadcastChannel(CHANNEL_NAME);
+      channel.postMessage(message);
+      channel.close();
+      return;
+    } catch {
+      // Respaldo vía storage si BroadcastChannel falla.
+    }
+  }
+  try {
+    window.localStorage.setItem(STORAGE_SYNC_KEY, JSON.stringify(message));
+  } catch {
+    // Ignora restricciones de storage.
+  }
+};
+
+/**
+ * Cierra la ventana desacoplada y restaura el gráfico dentro del simulador principal.
+ */
+export function reattachDetachedProfile(): void {
+  if (typeof window === 'undefined') return;
+  if (getDetachedWorkspaceMode() === 'profile') {
+    emitOneShotSyncSignal('DETACHED_CLOSED', 'profile');
+    try {
+      window.opener?.focus?.();
+    } catch {
+      // Ignora si no hay acceso a opener.
+    }
+    window.close();
+    return;
+  }
+
+  clearPopupMonitor();
+  if (activePopupWindow && !activePopupWindow.closed) {
+    activePopupWindow.close();
+  }
+  activePopupWindow = null;
+  setDetachedProfileOpen(false);
+}
+
 /**
  * Abre una ventana emergente limpia (`popup=yes`, sin pestañas ni barra de marcadores)
  * ocupando el área útil completa de la pantalla y sin bloquear otras aplicaciones en primer plano.
@@ -103,7 +204,22 @@ export function openDetachedWorkspace(mode: DetachedWorkspaceMode): void {
   ].join(',');
 
   const popup = window.open(targetUrl, `anslinks_detached_${mode}`, features);
-  popup?.focus();
+  if (!popup) return;
+
+  popup.focus();
+
+  if (mode === 'profile') {
+    activePopupWindow = popup;
+    setDetachedProfileOpen(true);
+    clearPopupMonitor();
+    popupMonitorTimer = window.setInterval(() => {
+      if (!activePopupWindow || activePopupWindow.closed) {
+        clearPopupMonitor();
+        activePopupWindow = null;
+        setDetachedProfileOpen(false);
+      }
+    }, 800);
+  }
 }
 
 const extractSyncedPayload = (state: LinkStoreState): SyncedStatePayload => {
@@ -124,7 +240,12 @@ const parseStorageMessage = (rawValue: string | null): WorkspaceSyncMessage | nu
     if (!parsed || typeof parsed.id !== 'string' || typeof parsed.senderId !== 'string') {
       return null;
     }
-    if (parsed.type !== 'REQUEST_SYNC' && parsed.type !== 'STATE_SYNC') {
+    if (
+      parsed.type !== 'REQUEST_SYNC' &&
+      parsed.type !== 'STATE_SYNC' &&
+      parsed.type !== 'DETACHED_OPENED' &&
+      parsed.type !== 'DETACHED_CLOSED'
+    ) {
       return null;
     }
     return parsed as WorkspaceSyncMessage;
@@ -166,11 +287,16 @@ export function initWorkspaceTabSync(options: InitWorkspaceTabSyncOptions): () =
     }
   }
 
-  const postSyncMessage = (type: WorkspaceSyncMessage['type'], payload?: SyncedStatePayload) => {
+  const postSyncMessage = (
+    type: WorkspaceSyncMessage['type'],
+    payload?: SyncedStatePayload,
+    mode?: DetachedWorkspaceMode
+  ) => {
     const message: WorkspaceSyncMessage = {
       id: createUniqueId(),
       senderId: TAB_ID,
       type,
+      mode,
       payload,
     };
 
@@ -209,6 +335,18 @@ export function initWorkspaceTabSync(options: InitWorkspaceTabSyncOptions): () =
       return;
     }
 
+    if (msg.type === 'DETACHED_OPENED' && msg.mode === 'profile' && !options.isDetached) {
+      setDetachedProfileOpen(true);
+      return;
+    }
+
+    if (msg.type === 'DETACHED_CLOSED' && msg.mode === 'profile' && !options.isDetached) {
+      clearPopupMonitor();
+      activePopupWindow = null;
+      setDetachedProfileOpen(false);
+      return;
+    }
+
     if (msg.type === 'STATE_SYNC' && msg.payload) {
       hasReceivedInitialSync = true;
       clearPendingTimeout();
@@ -242,6 +380,10 @@ export function initWorkspaceTabSync(options: InitWorkspaceTabSyncOptions): () =
     postSyncMessage('STATE_SYNC', extractSyncedPayload(state));
   });
 
+  const notifyDetachedClosed = () => {
+    postSyncMessage('DETACHED_CLOSED', undefined, 'profile');
+  };
+
   if (options.isDetached) {
     initialSyncTimer = window.setTimeout(() => {
       initialSyncTimer = null;
@@ -250,11 +392,20 @@ export function initWorkspaceTabSync(options: InitWorkspaceTabSyncOptions): () =
       }
     }, options.timeoutMs ?? DEFAULT_SYNC_TIMEOUT_MS);
 
+    postSyncMessage('DETACHED_OPENED', undefined, 'profile');
     postSyncMessage('REQUEST_SYNC');
+    window.addEventListener('pagehide', notifyDetachedClosed);
+    window.addEventListener('beforeunload', notifyDetachedClosed);
   }
 
   return () => {
     clearPendingTimeout();
+    clearPopupMonitor();
+    if (options.isDetached) {
+      window.removeEventListener('pagehide', notifyDetachedClosed);
+      window.removeEventListener('beforeunload', notifyDetachedClosed);
+      notifyDetachedClosed();
+    }
     unsubscribeStore();
     window.removeEventListener('storage', onStorageEvent);
     if (channel) {

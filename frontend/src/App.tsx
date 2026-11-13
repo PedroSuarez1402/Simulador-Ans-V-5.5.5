@@ -1,7 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { DetachedWorkspace } from './components/DetachedWorkspace';
-import { getDetachedWorkspaceMode, initWorkspaceTabSync } from './utils/workspaceTabSync';
-import { AlertCircle, CheckCircle2 } from 'lucide-react';
+import {
+  focusDetachedProfile,
+  getDetachedWorkspaceMode,
+  initWorkspaceTabSync,
+  reattachDetachedProfile,
+  useDetachedProfileState,
+} from './utils/workspaceTabSync';
+import { AlertCircle, CheckCircle2, CornerDownLeft, ExternalLink } from 'lucide-react';
+import { Button } from './components/ui';
 import { hasValidCpeCoords, useLinkStore } from './store/useLinkStore';
 import { useAuthStore } from './store/useAuthStore';
 import { AppNavbar } from './components/AppNavbar';
@@ -26,6 +33,7 @@ export const App: React.FC = () => {
 
   const [viewMode, setViewMode] = useState<AppViewMode>('split');
   const [isReportModalOpen, setIsReportModalOpen] = useState(false);
+  const isProfileDetached = useDetachedProfileState();
 
   const {
     canExportLink,
@@ -167,27 +175,63 @@ export const App: React.FC = () => {
         ) : (
           <>
             <section>
-              {viewMode === 'split' && (
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-                  <div className="lg:col-span-5">
+              {isProfileDetached ? (
+                <div className="flex flex-col gap-3">
+                  <div className="bg-white dark:bg-slate-900 border border-blue-200 dark:border-sky-900/70 rounded-xl px-4 py-2.5 shadow-sm flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-200">
+                      <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
+                      <span>
+                        <strong>Perfil Topográfico</strong> abierto en ventana independiente (mapa ampliado).
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        variant="secondary"
+                        size="xs"
+                        leftIcon={<ExternalLink className="w-3.5 h-3.5" />}
+                        onClick={focusDetachedProfile}
+                      >
+                        Traer ventana al frente
+                      </Button>
+                      <Button
+                        variant="primary"
+                        size="xs"
+                        leftIcon={<CornerDownLeft className="w-3.5 h-3.5" />}
+                        onClick={reattachDetachedProfile}
+                      >
+                        Regresar gráfico aquí
+                      </Button>
+                    </div>
+                  </div>
+                  <div className="w-full">
                     <SiteMap />
                   </div>
-                  <div className="lg:col-span-7">
-                    <ProfileChart />
-                  </div>
                 </div>
-              )}
+              ) : (
+                <>
+                  {viewMode === 'split' && (
+                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+                      <div className="lg:col-span-5">
+                        <SiteMap />
+                      </div>
+                      <div className="lg:col-span-7">
+                        <ProfileChart />
+                      </div>
+                    </div>
+                  )}
 
-              {viewMode === 'profile' && (
-                <div className="w-full">
-                  <ProfileChart />
-                </div>
-              )}
+                  {viewMode === 'profile' && (
+                    <div className="w-full">
+                      <ProfileChart />
+                    </div>
+                  )}
 
-              {viewMode === 'map' && (
-                <div className="w-full">
-                  <SiteMap />
-                </div>
+                  {viewMode === 'map' && (
+                    <div className="w-full">
+                      <SiteMap />
+                    </div>
+                  )}
+                </>
               )}
             </section>
 

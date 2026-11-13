@@ -5,6 +5,7 @@ import {
   CheckCircle,
   ChevronLeft,
   ChevronRight,
+  CornerDownLeft,
   ExternalLink,
   Maximize2,
   Minimize2,
@@ -14,7 +15,11 @@ import {
 import { SiteConfig, PmpCpeNode } from '../../../types';
 import { useLinkStore } from '../../../store/useLinkStore';
 import { calculateOptimalTowerHeights } from '../../../utils/towerOptimizer';
-import { getDetachedWorkspaceMode, openDetachedWorkspace } from '../../../utils/workspaceTabSync';
+import {
+  getDetachedWorkspaceMode,
+  openDetachedWorkspace,
+  reattachDetachedProfile,
+} from '../../../utils/workspaceTabSync';
 import { Badge, Button } from '../../../components/ui';
 
 interface ProfileChartHeaderProps {
@@ -211,28 +216,41 @@ export const ProfileChartHeader: React.FC<ProfileChartHeaderProps> = ({
         </div>
 
         {isDetached ? (
-          <Button
-            variant="secondary"
-            size="xs"
-            className="shrink-0"
-            leftIcon={
-              isFullscreen ? (
-                <Minimize2 className="w-3.5 h-3.5" />
-              ) : (
-                <Maximize2 className="w-3.5 h-3.5" />
-              )
-            }
-            onClick={() => {
-              void handleToggleFullscreen();
-            }}
-            title={
-              isFullscreen
-                ? 'Salir de pantalla completa (Esc)'
-                : 'Ocultar barra superior y ver a pantalla completa'
-            }
-          >
-            {isFullscreen ? 'Salir pantalla completa' : 'Pantalla completa'}
-          </Button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <Button
+              variant="secondary"
+              size="xs"
+              className="shrink-0"
+              leftIcon={
+                isFullscreen ? (
+                  <Minimize2 className="w-3.5 h-3.5" />
+                ) : (
+                  <Maximize2 className="w-3.5 h-3.5" />
+                )
+              }
+              onClick={() => {
+                void handleToggleFullscreen();
+              }}
+              title={
+                isFullscreen
+                  ? 'Salir de pantalla completa (Esc)'
+                  : 'Ocultar barra superior y ver a pantalla completa'
+              }
+            >
+              {isFullscreen ? 'Salir pantalla completa' : 'Pantalla completa'}
+            </Button>
+
+            <Button
+              variant="primary"
+              size="xs"
+              className="shrink-0"
+              leftIcon={<CornerDownLeft className="w-3.5 h-3.5" />}
+              onClick={reattachDetachedProfile}
+              title="Cerrar esta ventana y regresar el gráfico al simulador"
+            >
+              Reacoplar
+            </Button>
+          </div>
         ) : (
           <Button
             variant="secondary"
@@ -242,7 +260,7 @@ export const ProfileChartHeader: React.FC<ProfileChartHeaderProps> = ({
             onClick={() => openDetachedWorkspace('profile')}
             title="Abrir gráfico en ventana independiente"
           >
-            Desacoplar
+            
           </Button>
         )}
       </div>
