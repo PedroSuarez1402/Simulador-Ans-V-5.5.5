@@ -212,3 +212,121 @@ def test_pmp_budget_endpoint_controller(sqlite_session):
         assert 0.0 <= item["disponibilidad_itu_pct"] <= 99.9999
         assert len(item["profile"]["puntos"]) == 24
         assert len(item["budget"]["tabla_mcs"]) >= 12
+
+
+def test_kmz_fresnel_and_tower_altitude_sync(sqlite_session):
+    """Verifica que los vértices iniciales y finales del elipsoide de Fresnel y las torres 3D
+    en KMZ (PTP y Multi-Salto/PMP) queden anclados exactamente a elevacion_terreno_m + height_m
+    en modo absolute, incluso si puntos traía cota_los_m desactualizada."""
+    from app.api.v1.schemas.profile import ProfilePoint
+    from app.api.v1.schemas.report import (
+        ChainHopReportConfig,
+        ChainInstallationReportRequest,
+        InstallationReportRequest,
+    )
+    from app.infrastructure.reporting.kmz_exporter import (
+        _build_fresnel_3d_tube_polygons,
+        export_chain_kmz_3d,
+        generate_link_kmz_bytes,
+    )
+
+    # Puntos con cota_los_m intencionalmente desfasada (ej. 9999.0) respecto a elev + height
+    stale_points = [
+        ProfilePoint(
+            sample_index=0,
+            distancia_km=0.0,
+            lat=4.60,
+            lon=-74.08,
+            elevacion_terreno_m=500.0,
+            cota_los_m=9999.0,
+            fresnel_superior_m=9999.0,
+            fresnel_inferior_m=9999.0,
+            altura_arbol_m=5.0,
+        ),
+        ProfilePoint(
+            sample_index=1,
+            distancia_km=5.0,
+            lat=4.62,
+            lon=-74.06,
+            elevacion_terreno_m=520.0,
+            cota_los_m=9999.0,
+            fresnel_superior_m=9999.0,
+            fresnel_inferior_m=9999.0,
+            altura_arbol_m=5.0,
+        ),
+        ProfilePoint(
+            sample_index=2,
+            distancia_km=10.0,
+            lat=4.65,
+            lon=-74.04,
+            elevacion_terreno_m=600.0,
+            cota_los_m=9999.0,
+            fresnel_superior_m=9999.0,
+            fresnel_inferior_m=9999.0,
+            altura_arbol_m=5.0,
+        ),
+    ]
+
+    mesh_kml = _build_fresnel_3d_tube_polygons(
+        puntos=stale_points,
+        azimuth_ab_deg=45.0,
+        freq_ghz=5.8,
+        ratio=0.60,
+        num_sides=6,
+        height_a_m=42.0,
+        height_b_m=18.0,
+        lat_a=4.60,
+        lon_a=-74.08,
+        lat_b=4.65,
+        lon_b=-74.04,
+    )
+    # 500 + 42 = 542.00 m AMSL en inicio; 600 + 18 = 618.00 m AMSL en fin
+    assert "-74.080000,4.600000,542.00" in mesh_kml
+    assert "-74.040000,4.650000,618.00" in mesh_kml
+    assert "9999.00" not in mesh_kml
+
+    ptp_req = InstallationReportRequest(
+        project_name="Test KMZ Sync",
+        site_a_name="Sitio A",
+        lat_a=4.60,
+        lon_a=-74.08,
+        height_a_m=42.0,
+        site_b_name="Sitio B",
+        lat_b=4.65,
+        lon_b=-74.04,
+        height_b_m=18.0,
+        frecuencia_ghz=5.8,
+        puntos=stale_points,
+    )
+    kmz_ptp = generate_link_kmz_bytes(ptp_req, None, None, None, None, {})
+    with zipfile.ZipFile(io.BytesIO(kmz_ptp), "r") as zf:
+        doc_kml = zf.read("doc.kml").decode("utf-8")
+    assert "-74.080000,4.600000,542.00" in doc_kml
+    assert "-74.040000,4.650000,618.00" in doc_kml
+    assert "9999.00" not in doc_kml
+
+    chain_req = ChainInstallationReportRequest(
+        project_name="Test Chain KMZ Sync",
+        hops=[
+            ChainHopReportConfig(
+                hop_index=0,
+                site_from_name="Sitio A",
+                lat_a=4.60,
+                lon_a=-74.08,
+                height_a_m=42.0,
+                site_to_name="Sitio B",
+                lat_b=4.65,
+                lon_b=-74.04,
+                height_b_m=18.0,
+                frecuencia_ghz=5.8,
+                puntos=stale_points,
+            )
+        ],
+    )
+    kmz_chain = export_chain_kmz_3d(chain_req, session=sqlite_session)
+    with zipfile.ZipFile(io.BytesIO(kmz_chain), "r") as zf:
+        chain_kml = zf.read("doc.kml").decode("utf-8")
+    assert "-74.080000,4.600000,542.00" in chain_kml
+    assert "-74.040000,4.650000,618.00" in chain_kml
+    assert "9999.00" not in chain_kml
+

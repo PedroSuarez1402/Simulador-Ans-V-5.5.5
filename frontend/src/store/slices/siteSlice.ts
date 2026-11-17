@@ -18,8 +18,10 @@ import {
   cpeToSiteConfig,
   createBlankCpeNode,
   createBlankSite,
+  getRadioRxSensitivity,
   pushMapHistorySnapshot,
   recalculateProfileHeights,
+  resolveHopEquipment,
 } from '../helpers/linkStoreHelpers';
 import { resolveAntennaGainDbi } from '../../utils/rfUtils';
 
@@ -264,6 +266,7 @@ export const createSiteSlice = (set: StoreSet, get: StoreGet): SiteSlice => ({
       pointTreeOverrides: {},
       pointBuildingOverrides: {},
       selectedSampleIndex: null,
+      hopEquipmentByIndex: {},
     });
   },
 
@@ -306,12 +309,18 @@ export const createSiteSlice = (set: StoreSet, get: StoreGet): SiteSlice => ({
     const nextHistory = pushMapHistorySnapshot(state.history, state);
     const nextSites = state.sites.filter((_, idx) => idx !== index);
     const nextHopIdx = Math.min(state.activeHopIndex, nextSites.length - 2);
+    const nextHopEq = resolveHopEquipment(state, nextHopIdx);
 
     set({
       sites: nextSites,
       activeHopIndex: nextHopIdx,
       siteA: nextSites[nextHopIdx],
       siteB: nextSites[nextHopIdx + 1],
+      selectedRadioAId: nextHopEq.radioAId,
+      selectedRadioBId: nextHopEq.radioBId,
+      selectedAntennaAId: nextHopEq.antennaAId,
+      selectedAntennaBId: nextHopEq.antennaBId,
+      symmetricEquipment: nextHopEq.symmetric,
       profile: null,
       budget: null,
       chainProfile: nextSites.length > 2 ? state.chainProfile : null,
@@ -400,11 +409,25 @@ export const createSiteSlice = (set: StoreSet, get: StoreGet): SiteSlice => ({
 
     const nextSiteA = state.sites[index];
     const nextSiteB = state.sites[index + 1];
+    const hopEq = resolveHopEquipment(state, index);
+
+    const radioAObj = state.radios.find((r) => r.id === hopEq.radioAId);
+    const radioBObj = state.radios.find(
+      (r) => r.id === (hopEq.symmetric ? hopEq.radioAId : hopEq.radioBId)
+    );
+    const sensA = getRadioRxSensitivity(radioAObj, state.channelMhz);
+    const sensB = radioBObj ? getRadioRxSensitivity(radioBObj, state.channelMhz) : sensA;
 
     set({
       activeHopIndex: index,
       siteA: nextSiteA,
       siteB: nextSiteB,
+      selectedRadioAId: hopEq.radioAId,
+      selectedRadioBId: hopEq.symmetric ? hopEq.radioAId : hopEq.radioBId,
+      selectedAntennaAId: hopEq.antennaAId,
+      selectedAntennaBId: hopEq.symmetric ? hopEq.antennaAId : hopEq.antennaBId,
+      symmetricEquipment: hopEq.symmetric,
+      rxSensitivityDbm: Math.max(sensA, sensB),
       profile: null,
       budget: null,
       profileError: null,
@@ -474,10 +497,12 @@ export const createSiteSlice = (set: StoreSet, get: StoreGet): SiteSlice => ({
       );
       chainProf.hops = enrichedHops;
 
-      const aA = state.antennas.find((a) => a.id === state.selectedAntennaAId);
-      const aB = state.antennas.find((a) => a.id === state.selectedAntennaBId) || aA;
-
       const hopInputs = chainProf.hops.map((h) => {
+        const hopEq = resolveHopEquipment(state, h.hop_index);
+        const aA = state.antennas.find((a) => a.id === hopEq.antennaAId);
+        const effAntBId = hopEq.symmetric ? hopEq.antennaAId : hopEq.antennaBId;
+        const aB = state.antennas.find((a) => a.id === effAntBId) || aA;
+
         const pts = h.profile.puntos || [];
         const elevFrom = pts.length > 0 ? Number(pts[0].elevacion_terreno_m || 0) : 0;
         const elevTo = pts.length > 0 ? Number(pts[pts.length - 1].elevacion_terreno_m || 0) : 0;
@@ -497,7 +522,7 @@ export const createSiteSlice = (set: StoreSet, get: StoreGet): SiteSlice => ({
           margen_disponibilidad_min_db: state.minFadeMarginDb,
           ancho_canal_mhz: state.channelMhz,
           factor_k: state.factorK,
-          radio_id: state.selectedRadioAId,
+          radio_id: hopEq.radioAId,
         };
       });
 

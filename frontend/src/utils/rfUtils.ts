@@ -97,3 +97,67 @@ export function getDualFadeMargin(
 
   return { favorable, unfavorable, base, lossesDelta };
 }
+
+export type RxSemaphoreTone = 'emerald' | 'amber' | 'red';
+
+export interface RxViabilitySemaphore {
+  code: 'SATURADO' | 'ÓPTIMO' | 'REGULAR' | 'NO ACEPTABLE';
+  tone: RxSemaphoreTone;
+  title: string;
+  containerClass: string;
+  textClass: string;
+  iconClass: string;
+  rxValueClass: string;
+}
+
+/**
+ * Evalúa el semáforo de viabilidad basado en el nivel de recepción (nivel_rx_dbm).
+ */
+export function getRxViabilitySemaphore(nivelRxDbm: number): RxViabilitySemaphore {
+  if (nivelRxDbm > -39.0) {
+    return {
+      code: 'SATURADO',
+      tone: 'red',
+      title: 'SATURADO — Nivel RX superior a -39 dBm (Riesgo de saturación en el receptor)',
+      containerClass:
+        'bg-red-50 dark:bg-red-900/20 border-red-300 dark:border-red-800/70 shadow-sm',
+      textClass: 'text-red-700 dark:text-red-400',
+      iconClass: 'text-red-700 dark:text-red-400',
+      rxValueClass: 'text-rose-700 dark:text-rose-400',
+    };
+  }
+  if (nivelRxDbm >= -49.0) {
+    return {
+      code: 'ÓPTIMO',
+      tone: 'emerald',
+      title: 'ÓPTIMO — Nivel RX dentro del rango ideal (-39 a -49 dBm)',
+      containerClass:
+        'bg-emerald-50 dark:bg-emerald-900/20 border-emerald-300 dark:border-emerald-800/70 shadow-sm',
+      textClass: 'text-emerald-700 dark:text-emerald-400',
+      iconClass: 'text-emerald-700 dark:text-emerald-400',
+      rxValueClass: 'text-emerald-700 dark:text-emerald-400',
+    };
+  }
+  if (nivelRxDbm >= -56.0) {
+    return {
+      code: 'REGULAR',
+      tone: 'amber',
+      title: 'REGULAR — Nivel RX marginal (entre -50 y -56 dBm)',
+      containerClass:
+        'bg-amber-50 dark:bg-amber-900/20 border-amber-300 dark:border-amber-700/70 shadow-sm',
+      textClass: 'text-amber-700 dark:text-amber-400',
+      iconClass: 'text-amber-700 dark:text-amber-400',
+      rxValueClass: 'text-amber-700 dark:text-amber-400',
+    };
+  }
+  return {
+    code: 'NO ACEPTABLE',
+    tone: 'red',
+    title: 'NO ACEPTABLE — Nivel RX por debajo de -56 dBm (Señal insuficiente)',
+    containerClass:
+      'bg-red-50 dark:bg-red-900/20 border-red-300 dark:border-red-800/70 shadow-sm',
+    textClass: 'text-red-700 dark:text-red-400',
+    iconClass: 'text-red-700 dark:text-red-400',
+    rxValueClass: 'text-rose-700 dark:text-rose-400',
+  };
+}

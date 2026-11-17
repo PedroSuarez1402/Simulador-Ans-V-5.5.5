@@ -107,6 +107,18 @@ class InstallationReportRequest(BaseModel):
     # 6. Tabla MCS opcional (si no se envía, el backend la recalcula)
     tabla_mcs: Optional[List[MCSModeResult]] = None
 
+    # 7. Opción para incluir segunda gráfica enfocada en el corredor de Fresnel
+    include_fresnel_focus_chart: bool = Field(
+        default=False,
+        description="Indica si se incluye la gráfica adicional con enfoque en la zona de Fresnel en el PDF",
+    )
+
+    # 8. Opción para incluir mapa geográfico de nodos y trazado del enlace
+    include_geographic_map: bool = Field(
+        default=True,
+        description="Indica si se incluye la vista del mapa geográfico con nodos y enlaces en el PDF",
+    )
+
 
 # =============================================================================
 # ESQUEMAS PARA REPORTE EJECUTIVO Y BOM DE ENLACES ENCADENADOS (MULTI-SALTO)
@@ -163,3 +175,11 @@ class ChainInstallationReportRequest(BaseModel):
 
     hops: List[ChainHopReportConfig] = Field(..., min_length=1)
     bom_items: Optional[List[BOMItemSchema]] = None
+    include_fresnel_focus_chart: bool = Field(
+        default=False,
+        description="Indica si se incluye la gráfica adicional con enfoque en la zona de Fresnel en cada salto del PDF",
+    )
+    include_geographic_map: bool = Field(
+        default=True,
+        description="Indica si se incluye la vista del mapa geográfico consolidado con los nodos y enlaces en el PDF",
+    )

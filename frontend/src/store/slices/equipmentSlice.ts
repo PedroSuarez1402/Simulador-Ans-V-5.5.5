@@ -33,6 +33,7 @@ export const createEquipmentSlice = (set: StoreSet, get: StoreGet): EquipmentSli
   selectedAntennaAId: null,
   selectedAntennaBId: null,
   symmetricEquipment: true,
+  hopEquipmentByIndex: {},
   txPowerDbm: 24.0,
   channelMhz: 80,
   requiredCapacityMbps: 500.0,
@@ -130,12 +131,39 @@ export const createEquipmentSlice = (set: StoreSet, get: StoreGet): EquipmentSli
         );
       }
 
+      let nextHopEquipmentByIndex = state.hopEquipmentByIndex;
+      if (state.topologyMode !== 'PMP' && state.sites.length > 2) {
+        const updatedMap = { ...state.hopEquipmentByIndex };
+        const hopCount = state.sites.length - 1;
+        // Congela en el mapa los saltos aún no editados con la configuración previa antes de alterar el salto activo
+        for (let i = 0; i < hopCount; i++) {
+          if (!updatedMap[i]) {
+            updatedMap[i] = {
+              radioAId: state.selectedRadioAId,
+              radioBId: state.selectedRadioBId,
+              antennaAId: state.selectedAntennaAId,
+              antennaBId: state.selectedAntennaBId,
+              symmetric: state.symmetricEquipment,
+            };
+          }
+        }
+        updatedMap[state.activeHopIndex] = {
+          radioAId: rAId,
+          radioBId: rBId,
+          antennaAId: aAId,
+          antennaBId: aBId,
+          symmetric: isSymmetric,
+        };
+        nextHopEquipmentByIndex = updatedMap;
+      }
+
       return {
         selectedRadioAId: rAId,
         selectedRadioBId: rBId,
         selectedAntennaAId: aAId,
         selectedAntennaBId: aBId,
         symmetricEquipment: isSymmetric,
+        hopEquipmentByIndex: nextHopEquipmentByIndex,
         freqGhz: nextFreq,
         txPowerDbm: nextTxPower,
         channelMhz: nextChannel,
@@ -154,6 +182,9 @@ export const createEquipmentSlice = (set: StoreSet, get: StoreGet): EquipmentSli
       get().recalculatePmp();
     } else {
       get().recalculateBudget();
+      if (get().sites.length > 2) {
+        get().recalculateChain();
+      }
     }
   },
 

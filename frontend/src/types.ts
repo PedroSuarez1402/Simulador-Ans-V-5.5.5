@@ -183,6 +183,8 @@ export interface RFBudgetResponse {
   nivel_rx_dbm: number;
   nivel_rx_target_dbm?: number;
   sensibilidad_rx_dbm: number;
+  ruido_piso_dbm?: number;
+  figura_ruido_db?: number;
   fade_margin_db: number;
   fade_margin_favorable_db?: number;
   fade_margin_desfavorable_db?: number;
@@ -382,6 +384,7 @@ export interface PmpCpeBudgetResult {
   eirp_ap_dbm: number;
   nivel_rx_dbm: number;
   sensibilidad_rx_dbm: number;
+  ruido_piso_dbm?: number;
   fade_margin_db: number;
   fade_margin_favorable_db?: number;
   fade_margin_desfavorable_db?: number;
@@ -413,6 +416,14 @@ export interface EquipmentIdentitySnapshot {
   modelo: string;
 }
 
+export interface HopEquipmentConfig {
+  radioAId: number | null;
+  radioBId: number | null;
+  antennaAId: number | null;
+  antennaBId: number | null;
+  symmetric: boolean;
+}
+
 export interface AnsProjectFile {
   format: 'ANSLINKS_PROJECT';
   version: string;
@@ -435,6 +446,7 @@ export interface AnsProjectFile {
     selectedRadioBId: number | null;
     selectedAntennaAId: number | null;
     selectedAntennaBId: number | null;
+    hopEquipmentByIndex?: Record<number, HopEquipmentConfig>;
     equipmentSnapshots?: {
       radioA?: EquipmentIdentitySnapshot | null;
       radioB?: EquipmentIdentitySnapshot | null;

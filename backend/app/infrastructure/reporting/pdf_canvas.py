@@ -28,9 +28,14 @@ from app.api.v1.schemas.report import (
     InstallationReportRequest,
 )
 from app.api.v1.schemas.rf import RFBudgetRequest
-from app.domain.constants import DEFAULT_K_FACTOR, EARTH_RADIUS_KM
+from app.domain.constants import (
+    DEFAULT_K_FACTOR,
+    DEFAULT_RECEIVER_NOISE_FIGURE_DB,
+    EARTH_RADIUS_KM,
+)
 from app.domain.rf_math import (
     calculate_bearing,
+    calculate_thermal_noise_floor,
     default_rx_sensitivity_for_bw,
     evaluate_rf_budget,
     free_space_path_loss,
@@ -47,6 +52,10 @@ from app.infrastructure.reporting.bom_builder import (
 from app.infrastructure.reporting.chart_renderer import (
     _ensure_hop_profile_points,
     render_profile_chart_png,
+)
+from app.infrastructure.reporting.map_renderer import (
+    render_chain_map_png,
+    render_ptp_map_png,
 )
 
 
@@ -130,9 +139,9 @@ def calculate_antenna_tilt_deg(
     if abs(tilt_deg) < 0.05:
         return 0.0, "0.0° (horizontal)"
     elif tilt_deg > 0:
-        return tilt_deg, f"{tilt_deg:.1f}° (uptilt)"
+        return tilt_deg, f"{tilt_deg:.1f}° (inclinación arriba)"
     else:
-        return tilt_deg, f"{tilt_deg:.1f}° (downtilt)"
+        return tilt_deg, f"{tilt_deg:.1f}° (inclinación abajo)"
 
 
 def estimate_antenna_beamwidth_deg(
@@ -209,6 +218,49 @@ def _build_kv_table(
     return tbl
 
 
+def _build_visual_card(
+    title_text: str,
+    rl_img: RLImage,
+    base_style: ParagraphStyle,
+    width_in: float = 7.25,
+) -> Table:
+    """Construye una tarjeta enmarcada con cabecera azul institucional para gráficas o mapas."""
+    card = Table(
+        [
+            [
+                Paragraph(
+                    f"<b>{title_text}</b>",
+                    ParagraphStyle(
+                        "VisualCardHead",
+                        parent=base_style,
+                        fontName="Helvetica-Bold",
+                        fontSize=9.5,
+                        alignment=TA_CENTER,
+                        textColor=colors.HexColor("#ffffff"),
+                    ),
+                )
+            ],
+            [rl_img],
+        ],
+        colWidths=[width_in * inch],
+    )
+    card.setStyle(
+        TableStyle(
+            [
+                ("BACKGROUND", (0, 0), (0, 0), colors.HexColor("#163a70")),
+                ("LINEBELOW", (0, 0), (0, 0), 0.8, colors.HexColor("#163a70")),
+                ("LINEBELOW", (0, 1), (0, 1), 0.25, colors.HexColor("#e2e8f0")),
+                ("ALIGN", (0, 1), (0, 1), "CENTER"),
+                ("TOPPADDING", (0, 0), (0, 0), 5.5),
+                ("BOTTOMPADDING", (0, 0), (0, 0), 5.5),
+                ("TOPPADDING", (0, 1), (0, 1), 6),
+                ("BOTTOMPADDING", (0, 1), (0, 1), 6),
+            ]
+        )
+    )
+    return card
+
+
 def generate_installation_report_pdf(
     request: InstallationReportRequest,
     radio_a: Optional[Radio],
@@ -220,8 +272,8 @@ def generate_installation_report_pdf(
     """Genera el documento PDF completo del Reporte Ejecutivo de Instalación y BOM (estilo LINKPlanner)."""
     buffer = io.BytesIO()
 
-    report_date = request.report_date or datetime.now().strftime("%d %B %Y")
-    link_name = f"{request.site_a_name} to {request.site_b_name}"
+    report_date = request.report_date or datetime.now().strftime("%d/%m/%Y")
+    link_name = f"{request.site_a_name} a {request.site_b_name}"
 
     dist_km = haversine_distance(request.lat_a, request.lon_a, request.lat_b, request.lon_b)
     if dist_km <= 0.001 and request.puntos and len(request.puntos) > 1:
@@ -255,7 +307,7 @@ def generate_installation_report_pdf(
             1 for p in request.puntos if isinstance(p.status, str) and ("Obstru" in p.status or p.status == "OBSTRUCTED")
         )
 
-    profile_type_str = "Line-of-Sight (LOS Despejado)" if obstructed_pts == 0 else f"Obstructed ({obstructed_pts} pts)"
+    profile_type_str = "Línea de Vista (LOS Despejado)" if obstructed_pts == 0 else f"Obstruido ({obstructed_pts} pts)"
 
     radio_a_model = f"{radio_a.fabricante} {radio_a.modelo}" if radio_a else "Radio PTP 5 GHz Conectorizado"
     radio_b_model = (
@@ -304,6 +356,14 @@ def generate_installation_report_pdf(
     dir_mbps = round(cap_neta_mbps / 2.0, 2)
     eirp_a_dbm = float(budget_data.get("eirp_a_dbm", request.potencia_tx_dbm + gain_a))
     link_loss_db = round(fspl_db + request.perdidas_adicionales_db, 2)
+    noise_figure_db = float(budget_data.get("figura_ruido_db", DEFAULT_RECEIVER_NOISE_FIGURE_DB))
+    noise_floor_dbm = float(
+        budget_data.get(
+            "ruido_piso_dbm",
+            calculate_thermal_noise_floor(request.ancho_canal_mhz, noise_figure_db),
+        )
+    )
+    snr_db = round(rx_dbm - noise_floor_dbm, 2)
 
     if request.bom_items is not None:
         bom_list: List[BOMItemSchema] = request.bom_items
@@ -438,9 +498,9 @@ def generate_installation_report_pdf(
     story.append(banner_tbl)
     story.append(Spacer(1, 0.32 * inch))
 
-    story.append(Paragraph(f"Project {request.project_name}", title_style))
-    story.append(Paragraph(f"Link {link_name}", subtitle_style))
-    story.append(Paragraph("ANSLINKS Installation Report", subtitle_style))
+    story.append(Paragraph(f"Proyecto {request.project_name}", title_style))
+    story.append(Paragraph(f"Enlace {link_name}", subtitle_style))
+    story.append(Paragraph("Reporte Ejecutivo de Instalación ANSLINKS", subtitle_style))
     story.append(Spacer(1, 0.08 * inch))
     story.append(Paragraph(report_date, date_style))
 
@@ -448,10 +508,10 @@ def generate_installation_report_pdf(
     info_style_l = ParagraphStyle("InfoL", parent=note_style, alignment=TA_LEFT)
     contact_rows = [
         ["", Paragraph(f"<b>{request.engineer_name}</b>", info_style_l)],
-        [Paragraph("Organization:", info_style_r), Paragraph(request.organization, info_style_l)],
-        [Paragraph("Client / Project:", info_style_r), Paragraph(request.client_name, info_style_l)],
-        [Paragraph("Phone:", info_style_r), Paragraph(request.phone, info_style_l)],
-        [Paragraph("Email:", info_style_r), Paragraph(request.email, info_style_l)],
+        [Paragraph("Organización:", info_style_r), Paragraph(request.organization, info_style_l)],
+        [Paragraph("Cliente / Proyecto:", info_style_r), Paragraph(request.client_name, info_style_l)],
+        [Paragraph("Teléfono:", info_style_r), Paragraph(request.phone, info_style_l)],
+        [Paragraph("Correo:", info_style_r), Paragraph(request.email, info_style_l)],
     ]
     contact_tbl = Table(contact_rows, colWidths=[2.6 * inch, 4.3 * inch])
     contact_tbl.setStyle(
@@ -509,28 +569,32 @@ def generate_installation_report_pdf(
     f_min_mhz = int(round((request.frecuencia_ghz - 0.075) * 1000))
     f_max_mhz = int(round((request.frecuencia_ghz + 0.075) * 1000))
     summary_rows = [
-        ("Link Name", link_name),
-        ("Profile Type", profile_type_str),
-        ("Equipment Type", radio_a_model),
-        ("Fresnel Zone Clearance", f"{min_clearance_m:.1f} meters"),
-        ("Link Distance", f"{dist_km:.3f} kilometers"),
-        ("Free Space Path Loss", f"{fspl_db:.2f} dB"),
-        ("Excess / Additional Path Loss", f"{request.perdidas_adicionales_db:.2f} dB"),
+        ("Nombre del Enlace", link_name),
+        ("Tipo de Perfil", profile_type_str),
+        ("Tipo de Equipo", radio_a_model),
+        ("Despeje Zona de Fresnel", f"{min_clearance_m:.1f} metros"),
+        ("Distancia del Enlace", f"{dist_km:.3f} kilómetros"),
+        ("Pérdida en Espacio Libre (FSPL)", f"{fspl_db:.2f} dB"),
+        ("Pérdidas Adicionales / Exceso", f"{request.perdidas_adicionales_db:.2f} dB"),
         (
-            "User IP Throughput Expectation Aggregate",
-            f"Aggregate {cap_neta_mbps:.2f} Mbps ({dir_mbps:.2f} Mbps/dir) in {mcs_mode}",
+            "Capacidad IP Agregada Esperada",
+            f"Agregado {cap_neta_mbps:.2f} Mbps ({dir_mbps:.2f} Mbps/sentido) en {mcs_mode}",
         ),
-        ("RF Frequency Band", f"{request.frecuencia_ghz:.2f} GHz ({f_min_mhz} to {f_max_mhz} MHz)"),
-        ("RF Channel Bandwidth", f"{request.ancho_canal_mhz} MHz"),
+        ("Banda de Frecuencia RF", f"{request.frecuencia_ghz:.2f} GHz ({f_min_mhz} a {f_max_mhz} MHz)"),
+        ("Ancho de Canal RF", f"{request.ancho_canal_mhz} MHz"),
         (
-            "Annual Availability (ITU-R P.530-17)",
+            "Relación Señal a Ruido (SNR)",
+            f"{snr_db:.2f} dB (RX {rx_dbm:.2f} dBm − Ruido de Piso {noise_floor_dbm:.2f} dBm, NF {noise_figure_db:.1f} dB)",
+        ),
+        (
+            "Disponibilidad Anual (ITU-R P.530-17)",
             f"{avail_pct:.4f}% — {status_99_99_str} "
             f"(Fade Margin Muy Favorable +{request.perdidas_adicionales_db:.1f} dB: {fade_margin_favorable_db:.2f} dB / "
             f"Poco Favorable -{request.perdidas_adicionales_db:.1f} dB: {fade_margin_desfavorable_db:.2f} dB | "
             f"Req 99.99%: {req_margin_db:.2f} dB)",
         ),
     ]
-    story.append(_build_kv_table("Summary", summary_rows))
+    story.append(_build_kv_table("Resumen del Enlace", summary_rows))
     story.append(PageBreak())
 
     png_bytes = render_profile_chart_png(
@@ -545,202 +609,184 @@ def generate_installation_report_pdf(
     )
     chart_buf = io.BytesIO(png_bytes)
     rl_img = RLImage(chart_buf, width=7.25 * inch, height=4.28 * inch)
+    story.append(_build_visual_card("Perfil Topográfico del Enlace", rl_img, styles["Normal"]))
 
-    profile_box = Table(
-        [
-            [
-                Paragraph(
-                    "<b>Path Profile</b>",
-                    ParagraphStyle("PPHead", parent=styles["Normal"], fontName="Helvetica-Bold", fontSize=9.5, alignment=TA_CENTER, textColor=colors.HexColor("#ffffff")),
-                )
-            ],
-            [rl_img],
-        ],
-        colWidths=[7.25 * inch],
-    )
-    profile_box.setStyle(
-        TableStyle(
-            [
-                ("BACKGROUND", (0, 0), (0, 0), colors.HexColor("#163a70")),
-                ("LINEBELOW", (0, 0), (0, 0), 0.8, colors.HexColor("#163a70")),
-                ("LINEBELOW", (0, 1), (0, 1), 0.25, colors.HexColor("#e2e8f0")),
-                ("ALIGN", (0, 1), (0, 1), "CENTER"),
-                ("TOPPADDING", (0, 0), (0, 0), 5.5),
-                ("BOTTOMPADDING", (0, 0), (0, 0), 5.5),
-                ("TOPPADDING", (0, 1), (0, 1), 6),
-                ("BOTTOMPADDING", (0, 1), (0, 1), 6),
-            ]
+    fresnel_chart_buf = None
+    if getattr(request, "include_fresnel_focus_chart", False):
+        story.append(Spacer(1, 0.12 * inch))
+
+        fresnel_png_bytes = render_profile_chart_png(
+            puntos=request.puntos,
+            site_a_name=request.site_a_name,
+            site_b_name=request.site_b_name,
+            height_a_m=request.height_a_m,
+            height_b_m=request.height_b_m,
+            factor_k=request.factor_k,
+            width=2200,
+            height=1150,
+            focus_fresnel=True,
         )
-    )
-    story.append(profile_box)
-    story.append(Spacer(1, 0.12 * inch))
-
-    fresnel_png_bytes = render_profile_chart_png(
-        puntos=request.puntos,
-        site_a_name=request.site_a_name,
-        site_b_name=request.site_b_name,
-        height_a_m=request.height_a_m,
-        height_b_m=request.height_b_m,
-        factor_k=request.factor_k,
-        width=2200,
-        height=1150,
-        focus_fresnel=True,
-    )
-    fresnel_chart_buf = io.BytesIO(fresnel_png_bytes)
-    rl_fresnel_img = RLImage(fresnel_chart_buf, width=7.25 * inch, height=3.79 * inch)
-
-    fresnel_box = Table(
-        [
-            [
-                Paragraph(
-                    "<b>Fresnel Zone Detail (Focused LOS Corridor)</b>",
-                    ParagraphStyle("PPFresnelHead", parent=styles["Normal"], fontName="Helvetica-Bold", fontSize=9.5, alignment=TA_CENTER, textColor=colors.HexColor("#ffffff")),
-                )
-            ],
-            [rl_fresnel_img],
-        ],
-        colWidths=[7.25 * inch],
-    )
-    fresnel_box.setStyle(
-        TableStyle(
-            [
-                ("BACKGROUND", (0, 0), (0, 0), colors.HexColor("#163a70")),
-                ("LINEBELOW", (0, 0), (0, 0), 0.8, colors.HexColor("#163a70")),
-                ("LINEBELOW", (0, 1), (0, 1), 0.25, colors.HexColor("#e2e8f0")),
-                ("ALIGN", (0, 1), (0, 1), "CENTER"),
-                ("TOPPADDING", (0, 0), (0, 0), 5.5),
-                ("BOTTOMPADDING", (0, 0), (0, 0), 5.5),
-                ("TOPPADDING", (0, 1), (0, 1), 6),
-                ("BOTTOMPADDING", (0, 1), (0, 1), 6),
-            ]
+        fresnel_chart_buf = io.BytesIO(fresnel_png_bytes)
+        rl_fresnel_img = RLImage(fresnel_chart_buf, width=7.25 * inch, height=3.79 * inch)
+        story.append(
+            _build_visual_card(
+                "Detalle de Zona de Fresnel (Enfoque Corredor LOS)",
+                rl_fresnel_img,
+                styles["Normal"],
+            )
         )
-    )
-    story.append(fresnel_box)
+
+    map_buf = None
+    if getattr(request, "include_geographic_map", True):
+        story.append(Spacer(1, 0.14 * inch))
+        map_png_bytes = render_ptp_map_png(
+            site_a_name=request.site_a_name,
+            lat_a=request.lat_a,
+            lon_a=request.lon_a,
+            site_b_name=request.site_b_name,
+            lat_b=request.lat_b,
+            lon_b=request.lon_b,
+            dist_km=dist_km,
+            az_ab=az_ab,
+            width=2200,
+            height=1140,
+        )
+        map_buf = io.BytesIO(map_png_bytes)
+        rl_map_img = RLImage(map_buf, width=7.25 * inch, height=3.76 * inch)
+        story.append(
+            _build_visual_card(
+                "Mapa Geográfico del Enlace (Ubicación de Nodos y Trazado)",
+                rl_map_img,
+                styles["Normal"],
+            )
+        )
+
     story.append(Spacer(1, 0.16 * inch))
 
     link_cfg_rows = [
-        ("PTP Mode", "PTP (Point-to-Point)"),
-        ("Bandwidth", f"{request.ancho_canal_mhz} MHz"),
-        ("DL/UL Ratio", "50/50"),
-        ("Frame Period", "5 ms"),
-        ("Maximum Mod Mode", f"{mcs_mode} ({modulacion_str} Dual)"),
-        ("Master (Sitio A)", request.site_a_name),
-        ("Slave (Sitio B)", request.site_b_name),
+        ("Modo PTP", "PTP (Punto a Punto)"),
+        ("Ancho de Banda", f"{request.ancho_canal_mhz} MHz"),
+        ("Relación Señal a Ruido (SNR)", f"{snr_db:.2f} dB"),
+        ("Relación DL/UL", "50/50"),
+        ("Período de Trama", "5 ms"),
+        ("Modo de Modulación Máximo", f"{mcs_mode} ({modulacion_str} Dual)"),
+        ("Maestro (Sitio A)", request.site_a_name),
+        ("Esclavo (Sitio B)", request.site_b_name),
     ]
-    story.append(_build_kv_table("Link Configuration", link_cfg_rows))
+    story.append(_build_kv_table("Configuración del Enlace", link_cfg_rows))
     story.append(Spacer(1, 0.16 * inch))
 
     story.append(_build_bom_table(bom_list))
     story.append(Spacer(1, 0.16 * inch))
 
     phys_a_part1 = [
-        ("Link Name", link_name),
-        ("Latitude", f"{format_dms(request.lat_a, True)} ({request.lat_a:.6f}°)"),
-        ("Longitude", f"{format_dms(request.lon_a, False)} ({request.lon_a:.6f}°)"),
-        ("Site Elevation", f"{elev_a_amsl:.0f} meters AMSL"),
-        ("Equipment Type", radio_a_model),
-        ("Platform Variant", "Connectorized"),
-        ("Antenna Type", ant_a_name),
+        ("Nombre del Enlace", link_name),
+        ("Latitud", f"{format_dms(request.lat_a, True)} ({request.lat_a:.6f}°)"),
+        ("Longitud", f"{format_dms(request.lon_a, False)} ({request.lon_a:.6f}°)"),
+        ("Elevación del Sitio", f"{elev_a_amsl:.0f} metros SNMM"),
+        ("Tipo de Equipo", radio_a_model),
+        ("Variante de Plataforma", "Conectorizado"),
+        ("Tipo de Antena", ant_a_name),
     ]
-    story.append(_build_kv_table(f"Physical Installation Notes for {request.site_a_name}", phys_a_part1))
+    story.append(_build_kv_table(f"Notas de Instalación Física — {request.site_a_name}", phys_a_part1))
     story.append(PageBreak())
 
     phys_a_part2 = [
-        ("Antenna Beamwidth", f"{bw_a_deg:.1f}°"),
-        ("Antenna Gain", f"{gain_a:.2f} dBi"),
-        ("Antenna Height (Sobre Torre)", f"{request.height_a_m:.1f} m"),
-        ("Antenna Tilt Angle (Elevación)", tilt_ab_str),
+        ("Apertura de Haz (Beamwidth)", f"{bw_a_deg:.1f}°"),
+        ("Ganancia de Antena", f"{gain_a:.2f} dBi"),
+        ("Altura de Antena (Sobre Torre)", f"{request.height_a_m:.1f} m"),
+        ("Ángulo de Inclinación (Tilt)", tilt_ab_str),
         (
-            f"Bearing (Azimut) to {request.site_b_name}",
-            f"{az_ab:.2f}° from True North<br/>{mag_ab:.2f}° from Magnetic North",
+            f"Azimut hacia {request.site_b_name}",
+            f"{az_ab:.2f}° Norte Verdadero<br/>{mag_ab:.2f}° Norte Magnético",
         ),
-        ("Magnetic Declination", f"{decl_a:.2f}° W ±0.31° changing by 0.18° W per year"),
-        ("Cable / Connector Loss", f"{request.perdidas_adicionales_db / 2.0:.1f} dB"),
+        ("Declinación Magnética", f"{decl_a:.2f}° O ±0.31° variación de 0.18° O por año"),
+        ("Pérdida por Cable / Conectores", f"{request.perdidas_adicionales_db / 2.0:.1f} dB"),
     ]
-    story.append(_build_kv_table(f"Physical Installation Notes for {request.site_a_name} (continued)", phys_a_part2))
+    story.append(_build_kv_table(f"Notas de Instalación Física — {request.site_a_name} (continuación)", phys_a_part2))
     story.append(Spacer(1, 0.18 * inch))
 
     phys_b_rows = [
-        ("Link Name", link_name),
-        ("Latitude", f"{format_dms(request.lat_b, True)} ({request.lat_b:.6f}°)"),
-        ("Longitude", f"{format_dms(request.lon_b, False)} ({request.lon_b:.6f}°)"),
-        ("Site Elevation", f"{elev_b_amsl:.0f} meters AMSL"),
-        ("Equipment Type", radio_b_model),
-        ("Platform Variant", "Connectorized"),
-        ("Antenna Type", ant_b_name),
-        ("Antenna Beamwidth", f"{bw_b_deg:.1f}°"),
-        ("Antenna Gain", f"{gain_b:.2f} dBi"),
-        ("Antenna Height (Sobre Torre)", f"{request.height_b_m:.1f} m"),
-        ("Antenna Tilt Angle (Elevación)", tilt_ba_str),
+        ("Nombre del Enlace", link_name),
+        ("Latitud", f"{format_dms(request.lat_b, True)} ({request.lat_b:.6f}°)"),
+        ("Longitud", f"{format_dms(request.lon_b, False)} ({request.lon_b:.6f}°)"),
+        ("Elevación del Sitio", f"{elev_b_amsl:.0f} metros SNMM"),
+        ("Tipo de Equipo", radio_b_model),
+        ("Variante de Plataforma", "Conectorizado"),
+        ("Tipo de Antena", ant_b_name),
+        ("Apertura de Haz (Beamwidth)", f"{bw_b_deg:.1f}°"),
+        ("Ganancia de Antena", f"{gain_b:.2f} dBi"),
+        ("Altura de Antena (Sobre Torre)", f"{request.height_b_m:.1f} m"),
+        ("Ángulo de Inclinación (Tilt)", tilt_ba_str),
         (
-            f"Bearing (Azimut) to {request.site_a_name}",
-            f"{az_ba:.2f}° from True North<br/>{mag_ba:.2f}° from Magnetic North",
+            f"Azimut hacia {request.site_a_name}",
+            f"{az_ba:.2f}° Norte Verdadero<br/>{mag_ba:.2f}° Norte Magnético",
         ),
-        ("Magnetic Declination", f"{decl_b:.2f}° W ±0.31° changing by 0.18° W per year"),
-        ("Cable / Connector Loss", f"{request.perdidas_adicionales_db / 2.0:.1f} dB"),
+        ("Declinación Magnética", f"{decl_b:.2f}° O ±0.31° variación de 0.18° O por año"),
+        ("Pérdida por Cable / Conectores", f"{request.perdidas_adicionales_db / 2.0:.1f} dB"),
     ]
-    story.append(_build_kv_table(f"Physical Installation Notes for {request.site_b_name}", phys_b_rows))
+    story.append(_build_kv_table(f"Notas de Instalación Física — {request.site_b_name}", phys_b_rows))
     story.append(Spacer(1, 0.18 * inch))
 
     comm_a_rows = [
-        ("Radio Mode", "Access Point / Master"),
-        ("Driver Mode", "TDD PTP"),
-        ("Country", "Colombia / Other"),
-        ("Max Range", f"{max(1, int(math.ceil(dist_km + 1.0)))} kilometers"),
-        ("Range Unit", "kilometers"),
-        ("Link Name", request.site_a_name),
-        ("Antenna Gain", f"{gain_a:.1f} dBi"),
-        ("Slave Module Target Receive Level", f"{rx_target_dbm:.0f} dBm"),
-        ("Downlink/Uplink Ratio", "50/50"),
-        ("Guard Interval", "Short"),
-        ("Channel Bandwidth", f"{request.ancho_canal_mhz} MHz"),
-        ("Transmitter Power", f"{request.potencia_tx_dbm:.1f} dBm"),
-        ("Frame Period", "5 ms"),
-        ("Downlink Max Rate", f"{mcs_mode} ({modulacion_str} Dual)"),
-        ("Device Latitude (degrees)", format_decimal_cardinal(request.lat_a, True)),
-        ("Device Longitude (degrees)", format_decimal_cardinal(request.lon_a, False)),
+        ("Modo de Radio", "Punto de Acceso / Maestro"),
+        ("Modo de Driver", "TDD PTP"),
+        ("País", "Colombia / Otro"),
+        ("Alcance Máximo", f"{max(1, int(math.ceil(dist_km + 1.0)))} kilómetros"),
+        ("Unidad de Distancia", "kilómetros"),
+        ("Nombre del Enlace", request.site_a_name),
+        ("Ganancia de Antena", f"{gain_a:.1f} dBi"),
+        ("Nivel RX Objetivo del Esclavo", f"{rx_target_dbm:.0f} dBm"),
+        ("Relación Downlink/Uplink", "50/50"),
+        ("Intervalo de Guarda", "Corto"),
+        ("Ancho de Canal", f"{request.ancho_canal_mhz} MHz"),
+        ("Potencia de Transmisión", f"{request.potencia_tx_dbm:.1f} dBm"),
+        ("Período de Trama", "5 ms"),
+        ("Tasa Máxima Downlink", f"{mcs_mode} ({modulacion_str} Dual)"),
+        ("Latitud del Dispositivo (grados)", format_decimal_cardinal(request.lat_a, True)),
+        ("Longitud del Dispositivo (grados)", format_decimal_cardinal(request.lon_a, False)),
     ]
-    story.append(_build_kv_table(f"Radio Commissioning Notes for {request.site_a_name}", comm_a_rows))
+    story.append(_build_kv_table(f"Notas de Comisionamiento de Radio — {request.site_a_name}", comm_a_rows))
     story.append(PageBreak())
 
     comm_a_cont = [
-        ("Device Height (meters)", f"{elev_a_amsl + request.height_a_m:.1f} m AMSL"),
-        ("Predicted Receive Power", f"{rx_target_dbm:.0f} dBm ± 5 dB while aligning ({rx_dbm:.2f} dBm)"),
-        ("Predicted Link Loss", f"{link_loss_db:.2f} dB ± 5.00 dB"),
+        ("Altura del Dispositivo (metros)", f"{elev_a_amsl + request.height_a_m:.1f} m SNMM"),
+        ("Potencia RX Predicha", f"{rx_target_dbm:.0f} dBm ± 5 dB al alinear ({rx_dbm:.2f} dBm)"),
+        ("Pérdida de Enlace Predicha", f"{link_loss_db:.2f} dB ± 5.00 dB"),
     ]
-    story.append(_build_kv_table(f"Radio Commissioning Notes for {request.site_a_name} (continued)", comm_a_cont))
+    story.append(_build_kv_table(f"Notas de Comisionamiento de Radio — {request.site_a_name} (continuación)", comm_a_cont))
     story.append(Spacer(1, 0.16 * inch))
 
     comm_b_rows = [
-        ("Radio Mode", "Slave / Estación Remota"),
-        ("Driver Mode", "TDD"),
-        ("Max Tx Power", "Manual / Auto"),
-        ("Antenna Gain", f"{gain_b:.1f} dBi"),
-        ("Transmitter Power", f"{request.potencia_tx_dbm:.1f} dBm"),
-        ("Uplink Max Rate", f"{mcs_mode} ({modulacion_str} Dual)"),
-        ("Device Name", request.site_b_name),
-        ("Device Latitude (degrees)", format_decimal_cardinal(request.lat_b, True)),
-        ("Device Longitude (degrees)", format_decimal_cardinal(request.lon_b, False)),
-        ("Device Height (meters)", f"{elev_b_amsl + request.height_b_m:.1f} m AMSL"),
-        ("Predicted Receive Power", f"{rx_target_dbm:.0f} dBm ± 5 dB while aligning ({rx_dbm:.2f} dBm)"),
-        ("Predicted Link Loss", f"{link_loss_db:.2f} dB ± 5.00 dB"),
+        ("Modo de Radio", "Esclavo / Estación Remota"),
+        ("Modo de Driver", "TDD"),
+        ("Potencia TX Máxima", "Manual / Automático"),
+        ("Ganancia de Antena", f"{gain_b:.1f} dBi"),
+        ("Potencia de Transmisión", f"{request.potencia_tx_dbm:.1f} dBm"),
+        ("Tasa Máxima Uplink", f"{mcs_mode} ({modulacion_str} Dual)"),
+        ("Nombre del Dispositivo", request.site_b_name),
+        ("Latitud del Dispositivo (grados)", format_decimal_cardinal(request.lat_b, True)),
+        ("Longitud del Dispositivo (grados)", format_decimal_cardinal(request.lon_b, False)),
+        ("Altura del Dispositivo (metros)", f"{elev_b_amsl + request.height_b_m:.1f} m SNMM"),
+        ("Potencia RX Predicha", f"{rx_target_dbm:.0f} dBm ± 5 dB al alinear ({rx_dbm:.2f} dBm)"),
+        ("Pérdida de Enlace Predicha", f"{link_loss_db:.2f} dB ± 5.00 dB"),
     ]
-    story.append(_build_kv_table(f"Radio Commissioning Notes for {request.site_b_name}", comm_b_rows))
+    story.append(_build_kv_table(f"Notas de Comisionamiento de Radio — {request.site_b_name}", comm_b_rows))
     story.append(Spacer(1, 0.16 * inch))
 
     reg_rows = [
-        ("Country", "Colombia (ANE) / Other"),
-        ("Band", f"{request.frecuencia_ghz:.1f} GHz"),
-        ("Max EIRP", f"{eirp_a_dbm:.1f} dBm"),
-        ("Output Power", f"{request.potencia_tx_dbm:.1f} dBm"),
+        ("País", "Colombia (ANE) / Otro"),
+        ("Banda", f"{request.frecuencia_ghz:.1f} GHz"),
+        ("EIRP Máximo", f"{eirp_a_dbm:.1f} dBm"),
+        ("Potencia de Salida", f"{request.potencia_tx_dbm:.1f} dBm"),
     ]
-    story.append(_build_kv_table("Regulatory Conditions", reg_rows))
+    story.append(_build_kv_table("Condiciones Regulatorias", reg_rows))
     story.append(Spacer(1, 0.16 * inch))
 
-    story.append(Paragraph("<b>Installation Instruction (Protocolo de Alineación en Campo)</b>", bold_note_style))
+    story.append(Paragraph("<b>Instrucciones de Instalación (Protocolo de Alineación en Campo)</b>", bold_note_style))
     story.append(
         Paragraph(
-            "Perform the following checks during the installation (Verifique los siguientes pasos durante el montaje en torre):",
+            "Verifique los siguientes pasos durante el montaje en torre:",
             note_style,
         )
     )
@@ -758,9 +804,9 @@ def generate_installation_report_pdf(
     story.append(Spacer(1, 0.12 * inch))
 
     perf_a_rows = [
-        ("Frame Size", "1518 Bytes"),
-        ("Mean IP Throughput Predicted (Per Direction / Aggregate)", f"{dir_mbps:.2f} Mbps ({cap_neta_mbps:.2f} Mbps Aggregate)"),
-        ("Mean IP Throughput Required", f"{request.capacidad_requerida_mbps:.2f} Mbps"),
+        ("Tamaño de Trama", "1518 Bytes"),
+        ("Throughput IP Promedio Predicho (Por Sentido / Agregado)", f"{dir_mbps:.2f} Mbps ({cap_neta_mbps:.2f} Mbps Agregado)"),
+        ("Throughput IP Requerido", f"{request.capacidad_requerida_mbps:.2f} Mbps"),
         (
             "Fade Margin (Muy Favorable / Poco Favorable vs Req 99.99%)",
             f"+{request.perdidas_adicionales_db:.1f} dB: {fade_margin_favorable_db:.2f} dB / "
@@ -768,18 +814,18 @@ def generate_installation_report_pdf(
             f"(Req: {req_margin_db:.2f} dB)",
         ),
         (
-            "Minimum IP Throughput Availability Predicted",
-            f"{avail_pct:.4f}% (unavailable for {downtime_sec} secs/year ≈ {downtime_min:.2f} min/year)",
+            "Disponibilidad Mínima de Throughput IP Predicha",
+            f"{avail_pct:.4f}% (indisponible {downtime_sec} seg/año ≈ {downtime_min:.2f} min/año)",
         ),
     ]
-    story.append(_build_kv_table(f"{request.site_a_name} Performance *", perf_a_rows))
+    story.append(_build_kv_table(f"Rendimiento — {request.site_a_name} *", perf_a_rows))
     story.append(PageBreak())
 
-    story.append(_build_kv_table(f"{request.site_b_name} Performance *", perf_a_rows))
+    story.append(_build_kv_table(f"Rendimiento — {request.site_b_name} *", perf_a_rows))
     story.append(Spacer(1, 0.10 * inch))
     story.append(
         Paragraph(
-            "* Multipath availability calculated using ITU-R P.530-17:  "
+            "* Disponibilidad por multitrayecto calculada mediante ITU-R P.530-17:  "
             "P<sub>0</sub> = K<sub>geo</sub> · d<sup>3</sup> · f · 10<sup>-A/10</sup> "
             f"(Umbral estricto ≥ 99.99% requiere Fade Margin ≥ {req_margin_db:.1f} dB).",
             note_style,
@@ -811,9 +857,9 @@ def generate_installation_report_pdf(
 
     mcs_rows: List[List[Any]] = [
         [
-            Paragraph("Mode<br/>(MCS / QAM)", th_center),
-            Paragraph("Max Aggregate<br/>User IP<br/>Throughput<br/>(Mbps)", th_center),
-            Paragraph("Max User IP<br/>Throughput in<br/>Either Direction<br/>(Mbps)", th_center),
+            Paragraph("Modo<br/>(MCS / QAM)", th_center),
+            Paragraph("Throughput IP<br/>Agregado Máx.<br/>(Mbps)", th_center),
+            Paragraph("Throughput IP<br/>Máx. por Sentido<br/>(Mbps)", th_center),
             Paragraph(f"<b>{request.site_a_name}</b>", th_center),
             "",
             "",
@@ -826,11 +872,11 @@ def generate_installation_report_pdf(
             "",
             "",
             Paragraph("Fade<br/>Margin<br/>(dB)", th_center),
-            Paragraph("IP Throughput<br/>Availability<br/>(%) *", th_center),
-            Paragraph("Receive<br/>time in<br/>Mode (%)", th_center),
+            Paragraph("Disponibilidad<br/>Throughput IP<br/>(%) *", th_center),
+            Paragraph("Tiempo RX<br/>en Modo (%)", th_center),
             Paragraph("Fade<br/>Margin<br/>(dB)", th_center),
-            Paragraph("IP Throughput<br/>Availability<br/>(%) *", th_center),
-            Paragraph("Receive<br/>time in<br/>Mode (%)", th_center),
+            Paragraph("Disponibilidad<br/>Throughput IP<br/>(%) *", th_center),
+            Paragraph("Tiempo RX<br/>en Modo (%)", th_center),
         ],
     ]
 
@@ -961,7 +1007,7 @@ def generate_installation_report_pdf(
 
             canvas.setFont("Helvetica", 8.5)
             canvas.setFillColor(colors.HexColor("#111827"))
-            canvas.drawRightString(w - 0.6 * inch, h - 0.48 * inch, f"Project {request.project_name[:58]}")
+            canvas.drawRightString(w - 0.6 * inch, h - 0.48 * inch, f"Proyecto {request.project_name[:58]}")
 
             canvas.setStrokeColor(colors.HexColor("#cbd5e1"))
             canvas.setLineWidth(0.6)
@@ -971,11 +1017,11 @@ def generate_installation_report_pdf(
             canvas.setFillColor(colors.HexColor("#374151"))
             canvas.drawString(0.6 * inch, 0.42 * inch, report_date)
             canvas.drawString(0.6 * inch, 0.28 * inch, "ANSLINKS v5.5.5")
-            canvas.drawRightString(w - 0.6 * inch, 0.42 * inch, f"Page {page_num} of 5")
+            canvas.drawRightString(w - 0.6 * inch, 0.42 * inch, f"Página {page_num}")
         else:
             canvas.setFont("Helvetica", 8.2)
             canvas.setFillColor(colors.HexColor("#374151"))
-            canvas.drawCentredString(w / 2.0, 0.42 * inch, "Page 1 of 5")
+            canvas.drawCentredString(w / 2.0, 0.42 * inch, "Página 1")
 
         canvas.restoreState()
 
@@ -989,7 +1035,13 @@ def generate_installation_report_pdf(
         except Exception:
             pass
         try:
-            fresnel_chart_buf.close()
+            if fresnel_chart_buf is not None:
+                fresnel_chart_buf.close()
+        except Exception:
+            pass
+        try:
+            if map_buf is not None:
+                map_buf.close()
         except Exception:
             pass
 
@@ -1197,9 +1249,28 @@ def generate_chain_installation_report_pdf(
         ("Contacto de Ingeniería", f"{request.phone} | {request.email}"),
     ]
     story.append(_build_kv_table(f"Métricas de Rendimiento Global ({topo_type_label})", metrics_kv))
-    story.append(PageBreak())
 
     chart_buffers_to_close = []
+    if getattr(request, "include_geographic_map", True):
+        story.append(Spacer(1, 0.14 * inch))
+        chain_map_bytes = render_chain_map_png(
+            hops=request.hops,
+            is_pmp=is_pmp,
+            width=2200,
+            height=1180,
+        )
+        chain_map_buf = io.BytesIO(chain_map_bytes)
+        chart_buffers_to_close.append(chain_map_buf)
+        chain_map_img = RLImage(chain_map_buf, width=7.25 * inch, height=3.89 * inch)
+        map_title = (
+            "Mapa Geográfico del Sector PMP (Estación Base, Suscriptores y Trazados)"
+            if is_pmp
+            else "Mapa Geográfico de la Red Multi-Salto (Nodos y Trazado de Enlaces)"
+        )
+        story.append(_build_visual_card(map_title, chain_map_img, styles["Normal"]))
+
+    story.append(PageBreak())
+
     for idx_h, h in enumerate(request.hops):
         hop_pts = resolved_hops_points[idx_h]
         hop_header_label = f"Enlace {idx_h + 1} (AP ➔ CPE): {h.site_from_name} ➔ {h.site_to_name}" if is_pmp else f"Salto {h.hop_index + 1}: {h.site_from_name} ➔ {h.site_to_name}"
@@ -1226,6 +1297,24 @@ def generate_chain_installation_report_pdf(
         img = RLImage(c_buf, width=7.25 * inch, height=5.34 * inch)
         story.append(img)
         story.append(Spacer(1, 0.08 * inch))
+
+        if getattr(request, "include_fresnel_focus_chart", False):
+            fresnel_hop_bytes = render_profile_chart_png(
+                puntos=hop_pts,
+                site_a_name=h.site_from_name,
+                site_b_name=h.site_to_name,
+                height_a_m=h.height_a_m,
+                height_b_m=h.height_b_m,
+                factor_k=h.factor_k,
+                width=2200,
+                height=1150,
+                focus_fresnel=True,
+            )
+            c_fresnel_buf = io.BytesIO(fresnel_hop_bytes)
+            chart_buffers_to_close.append(c_fresnel_buf)
+            fresnel_hop_img = RLImage(c_fresnel_buf, width=7.25 * inch, height=3.79 * inch)
+            story.append(fresnel_hop_img)
+            story.append(Spacer(1, 0.08 * inch))
 
         hop_d_km = haversine_distance(h.lat_a, h.lon_a, h.lat_b, h.lon_b)
         if hop_d_km <= 0.001 and hop_pts and len(hop_pts) > 1:
@@ -1288,6 +1377,10 @@ def generate_chain_installation_report_pdf(
                 f"(Disp. ITU-R: {hop_budget.disponibilidad_estimada_pct:.4f}%)",
             ),
             ("Frecuencia / Canal", f"{h.frecuencia_ghz:.2f} GHz / {h.ancho_canal_mhz} MHz"),
+            (
+                "Relación Señal a Ruido (SNR)",
+                f"{(hop_rx_dbm - hop_budget.ruido_piso_dbm):.2f} dB",
+            ),
             ("Potencia TX / Pérdidas Extra", f"{h.potencia_tx_dbm:.1f} dBm / {h.perdidas_adicionales_db:.1f} dB"),
             (origin_label, f"{h.site_from_name} ({format_dms(h.lat_a, True)}, {format_dms(h.lon_a, False)}) - Torre: {h.height_a_m:.1f}m"),
             (dest_label, f"{h.site_to_name} ({format_dms(h.lat_b, True)}, {format_dms(h.lon_b, False)}) - Torre: {h.height_b_m:.1f}m"),

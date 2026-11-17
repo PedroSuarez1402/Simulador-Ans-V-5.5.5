@@ -231,8 +231,8 @@ def _build_bom_table(bom_list: List[BOMItemSchema]) -> Table:
     bom_cell = ParagraphStyle("BOMCell", parent=note_style, fontSize=8.2, leading=10.5, textColor=colors.HexColor("#0f172a"))
 
     bom_table_data: List[List[Any]] = [
-        [Paragraph("Bill of Materials (Lista de Materiales para Logística y Compras)", bom_header_style), "", ""],
-        [Paragraph("Part Number", bom_col_hdr), Paragraph("Qty", bom_col_hdr), Paragraph("Description", bom_col_hdr)],
+        [Paragraph("Lista de Materiales (BOM — Logística y Compras)", bom_header_style), "", ""],
+        [Paragraph("Código de Parte", bom_col_hdr), Paragraph("Cant.", bom_col_hdr), Paragraph("Descripción", bom_col_hdr)],
     ]
     if not bom_list:
         bom_table_data.append(

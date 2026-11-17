@@ -297,3 +297,60 @@ def test_dual_fade_margin_favorable_and_unfavorable_with_worst_case_itur():
     assert res.disponibilidad_estimada_pct == avail_worst
 
 
+def test_thermal_noise_floor_calculation_and_budget():
+    """Verifica el cálculo de Ruido de Piso Térmico: N = -174 + 10*log10(BW_Hz) + NF."""
+    from app.domain.rf_math import calculate_thermal_noise_floor, evaluate_rf_budget
+    from app.api.v1.schemas.rf import RFBudgetRequest
+
+    assert calculate_thermal_noise_floor(20, 5.0) == -95.99
+    assert calculate_thermal_noise_floor(80, 5.0) == -89.97
+    assert calculate_thermal_noise_floor(5, 5.0) == -102.01
+    assert calculate_thermal_noise_floor(40, 4.0) == -93.98
+
+    req = RFBudgetRequest(
+        distancia_km=30.0,
+        frecuencia_ghz=5.8,
+        ancho_canal_mhz=20,
+        potencia_tx_dbm=27.0,
+        ganancia_antena_a_dbi=30.0,
+        ganancia_antena_b_dbi=30.0,
+        perdidas_adicionales_db=2.0,
+        noise_figure_db=5.0,
+    )
+    res = evaluate_rf_budget(req)
+    assert res.ruido_piso_dbm == -95.99
+    assert res.figura_ruido_db == 5.0
+
+
+def test_rx_level_viability_semaphore_classifications():
+    """Verifica los 4 rangos exactos del semáforo de viabilidad según nivel_rx_dbm."""
+    from app.domain.rf_math import classify_rx_level_viability, evaluate_rf_budget
+    from app.api.v1.schemas.rf import RFBudgetRequest
+
+    assert classify_rx_level_viability(-35.0)[0] == "SATURADO"
+    assert "superior a -39 dBm" in classify_rx_level_viability(-38.9)[1]
+    assert classify_rx_level_viability(-39.0)[0] == "ÓPTIMO"
+    assert classify_rx_level_viability(-45.0)[0] == "ÓPTIMO"
+    assert classify_rx_level_viability(-49.0)[0] == "ÓPTIMO"
+    assert classify_rx_level_viability(-49.1)[0] == "REGULAR"
+    assert classify_rx_level_viability(-56.0)[0] == "REGULAR"
+    assert classify_rx_level_viability(-56.1)[0] == "NO ACEPTABLE"
+
+    # Enlace en rango ÓPTIMO (-39 a -49 dBm)
+    opt_req = RFBudgetRequest(
+        distancia_km=14.2,
+        frecuencia_ghz=5.8,
+        ancho_canal_mhz=80,
+        potencia_tx_dbm=24.0,
+        ganancia_antena_a_dbi=30.5,
+        ganancia_antena_b_dbi=30.5,
+        perdidas_adicionales_db=2.0,
+        sensibilidad_rx_dbm=-85.0,
+    )
+    opt_res = evaluate_rf_budget(opt_req)
+    assert -49.0 <= opt_res.nivel_rx_dbm <= -39.0
+    assert opt_res.evaluacion_viabilidad.startswith("ÓPTIMO — Nivel RX dentro del rango ideal")
+
+
+
+

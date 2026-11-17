@@ -37,7 +37,7 @@ export const EquipmentMcsModal: React.FC<EquipmentMcsModalProps> = ({
       icon={<Activity className="w-4 h-4 text-blue-600 dark:text-sky-400" />}
       bodyClassName="p-4 sm:p-5 overflow-y-auto flex flex-col gap-4 bg-slate-100/50 dark:bg-slate-900"
     >
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 shrink-0">
         <div className="bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl p-3 shadow-sm">
           <span className="text-[11px] text-slate-600 dark:text-slate-400 block font-medium">
             Nivel RX Estimado
@@ -75,9 +75,9 @@ export const EquipmentMcsModal: React.FC<EquipmentMcsModalProps> = ({
         </div>
       </div>
 
-      <div className="bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden shadow-sm">
+      <div className="bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl overflow-y-auto overflow-x-auto max-h-[60vh] shadow-sm">
         <table className="w-full text-left text-xs border-collapse">
-          <thead className="bg-slate-100 dark:bg-slate-900/90 text-[11px] text-slate-700 dark:text-slate-300 uppercase font-semibold border-b border-slate-200 dark:border-slate-800">
+          <thead className="sticky top-0 z-10 bg-slate-100 dark:bg-slate-900 text-[11px] text-slate-700 dark:text-slate-300 uppercase font-semibold border-b border-slate-200 dark:border-slate-800 shadow-2xs">
             <tr>
               <th className="py-2.5 px-3">MCS / Modo</th>
               <th className="py-2.5 px-2">Modulación</th>

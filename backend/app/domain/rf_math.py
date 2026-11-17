@@ -19,10 +19,12 @@ import numpy as np
 from app.domain.constants import (
     DEFAULT_K_FACTOR,
     DEFAULT_MCS_PROFILE,
+    DEFAULT_RECEIVER_NOISE_FIGURE_DB,
     EARTH_RADIUS_KM,
     EXTENDED_MCS_PROFILE_4096QAM,
     FRESNEL_CLEARANCE_FACTOR,
     FSPL_CONSTANT_DB,
+    THERMAL_NOISE_DENSITY_DBM_HZ,
     WGS84_A_M,
     WGS84_B_M,
     WGS84_F,
@@ -299,6 +301,20 @@ def free_space_path_loss(distance_km: float, freq_ghz: float) -> float:
         return 0.0
     fspl = FSPL_CONSTANT_DB + 20.0 * math.log10(distance_km) + 20.0 * math.log10(freq_ghz)
     return round(fspl, 2)
+
+
+def calculate_thermal_noise_floor(
+    channel_width_mhz: float,
+    noise_figure_db: float = DEFAULT_RECEIVER_NOISE_FIGURE_DB,
+) -> float:
+    """Calcula el Ruido de Piso Térmico (Thermal Noise Floor) en dBm:
+
+    N = -174 + 10 * log10(BW_Hz) + NF
+    """
+    bw_hz = max(1.0, float(channel_width_mhz) * 1_000_000.0)
+    nf_db = max(0.0, float(noise_figure_db))
+    noise_floor_dbm = THERMAL_NOISE_DENSITY_DBM_HZ + 10.0 * math.log10(bw_hz) + nf_db
+    return round(noise_floor_dbm, 2)
 
 
 def calculate_profile_geometry(
@@ -719,6 +735,30 @@ def calculate_itu_p530_multipath(
     )
 
 
+def classify_rx_level_viability(nivel_rx_dbm: float) -> Tuple[str, str]:
+    """Clasifica el nivel de señal RX en el semáforo de viabilidad RF."""
+    rx = float(nivel_rx_dbm)
+    if rx > -39.0:
+        return (
+            "SATURADO",
+            "SATURADO — Nivel RX superior a -39 dBm (Riesgo de saturación en el receptor)",
+        )
+    if rx >= -49.0:
+        return (
+            "ÓPTIMO",
+            "ÓPTIMO — Nivel RX dentro del rango ideal (-39 a -49 dBm)",
+        )
+    if rx >= -56.0:
+        return (
+            "REGULAR",
+            "REGULAR — Nivel RX marginal (entre -50 y -56 dBm)",
+        )
+    return (
+        "NO ACEPTABLE",
+        "NO ACEPTABLE — Nivel RX por debajo de -56 dBm (Señal insuficiente)",
+    )
+
+
 def evaluate_rf_budget(
     request: Any,
     resolved_rx_map: Optional[Dict[str, Any]] = None,
@@ -740,6 +780,15 @@ def evaluate_rf_budget(
             resolved_throughput_gbps = float(active_radio.throughput_gbps)
 
     fspl_db = free_space_path_loss(request.distancia_km, request.frecuencia_ghz)
+
+    req_nf = getattr(request, "noise_figure_db", None)
+    radio_nf = getattr(active_radio, "noise_figure_db", None) if active_radio is not None else None
+    noise_figure_db = float(
+        req_nf
+        if req_nf is not None
+        else (radio_nf if radio_nf is not None else DEFAULT_RECEIVER_NOISE_FIGURE_DB)
+    )
+    ruido_piso_dbm = calculate_thermal_noise_floor(request.ancho_canal_mhz, noise_figure_db)
 
     eirp_a_dbm, eirp_b_dbm, nivel_rx_dbm, nivel_rx_target_dbm = calculate_eirp_and_rx(
         potencia_tx_dbm=request.potencia_tx_dbm,
@@ -895,9 +944,10 @@ def evaluate_rf_budget(
         capacidad_util_mbps = modo_operativo.capacidad_neta_mbps
 
     recomendaciones: List[str] = []
+    _, rx_headline = classify_rx_level_viability(nivel_rx_dbm)
 
     if fade_margin_db < 0:
-        evaluacion = "NO VIABLE: Nivel RX inferior al umbral de sensibilidad mínima del radio."
+        itu_detail = "NO VIABLE: Nivel RX inferior al umbral de sensibilidad mínima del radio."
         recomendaciones.append(
             "Incremente la ganancia de las antenas (mayor diámetro de plato) o seleccione un radio de mayor potencia TX."
         )
@@ -906,7 +956,7 @@ def evaluate_rf_budget(
         )
     elif not cumple_99_99:
         deficit = round(margen_req_99_99 - fade_margin_db, 2)
-        evaluacion = (
+        itu_detail = (
             f"ENLACE FUNCIONAL CON RIESGO DE DESVANECIMIENTO: Margen actual ({fade_margin_db} dB) "
             f"está {deficit} dB por debajo del objetivo estricto de 99.99% ({margen_req_99_99} dB)."
         )
@@ -917,7 +967,7 @@ def evaluate_rf_budget(
             f"Modulación máxima enganchada: {modo_mcs_alcanzable} (~{capacidad_util_mbps} Mbps en {request.ancho_canal_mhz} MHz)."
         )
     else:
-        evaluacion = (
+        itu_detail = (
             f"VIABLE / 99.99% CUMPLIDO (ENLACE PROFESIONAL CERTIFICADO ITU-R P.530-17): "
             f"Disponibilidad {disponibilidad_pct:.4f}% con Fade Margin de {fade_margin_db} dB "
             f"(>= {margen_req_99_99} dB requeridos; inclinación {inclinacion_mrad:.2f} mrad, h_min {alt_min_m:.0f} m AMSL)."
@@ -929,9 +979,11 @@ def evaluate_rf_budget(
             f"Opera establemente en {modo_mcs_alcanzable} entregando ~{capacidad_util_mbps} Mbps netos."
         )
 
-    if nivel_rx_dbm > -30.0:
+    evaluacion = f"{rx_headline} | {itu_detail}"
+
+    if nivel_rx_dbm > -39.0:
         recomendaciones.append(
-            "ADVERTENCIA DE SATURACIÓN: El nivel RX supera -30 dBm. Reduzca la potencia TX para evitar distorsión en el LNA del receptor."
+            "ADVERTENCIA DE SATURACIÓN: El nivel RX supera -39 dBm. Reduzca la potencia TX para evitar distorsión en el LNA del receptor."
         )
 
     return RFBudgetResponse(
@@ -944,6 +996,8 @@ def evaluate_rf_budget(
         nivel_rx_dbm=nivel_rx_dbm,
         nivel_rx_target_dbm=nivel_rx_target_dbm,
         sensibilidad_rx_dbm=sensibilidad_base_dbm,
+        ruido_piso_dbm=ruido_piso_dbm,
+        figura_ruido_db=round(noise_figure_db, 2),
         fade_margin_db=fade_margin_db,
         fade_margin_favorable_db=fade_margin_favorable_db,
         fade_margin_desfavorable_db=fade_margin_desfavorable_db,

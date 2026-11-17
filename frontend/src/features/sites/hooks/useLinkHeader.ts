@@ -53,12 +53,10 @@ export const useLinkHeader = () => {
 
   const [copiedTarget, setCopiedTarget] = useState<string | null>(null);
   const copyTimeoutRef = useRef<number | null>(null);
-  const coordDebounceRef = useRef<number | null>(null);
 
   useEffect(() => {
     return () => {
       if (copyTimeoutRef.current) window.clearTimeout(copyTimeoutRef.current);
-      if (coordDebounceRef.current) window.clearTimeout(coordDebounceRef.current);
     };
   }, []);
 
@@ -94,66 +92,54 @@ export const useLinkHeader = () => {
     }
   };
 
-  // Programa un recálculo con debounce tras editar coordenadas manualmente
-  const scheduleAutoRecalculate = () => {
-    if (coordDebounceRef.current) window.clearTimeout(coordDebounceRef.current);
-    coordDebounceRef.current = window.setTimeout(() => {
-      const st = useLinkStore.getState();
-      if (st.topologyMode === 'PMP') {
-        if (hasValidSiteCoords(st.pmpAp) && st.pmpCpes.some((c) => hasValidCpeCoords(c))) {
-          st.recalculatePmp();
-        }
-        return;
+  // Ejecuta recálculo automático según topología activa tras actualizar coordenadas
+  const triggerTopologyRecalculate = () => {
+    const st = useLinkStore.getState();
+    if (st.topologyMode === 'PMP') {
+      if (hasValidSiteCoords(st.pmpAp) && st.pmpCpes.some((c) => hasValidCpeCoords(c))) {
+        st.recalculatePmp();
       }
-      if (hasValidSiteCoords(st.siteA) && hasValidSiteCoords(st.siteB)) {
-        st.recalculateProfile();
-      }
-      if (st.sites.length > 2 && areAllSitesValid(st.sites)) {
-        st.recalculateChain();
-      }
-    }, 650);
-  };
-
-  // Actualiza latitud o longitud de los sitios PTP A o B
-  const handleCoordinateInput = (site: 'A' | 'B', field: 'lat' | 'lon', rawValue: string) => {
-    const trimmed = rawValue.trim();
-    if (trimmed === '' || trimmed === '-') {
-      if (site === 'A') setSiteA({ [field]: null });
-      else setSiteB({ [field]: null });
       return;
     }
-    const parsed = parseFloat(trimmed);
-    if (Number.isNaN(parsed)) return;
-
-    if (site === 'A') setSiteA({ [field]: parsed });
-    else setSiteB({ [field]: parsed });
-    scheduleAutoRecalculate();
+    if (hasValidSiteCoords(st.siteA) && hasValidSiteCoords(st.siteB)) {
+      st.recalculateProfile();
+    }
+    if (st.sites.length > 2 && areAllSitesValid(st.sites)) {
+      st.recalculateChain();
+    }
   };
 
-  // Actualiza latitud o longitud de la Estación Base AP en modo PMP
-  const handlePmpApCoordInput = (field: 'lat' | 'lon', rawValue: string) => {
-    const trimmed = rawValue.trim();
-    if (trimmed === '' || trimmed === '-') {
-      setPmpAp({ [field]: null });
-      return;
+  // Actualiza latitud y longitud simultáneamente de los sitios PTP / Multi-Salto A o B
+  const handleSiteCoordsChange = (
+    site: 'A' | 'B',
+    lat: number | null,
+    lon: number | null
+  ) => {
+    if (site === 'A') setSiteA({ lat, lon });
+    else setSiteB({ lat, lon });
+    if (lat !== null && lon !== null) {
+      triggerTopologyRecalculate();
     }
-    const parsed = parseFloat(trimmed);
-    if (Number.isNaN(parsed)) return;
-    setPmpAp({ [field]: parsed });
-    scheduleAutoRecalculate();
   };
 
-  // Actualiza latitud o longitud de un suscriptor CPE en modo PMP
-  const handlePmpCpeCoordInput = (cpeId: string, field: 'lat' | 'lon', rawValue: string) => {
-    const trimmed = rawValue.trim();
-    if (trimmed === '' || trimmed === '-') {
-      updatePmpCpe(cpeId, { [field]: null });
-      return;
+  // Actualiza latitud y longitud simultáneamente de la Estación Base AP en modo PMP
+  const handlePmpApCoordsChange = (lat: number | null, lon: number | null) => {
+    setPmpAp({ lat, lon });
+    if (lat !== null && lon !== null) {
+      triggerTopologyRecalculate();
     }
-    const parsed = parseFloat(trimmed);
-    if (Number.isNaN(parsed)) return;
-    updatePmpCpe(cpeId, { [field]: parsed });
-    scheduleAutoRecalculate();
+  };
+
+  // Actualiza latitud y longitud simultáneamente de un suscriptor CPE en modo PMP
+  const handlePmpCpeCoordsChange = (
+    cpeId: string,
+    lat: number | null,
+    lon: number | null
+  ) => {
+    updatePmpCpe(cpeId, { lat, lon });
+    if (lat !== null && lon !== null) {
+      triggerTopologyRecalculate();
+    }
   };
 
   // Abre el modal de pegado inteligente indicando el nodo destino
@@ -255,9 +241,9 @@ export const useLinkHeader = () => {
     pasteError,
     copiedTarget,
     handleCopyCoords,
-    handleCoordinateInput,
-    handlePmpApCoordInput,
-    handlePmpCpeCoordInput,
+    handleSiteCoordsChange,
+    handlePmpApCoordsChange,
+    handlePmpCpeCoordsChange,
     openPasteModal,
     handleApplyPaste,
     hasAnyPtpData,

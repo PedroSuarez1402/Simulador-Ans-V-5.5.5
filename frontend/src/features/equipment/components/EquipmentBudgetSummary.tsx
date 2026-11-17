@@ -1,7 +1,7 @@
 import React from 'react';
-import { Lock, Network, ShieldCheck, Wifi, XCircle } from 'lucide-react';
+import { AlertTriangle, Lock, Network, ShieldCheck, Wifi, XCircle } from 'lucide-react';
 import { Badge } from '../../../components/ui';
-import { getDualFadeMargin } from '../../../utils/rfUtils';
+import { getDualFadeMargin, getRxViabilitySemaphore } from '../../../utils/rfUtils';
 import {
   ChainRFBudgetResponse,
   PmpBudgetResponse,
@@ -36,13 +36,20 @@ export const EquipmentBudgetSummary: React.FC<EquipmentBudgetSummaryProps> = ({
   setActiveCpeId,
 }) => {
   const dualFm = budget ? getDualFadeMargin(budget) : null;
+  const rxSemaphore = budget ? getRxViabilitySemaphore(budget.nivel_rx_dbm) : null;
   const deltaLabel = dualFm ? dualFm.lossesDelta.toFixed(1).replace(/\.0$/, '') : '0';
+  const noiseFigureDb = budget?.figura_ruido_db ?? 5.0;
+  const noiseFloorDbm = budget
+    ? (budget.ruido_piso_dbm ??
+      -174 + 10 * Math.log10(Math.max(1, budget.ancho_canal_mhz) * 1_000_000) + noiseFigureDb)
+    : -89.97;
+  const snrDb = budget ? budget.nivel_rx_dbm - noiseFloorDbm : 0;
 
   return (
     <>
-      {budget && dualFm && (
+      {budget && dualFm && rxSemaphore && (
         <div className="flex flex-col gap-2.5">
-          <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 text-center">
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 text-center">
             <div
               className="bg-gray-50 dark:bg-slate-950 p-2 rounded-lg border border-gray-200 dark:border-slate-800 shadow-2xs"
               title={`Pérdidas de Espacio Libre (ITU-R P.525):\nFSPL = 92.45 + 20·log10(d_km) + 20·log10(f_GHz)\nPara d = ${budget.distancia_km.toFixed(2)} km y f = ${budget.frecuencia_ghz.toFixed(2)} GHz ➔ ${budget.fspl_db.toFixed(1)} dB`}
@@ -75,13 +82,7 @@ export const EquipmentBudgetSummary: React.FC<EquipmentBudgetSummaryProps> = ({
                 RX Estimado
               </span>
               <strong
-                className={`text-xs font-mono font-bold ${
-                  budget.nivel_rx_dbm >= -62
-                    ? 'text-emerald-700 dark:text-emerald-400'
-                    : budget.nivel_rx_dbm >= -72
-                    ? 'text-amber-700 dark:text-amber-400'
-                    : 'text-rose-700 dark:text-rose-400'
-                }`}
+                className={`text-xs font-mono font-bold ${rxSemaphore.rxValueClass}`}
               >
                 {budget.nivel_rx_dbm.toFixed(1)} dBm
               </strong>
@@ -97,6 +98,26 @@ export const EquipmentBudgetSummary: React.FC<EquipmentBudgetSummaryProps> = ({
               </span>
               <strong className="text-xs font-mono text-emerald-700 dark:text-emerald-400 font-bold">
                 {budget.sensibilidad_rx_dbm.toFixed(0)} dBm
+              </strong>
+            </div>
+
+            <div
+              className="bg-gray-50 dark:bg-slate-950 p-2 rounded-lg border border-gray-200 dark:border-slate-800 shadow-2xs"
+              title={`Relación Señal a Ruido (SNR):\nSNR = RX Estimado - Ruido de Piso\nRuido de Piso N = -174 + 10·log10(BW_Hz) + NF = ${noiseFloorDbm.toFixed(2)} dBm (BW = ${budget.ancho_canal_mhz} MHz, NF = ${noiseFigureDb.toFixed(1)} dB)\nSNR = ${budget.nivel_rx_dbm.toFixed(1)} - (${noiseFloorDbm.toFixed(1)}) = ${snrDb.toFixed(1)} dB`}
+            >
+              <span className="text-[10px] text-gray-600 dark:text-slate-400 block font-medium">
+                SNR
+              </span>
+              <strong
+                className={`text-xs font-mono font-bold ${
+                  snrDb >= 35
+                    ? 'text-emerald-700 dark:text-emerald-400'
+                    : snrDb >= 20
+                    ? 'text-amber-700 dark:text-amber-400'
+                    : 'text-rose-700 dark:text-rose-400'
+                }`}
+              >
+                {snrDb.toFixed(1)} dB
               </strong>
             </div>
 
@@ -202,31 +223,27 @@ export const EquipmentBudgetSummary: React.FC<EquipmentBudgetSummaryProps> = ({
           </div>
 
           <div
-            className={`p-3 rounded-xl border flex items-center gap-3 transition-colors ${
-              budget.cumple_99_99
-                ? 'bg-emerald-50 dark:bg-emerald-900/20 border-transparent shadow-sm'
-                : 'bg-red-50 dark:bg-red-900/20 border-transparent shadow-sm'
-            }`}
+            className={`p-3 rounded-xl border flex items-center gap-3 transition-colors ${rxSemaphore.containerClass}`}
           >
-            {budget.cumple_99_99 ? (
-              <ShieldCheck className="w-5 h-5 text-emerald-700 dark:text-emerald-400 shrink-0" />
+            {rxSemaphore.tone === 'emerald' ? (
+              <ShieldCheck className={`w-5 h-5 ${rxSemaphore.iconClass} shrink-0`} />
+            ) : rxSemaphore.tone === 'amber' ? (
+              <AlertTriangle className={`w-5 h-5 ${rxSemaphore.iconClass} shrink-0`} />
             ) : (
-              <XCircle className="w-5 h-5 text-red-700 dark:text-red-400 shrink-0" />
+              <XCircle className={`w-5 h-5 ${rxSemaphore.iconClass} shrink-0`} />
             )}
             <div className="text-xs">
-              <h4
-                className={`font-bold text-[11px] ${
-                  budget.cumple_99_99
-                    ? 'text-emerald-700 dark:text-emerald-400'
-                    : 'text-red-700 dark:text-red-400'
-                }`}
-              >
-                {budget.cumple_99_99
-                  ? `GARANTIZA DISPONIBILIDAD ESTRICTA >= 99.99% ANUAL (FADE MARGIN >= ${reqMargin} dB)`
-                  : `NO CUMPLE ESTÁNDAR PROFESIONAL 99.99% ITU-R (REQUIERE >= ${reqMargin} dB)`}
+              <h4 className={`font-bold text-[11px] ${rxSemaphore.textClass}`}>
+                {rxSemaphore.title}
               </h4>
               <p className="text-gray-600 dark:text-slate-400 text-[10px] leading-relaxed mt-0.5">
-                {budget.evaluacion_viabilidad}
+                {budget.evaluacion_viabilidad.includes(' | ')
+                  ? budget.evaluacion_viabilidad.split(' | ').slice(1).join(' | ')
+                  : budget.evaluacion_viabilidad}{' '}
+                &bull; Disp. ITU-R P.530-17:{' '}
+                <strong className="font-mono">{budget.disponibilidad_estimada_pct.toFixed(4)}%</strong>{' '}
+                &bull; Fade Margin: <strong className="font-mono">{dualFm.unfavorable.toFixed(2)} dB</strong>{' '}
+                (Favorable: {dualFm.favorable.toFixed(2)} dB / Req: &ge; {reqMargin.toFixed(1)} dB)
               </p>
             </div>
           </div>

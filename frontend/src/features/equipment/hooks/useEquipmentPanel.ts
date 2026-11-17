@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react';
 import { useLinkStore, getRadioChannelOptions } from '../../../store/useLinkStore';
-import { SearchableOption } from '../../../components/SearchableSelect';
 import { resolveAntennaGainDbi } from '../../../utils/rfUtils';
 
 // Hook que gestiona la selección de equipos RF, parámetros y presupuesto de enlace
@@ -53,32 +52,6 @@ export const useEquipmentPanel = () => {
     ? resolveAntennaGainDbi(antennaB, freqGhz, radioB?.ganancia_integrada_dbi ?? 0)
     : (radioB?.ganancia_integrada_dbi ?? 0);
 
-  // Construye las opciones buscables de radios con metadatos técnicos
-  const radioOptions = useMemo<SearchableOption[]>(
-    () =>
-      radios.map((r) => ({
-        value: r.id,
-        label: `${r.fabricante} ${r.modelo}`,
-        subLabel: `${r.frec_min_ghz ?? '?'} – ${r.frec_max_ghz ?? '?'} GHz • ${r.modulacion || '4096-QAM'}`,
-        badge: r.tx_power_dbm ? `+${r.tx_power_dbm} dBm` : undefined,
-        keywords: `${r.fabricante} ${r.modelo} ${r.modulacion || ''}`,
-      })),
-    [radios]
-  );
-
-  // Construye las opciones buscables de antenas con ganancia y polarización
-  const antennaOptions = useMemo<SearchableOption[]>(
-    () =>
-      antennas.map((a) => ({
-        value: a.id,
-        label: `${a.fabricante} ${a.modelo}`,
-        subLabel: `${a.frec_min_ghz ?? '?'} – ${a.frec_max_ghz ?? '?'} GHz • ${a.diametro_m ? `${a.diametro_m}m` : ''} ${a.polarizacion || ''}`.trim(),
-        badge: `${a.ganancia_dbi} dBi`,
-        keywords: `${a.fabricante} ${a.modelo} ${a.ganancia_dbi} ${a.polarizacion || ''}`,
-      })),
-    [antennas]
-  );
-
   // Calcula el porcentaje visual de nivel RX entre -95 dBm y -30 dBm
   const signalBarPercent = useMemo(() => {
     if (!budget) return 0;
@@ -109,11 +82,11 @@ export const useEquipmentPanel = () => {
 
   return {
     isPmp,
+    radios,
+    antennas,
     radioA,
     gainA,
     gainB,
-    radioOptions,
-    antennaOptions,
     channelOptions,
     loFreq,
     hiFreq,

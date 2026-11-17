@@ -8,6 +8,7 @@ import {
   SiteConfig,
 } from '../../../types';
 import { PasteTarget } from '../hooks/useLinkHeader';
+import { UnifiedCoordinateInput } from './UnifiedCoordinateInput';
 
 interface PtpSitesPanelProps {
   siteA: SiteConfig;
@@ -27,7 +28,7 @@ interface PtpSitesPanelProps {
   destLetter: string;
   copiedTarget: string | null;
   handleCopyCoords: (lat: number | null | undefined, lon: number | null | undefined, targetId: string) => void;
-  handleCoordinateInput: (site: 'A' | 'B', field: 'lat' | 'lon', rawValue: string) => void;
+  handleSiteCoordsChange: (site: 'A' | 'B', lat: number | null, lon: number | null) => void;
   openPasteModal: (target: PasteTarget) => void;
 }
 
@@ -50,7 +51,7 @@ export const PtpSitesPanel: React.FC<PtpSitesPanelProps> = ({
   destLetter,
   copiedTarget,
   handleCopyCoords,
-  handleCoordinateInput,
+  handleSiteCoordsChange,
   openPasteModal,
 }) => {
   return (
@@ -220,25 +221,11 @@ export const PtpSitesPanel: React.FC<PtpSitesPanelProps> = ({
             </div>
 
             <div className="grid grid-cols-3 gap-2">
-              <Input
-                type="number"
-                step="0.000001"
-                mono
-                label="Latitud (°)"
-                value={siteA.lat ?? ''}
-                placeholder="En blanco"
-                onChange={(e) => handleCoordinateInput('A', 'lat', e.target.value)}
-                className="py-1"
-              />
-              <Input
-                type="number"
-                step="0.000001"
-                mono
-                label="Longitud (°)"
-                value={siteA.lon ?? ''}
-                placeholder="En blanco"
-                onChange={(e) => handleCoordinateInput('A', 'lon', e.target.value)}
-                className="py-1"
+              <UnifiedCoordinateInput
+                lat={siteA.lat}
+                lon={siteA.lon}
+                onApplyCoords={(lat, lon) => handleSiteCoordsChange('A', lat, lon)}
+                containerClassName="col-span-2"
               />
               <NumberStepper
                 label="Altura Torre (m)"
@@ -304,25 +291,11 @@ export const PtpSitesPanel: React.FC<PtpSitesPanelProps> = ({
             </div>
 
             <div className="grid grid-cols-3 gap-2">
-              <Input
-                type="number"
-                step="0.000001"
-                mono
-                label="Latitud (°)"
-                value={siteB.lat ?? ''}
-                placeholder="En blanco"
-                onChange={(e) => handleCoordinateInput('B', 'lat', e.target.value)}
-                className="py-1"
-              />
-              <Input
-                type="number"
-                step="0.000001"
-                mono
-                label="Longitud (°)"
-                value={siteB.lon ?? ''}
-                placeholder="En blanco"
-                onChange={(e) => handleCoordinateInput('B', 'lon', e.target.value)}
-                className="py-1"
+              <UnifiedCoordinateInput
+                lat={siteB.lat}
+                lon={siteB.lon}
+                onApplyCoords={(lat, lon) => handleSiteCoordsChange('B', lat, lon)}
+                containerClassName="col-span-2"
               />
               <NumberStepper
                 label="Altura Torre (m)"

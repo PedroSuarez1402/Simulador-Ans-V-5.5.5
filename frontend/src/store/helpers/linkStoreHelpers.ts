@@ -1,4 +1,5 @@
 import {
+  HopEquipmentConfig,
   ManualObstacle,
   PmpCpeNode,
   ProfileResponse,
@@ -282,5 +283,30 @@ export function pushMapHistorySnapshot(
     activeCpeId: state.activeCpeId,
   };
   return [...currentHistory.slice(-9), snapshot];
+}
+
+// Resuelve la configuración de radio, antenas y simetría vigente para un salto específico.
+export function resolveHopEquipment(
+  state: {
+    hopEquipmentByIndex?: Record<number, HopEquipmentConfig>;
+    selectedRadioAId: number | null;
+    selectedRadioBId: number | null;
+    selectedAntennaAId: number | null;
+    selectedAntennaBId: number | null;
+    symmetricEquipment: boolean;
+  },
+  hopIndex: number
+): HopEquipmentConfig {
+  const custom = state.hopEquipmentByIndex?.[hopIndex];
+  if (custom) {
+    return custom;
+  }
+  return {
+    radioAId: state.selectedRadioAId,
+    radioBId: state.selectedRadioBId,
+    antennaAId: state.selectedAntennaAId,
+    antennaBId: state.selectedAntennaBId,
+    symmetric: state.symmetricEquipment,
+  };
 }
 

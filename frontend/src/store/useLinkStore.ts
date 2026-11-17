@@ -56,6 +56,7 @@ export const useLinkStore = create<LinkStoreState>()(
         selectedAntennaAId: state.selectedAntennaAId,
         selectedAntennaBId: state.selectedAntennaBId,
         symmetricEquipment: state.symmetricEquipment,
+        hopEquipmentByIndex: state.hopEquipmentByIndex,
         txPowerDbm: state.txPowerDbm,
         channelMhz: state.channelMhz,
         requiredCapacityMbps: state.requiredCapacityMbps,

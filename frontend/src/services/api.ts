@@ -316,6 +316,8 @@ export async function downloadInstallationReportPdf(params: {
   margen_disponibilidad_min_db: number;
   puntos: ProfilePoint[];
   bom_items?: BOMItem[];
+  include_fresnel_focus_chart?: boolean;
+  include_geographic_map?: boolean;
 }): Promise<Blob> {
   const res = await api.post('/report/installation-pdf', params, {
     responseType: 'blob',
@@ -399,6 +401,8 @@ export async function downloadChainInstallationReportPdf(params: {
   report_date?: string;
   hops: ChainHopReportConfig[];
   bom_items?: BOMItem[];
+  include_fresnel_focus_chart?: boolean;
+  include_geographic_map?: boolean;
 }): Promise<Blob> {
   const res = await api.post('/report/chain-pdf', params, {
     responseType: 'blob',

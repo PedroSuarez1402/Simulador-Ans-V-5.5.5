@@ -18,6 +18,7 @@ const SYNCED_STATE_KEYS = [
   'siteB',
   'sites',
   'activeHopIndex',
+  'hopEquipmentByIndex',
   'chainProfile',
   'chainBudget',
   'pmpAp',

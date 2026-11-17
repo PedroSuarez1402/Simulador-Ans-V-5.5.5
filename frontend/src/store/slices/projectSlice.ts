@@ -69,6 +69,7 @@ export const createProjectSlice = (set: StoreSet, get: StoreGet): ProjectSlice =
           antennaB: aB ? { fabricante: aB.fabricante, modelo: aB.modelo } : null,
         },
         symmetricEquipment: st.symmetricEquipment,
+        hopEquipmentByIndex: st.hopEquipmentByIndex,
         txPowerDbm: st.txPowerDbm,
         channelMhz: st.channelMhz,
         requiredCapacityMbps: st.requiredCapacityMbps,
@@ -206,6 +207,10 @@ export const createProjectSlice = (set: StoreSet, get: StoreGet): ProjectSlice =
       selectedAntennaBId: aBId,
       symmetricEquipment:
         incoming.symmetricEquipment !== undefined ? Boolean(incoming.symmetricEquipment) : true,
+      hopEquipmentByIndex:
+        incoming.hopEquipmentByIndex && typeof incoming.hopEquipmentByIndex === 'object'
+          ? incoming.hopEquipmentByIndex
+          : {},
       txPowerDbm: Number.isFinite(Number(incoming.txPowerDbm))
         ? Number(incoming.txPowerDbm)
         : 24.0,

@@ -93,6 +93,7 @@ class LinkBudgetFacade:
                 radio_id=hop.radio_id,
                 sensibilidad_rx_map=hop.sensibilidad_rx_map,
                 throughput_radio_gbps=hop.throughput_radio_gbps,
+                noise_figure_db=hop.noise_figure_db,
             )
             hop_budget = self.execute(rf_req)
             hop_results.append(
@@ -221,6 +222,7 @@ class LinkBudgetFacade:
                     eirp_ap_dbm=rf_res.eirp_a_dbm,
                     nivel_rx_dbm=rf_res.nivel_rx_dbm,
                     sensibilidad_rx_dbm=rf_res.sensibilidad_rx_dbm,
+                    ruido_piso_dbm=rf_res.ruido_piso_dbm,
                     fade_margin_db=rf_res.fade_margin_db,
                     fade_margin_favorable_db=rf_res.fade_margin_favorable_db,
                     fade_margin_desfavorable_db=rf_res.fade_margin_desfavorable_db,

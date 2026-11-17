@@ -26,6 +26,10 @@ SPEED_OF_LIGHT_MPS: float = SPEED_OF_LIGHT_MS
 # Constante aditiva en dB para Pérdida en el Espacio Libre (FSPL con d en km y f en GHz)
 FSPL_CONSTANT_DB: float = 92.45
 
+# Densidad espectral de ruido térmico estándar a T0 = 290 K (-174 dBm/Hz) y Figura de Ruido típica (NF)
+THERMAL_NOISE_DENSITY_DBM_HZ: float = -174.0
+DEFAULT_RECEIVER_NOISE_FIGURE_DB: float = 5.0
+
 # Fracción mínima recomendada de despeje de la primera zona de Fresnel (60%)
 FRESNEL_CLEARANCE_RATIO: float = 0.60
 FRESNEL_CLEARANCE_FACTOR: float = FRESNEL_CLEARANCE_RATIO

@@ -45,9 +45,9 @@ export const LinkHeader: React.FC = () => {
     pasteError,
     copiedTarget,
     handleCopyCoords,
-    handleCoordinateInput,
-    handlePmpApCoordInput,
-    handlePmpCpeCoordInput,
+    handleSiteCoordsChange,
+    handlePmpApCoordsChange,
+    handlePmpCpeCoordsChange,
     openPasteModal,
     handleApplyPaste,
     hasAnyPtpData,
@@ -98,7 +98,7 @@ export const LinkHeader: React.FC = () => {
           destLetter={destLetter}
           copiedTarget={copiedTarget}
           handleCopyCoords={handleCopyCoords}
-          handleCoordinateInput={handleCoordinateInput}
+          handleSiteCoordsChange={handleSiteCoordsChange}
           openPasteModal={openPasteModal}
         />
       ) : (
@@ -115,8 +115,8 @@ export const LinkHeader: React.FC = () => {
           nextCpeLetter={nextCpeLetter}
           copiedTarget={copiedTarget}
           handleCopyCoords={handleCopyCoords}
-          handlePmpApCoordInput={handlePmpApCoordInput}
-          handlePmpCpeCoordInput={handlePmpCpeCoordInput}
+          handlePmpApCoordsChange={handlePmpApCoordsChange}
+          handlePmpCpeCoordsChange={handlePmpCpeCoordsChange}
           openPasteModal={openPasteModal}
         />
       )}

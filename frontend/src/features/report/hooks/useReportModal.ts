@@ -24,6 +24,7 @@ import {
   computeTiltDeg,
 } from '../components/reportHelpers';
 import { resolveAntennaGainDbi } from '../../../utils/rfUtils';
+import { resolveHopEquipment } from '../../../store/helpers/linkStoreHelpers';
 
 export interface GeoPreviewData {
   elevA: number;
@@ -116,6 +117,7 @@ export function useReportModal(isOpen: boolean) {
     selectedAntennaAId,
     selectedAntennaBId,
     symmetricEquipment,
+    hopEquipmentByIndex,
     freqGhz,
     channelMhz,
     txPowerDbm,
@@ -157,7 +159,7 @@ export function useReportModal(isOpen: boolean) {
     user?.email || 'soportediseno2@anscomunicaciones.com.co'
   );
   const [reportDate, setReportDate] = useState(() =>
-    new Date().toLocaleDateString('en-GB', {
+    new Date().toLocaleDateString('es-CO', {
       day: '2-digit',
       month: 'long',
       year: 'numeric',
@@ -168,6 +170,8 @@ export function useReportModal(isOpen: boolean) {
   const [loadingBom, setLoadingBom] = useState(false);
   const [generatingPdf, setGeneratingPdf] = useState(false);
   const [generatingKmz, setGeneratingKmz] = useState(false);
+  const [includeFresnelFocusChart, setIncludeFresnelFocusChart] = useState(false);
+  const [includeGeographicMap, setIncludeGeographicMap] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   // Sincronizar datos del usuario autenticado al abrir
@@ -233,6 +237,17 @@ export function useReportModal(isOpen: boolean) {
 
     if (sites.length > 2 && areAllSitesValid(sites)) {
       return sites.slice(0, sites.length - 1).map((_, i) => {
+        const hopEq = resolveHopEquipment(
+          {
+            hopEquipmentByIndex,
+            selectedRadioAId,
+            selectedRadioBId,
+            selectedAntennaAId,
+            selectedAntennaBId,
+            symmetricEquipment,
+          },
+          i
+        );
         const chainHopPts =
           chainProfile?.hops?.find((ch) => ch.hop_index === i)?.profile?.puntos || [];
         const hopPts =
@@ -249,11 +264,11 @@ export function useReportModal(isOpen: boolean) {
           lat_b: sites[i + 1].lat,
           lon_b: sites[i + 1].lon,
           height_b_m: sites[i + 1].height_m,
-          radio_a_id: selectedRadioAId,
-          radio_b_id: selectedRadioBId,
-          antenna_a_id: selectedAntennaAId,
-          antenna_b_id: selectedAntennaBId,
-          symmetric: symmetricEquipment,
+          radio_a_id: hopEq.radioAId,
+          radio_b_id: hopEq.symmetric ? hopEq.radioAId : hopEq.radioBId,
+          antenna_a_id: hopEq.antennaAId,
+          antenna_b_id: hopEq.symmetric ? hopEq.antennaAId : hopEq.antennaBId,
+          symmetric: hopEq.symmetric,
           frecuencia_ghz: freqGhz,
           ancho_canal_mhz: channelMhz,
           potencia_tx_dbm: txPowerDbm,
@@ -377,14 +392,25 @@ export function useReportModal(isOpen: boolean) {
       );
 
       const bg = chBudget || (i === activeHopIndex ? budget : null);
+      const hopEq = resolveHopEquipment(
+        {
+          hopEquipmentByIndex,
+          selectedRadioAId,
+          selectedRadioBId,
+          selectedAntennaAId,
+          selectedAntennaBId,
+          symmetricEquipment,
+        },
+        i
+      );
 
-      const rAObj = radios.find((r) => r.id === selectedRadioAId);
+      const rAObj = radios.find((r) => r.id === hopEq.radioAId);
       const rBObj = radios.find(
-        (r) => r.id === (symmetricEquipment ? selectedRadioAId : selectedRadioBId)
+        (r) => r.id === (hopEq.symmetric ? hopEq.radioAId : hopEq.radioBId)
       ) || rAObj;
-      const aAObj = antennas.find((a) => a.id === selectedAntennaAId);
+      const aAObj = antennas.find((a) => a.id === hopEq.antennaAId);
       const aBObj = antennas.find(
-        (a) => a.id === (symmetricEquipment ? selectedAntennaAId : selectedAntennaBId)
+        (a) => a.id === (hopEq.symmetric ? hopEq.antennaAId : hopEq.antennaBId)
       ) || aAObj;
 
       const radioFrom = rAObj
@@ -457,6 +483,7 @@ export function useReportModal(isOpen: boolean) {
     selectedAntennaAId,
     selectedAntennaBId,
     symmetricEquipment,
+    hopEquipmentByIndex,
     freqGhz,
   ]);
 
@@ -626,6 +653,8 @@ export function useReportModal(isOpen: boolean) {
           report_date: reportDate,
           hops: hopsPayload,
           bom_items: bomItems,
+          include_fresnel_focus_chart: includeFresnelFocusChart,
+          include_geographic_map: includeGeographicMap,
         });
         filename = isPmp
           ? `Reporte_Sector_PMP_${hopsPayload.length}_CPEs.pdf`
@@ -661,6 +690,8 @@ export function useReportModal(isOpen: boolean) {
           margen_disponibilidad_min_db: minFadeMarginDb,
           puntos: profile?.puntos || [],
           bom_items: bomItems,
+          include_fresnel_focus_chart: includeFresnelFocusChart,
+          include_geographic_map: includeGeographicMap,
         });
         const safeA = displaySiteAName.replace(/[^A-Za-z0-9_-]+/g, '_');
         const safeB = displaySiteBName.replace(/[^A-Za-z0-9_-]+/g, '_');
@@ -814,6 +845,10 @@ export function useReportModal(isOpen: boolean) {
     errorMsg,
     generatingPdf,
     generatingKmz,
+    includeFresnelFocusChart,
+    setIncludeFresnelFocusChart,
+    includeGeographicMap,
+    setIncludeGeographicMap,
     handleDownloadPdf,
     handleDownloadKmz,
   };

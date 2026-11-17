@@ -11,6 +11,13 @@ from app.infrastructure.reporting.chart_renderer import (
     _ensure_hop_profile_points,
     render_profile_chart_png,
 )
+from app.infrastructure.reporting.map_renderer import (
+    MapLink,
+    MapNode,
+    render_chain_map_png,
+    render_geographic_map_png,
+    render_ptp_map_png,
+)
 from app.infrastructure.reporting.kmz_exporter import (
     _build_fresnel_3d_tube_polygons,
     _offset_lat_lon,
@@ -51,5 +58,10 @@ __all__ = [
     "generate_default_bom",
     "generate_installation_report_pdf",
     "generate_link_kmz_bytes",
+    "MapLink",
+    "MapNode",
+    "render_chain_map_png",
+    "render_geographic_map_png",
     "render_profile_chart_png",
+    "render_ptp_map_png",
 ]

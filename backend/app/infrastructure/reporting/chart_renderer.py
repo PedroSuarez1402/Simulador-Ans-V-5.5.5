@@ -14,6 +14,69 @@ from app.infrastructure.canopy.gee_provider import compute_combined_canopy_profi
 from app.infrastructure.elevation.dem_provider import get_elevation_profile
 
 
+def _sync_points_geometry(
+    pts: List[ProfilePoint],
+    height_a_m: float,
+    height_b_m: float,
+    freq_ghz: float,
+    factor_k: float = DEFAULT_K_FACTOR,
+) -> List[ProfilePoint]:
+    """Recalcula y sincroniza la geometría LOS y Fresnel con las alturas reales de antena A y B."""
+    if not pts or len(pts) < 2:
+        return pts
+
+    elevations = [float(p.elevacion_terreno_m) for p in pts]
+    distances = [float(p.distancia_km) for p in pts]
+    geom = calculate_profile_geometry(
+        elevations=elevations,
+        distances_km=distances,
+        height_a_m=height_a_m,
+        height_b_m=height_b_m,
+        freq_ghz=freq_ghz,
+        k_factor=factor_k,
+    )
+
+    synced: List[ProfilePoint] = []
+    for idx, p in enumerate(pts):
+        terr_curved = float(geom["terrain_curved_m"][idx])
+        cota_los = round(float(geom["los_m"][idx]), 2)
+        cota_los_worst = round(float(geom["los_worst_m"][idx]), 2)
+        fresnel_up = round(float(geom["fresnel_upper_m"][idx]), 2)
+        fresnel_low = round(float(geom["fresnel_lower_m"][idx]), 2)
+
+        tree_h = max(0.0, float(p.altura_arbol_m or 0.0))
+        bldg_h = max(0.0, float(getattr(p, "altura_edificio_m", 0.0) or 0.0))
+        obs_top = round(terr_curved + max(tree_h, bldg_h), 2)
+
+        margen_los = round(cota_los - obs_top, 2)
+        margen_fresnel = round(fresnel_low - obs_top, 2)
+        clearance = round(min(margen_los, margen_fresnel), 2)
+
+        if margen_los < 0:
+            status_str = "🔴 Obstruye LOS"
+        elif margen_fresnel < 0:
+            status_str = "🟠 Invade Fresnel 60%"
+        else:
+            status_str = "🟢 Despejado"
+
+        synced.append(
+            p.model_copy(
+                update={
+                    "cota_los_m": cota_los,
+                    "cota_los_worst_m": cota_los_worst,
+                    "fresnel_superior_m": fresnel_up,
+                    "fresnel_inferior_m": fresnel_low,
+                    "cota_obstruccion_m": obs_top,
+                    "margen_los_m": margen_los,
+                    "margen_fresnel_m": margen_fresnel,
+                    "margen_despeje_m": clearance,
+                    "status": status_str,
+                }
+            )
+        )
+    return synced
+
+
 def _ensure_hop_profile_points(h: ChainHopReportConfig) -> List[ProfilePoint]:
     """Garantiza que un salto cuente con su perfil topográfico completo (terreno + dosel + edificaciones).
 
@@ -123,6 +186,14 @@ def _ensure_hop_profile_points(h: ChainHopReportConfig) -> List[ProfilePoint]:
                 ]
             except Exception:
                 pass
+
+        pts = _sync_points_geometry(
+            pts=pts,
+            height_a_m=h.height_a_m,
+            height_b_m=h.height_b_m,
+            freq_ghz=h.frecuencia_ghz,
+            factor_k=h.factor_k,
+        )
 
     return pts
 
@@ -445,13 +516,13 @@ def render_profile_chart_png(
     )
 
     # Título del eje X
-    x_title = "Range on path (kilometers) / Distancia en ruta (km)"
+    x_title = "Distancia en ruta (km)"
     bbox_xt = draw.textbbox((0, 0), x_title, font=font_label)
     xtw = bbox_xt[2] - bbox_xt[0]
     draw.text((left_m + (plot_w - xtw) // 2, top_m + plot_h + 52), x_title, fill=(15, 15, 15, 255), font=font_label)
 
-    # Títulos rotados 90° para los ejes Y izquierdo y derecho: "Height Above Sea Level (meters)"
-    y_title = "Height Above Sea Level (meters)"
+    # Títulos rotados 90° para los ejes Y izquierdo y derecho
+    y_title = "Elevación sobre el nivel del mar (m)"
     txt_img = Image.new("RGBA", (plot_h, 45), (255, 255, 255, 0))
     try:
         txt_draw = ImageDraw.Draw(txt_img)

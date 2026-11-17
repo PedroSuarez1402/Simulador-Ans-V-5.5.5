@@ -1,14 +1,17 @@
-import React from 'react';
-import { Radio as RadioIcon } from 'lucide-react';
-import { SearchableSelect, SearchableOption } from '../../../components/SearchableSelect';
-import { NumberStepper, Select } from '../../../components/ui';
+import React, { useState } from 'react';
+import { Radio as RadioIcon, Search } from 'lucide-react';
+import { Button, NumberStepper, Select } from '../../../components/ui';
+import { Antenna, Radio } from '../../../types';
+import { EquipmentCatalogModal, EquipmentCatalogKind } from './EquipmentCatalogModal';
 
 interface EquipmentSelectorsProps {
   isPmp: boolean;
+  siteALabel?: string;
+  siteBLabel?: string;
   gainA: number;
   gainB: number;
-  radioOptions: SearchableOption[];
-  antennaOptions: SearchableOption[];
+  radios: Radio[];
+  antennas: Antenna[];
   channelOptions: number[];
   loFreq: number;
   hiFreq: number;
@@ -30,13 +33,21 @@ interface EquipmentSelectorsProps {
   stepLosses: (delta: number) => void;
 }
 
+interface ActivePickerModal {
+  kind: EquipmentCatalogKind;
+  slot: 'radioA' | 'antennaA' | 'radioB' | 'antennaB';
+  title: string;
+}
+
 // Tarjetas de selección de radios, antenas y controles numéricos RF
 export const EquipmentSelectors: React.FC<EquipmentSelectorsProps> = ({
   isPmp,
+  siteALabel,
+  siteBLabel,
   gainA,
   gainB,
-  radioOptions,
-  antennaOptions,
+  radios,
+  antennas,
   channelOptions,
   loFreq,
   hiFreq,
@@ -57,75 +68,184 @@ export const EquipmentSelectors: React.FC<EquipmentSelectorsProps> = ({
   stepTxPower,
   stepLosses,
 }) => {
+  const [activePicker, setActivePicker] = useState<ActivePickerModal | null>(null);
+
+  const radioA = radios.find((r) => r.id === selectedRadioAId);
+  const radioB = radios.find((r) => r.id === selectedRadioBId);
+  const antennaA = antennas.find((a) => a.id === selectedAntennaAId);
+  const antennaB = antennas.find((a) => a.id === selectedAntennaBId);
+
+  const renderPickerButton = (
+    label: string,
+    selectedText: string | null,
+    badgeText: string | null,
+    placeholder: string,
+    accent: 'sky' | 'red',
+    disabled: boolean,
+    onOpen: () => void
+  ) => (
+    <div className={disabled ? 'opacity-60' : ''}>
+      <span className="text-[11px] font-medium text-gray-600 dark:text-slate-400 block mb-1">
+        {label}
+      </span>
+      <Button
+        type="button"
+        variant="secondary"
+        size="sm"
+        disabled={disabled}
+        onClick={onOpen}
+        className={`w-full justify-between text-left px-2.5 py-1.5 font-normal ${
+          accent === 'sky'
+            ? 'hover:border-blue-400 dark:hover:border-sky-500'
+            : 'hover:border-rose-400 dark:hover:border-red-500'
+        }`}
+        title={
+          disabled
+            ? 'Desactiva la simetría para elegir un equipo distinto en este extremo'
+            : 'Abrir catálogo interactivo para filtrar por marca y comparar equipos'
+        }
+      >
+        <span className="truncate font-medium text-slate-900 dark:text-slate-100">
+          {selectedText || placeholder}
+        </span>
+        <span className="flex items-center gap-1.5 shrink-0 ml-2">
+          {badgeText && (
+            <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-200/80 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-semibold">
+              {badgeText}
+            </span>
+          )}
+          <Search className="w-3.5 h-3.5 text-slate-400" />
+        </span>
+      </Button>
+    </div>
+  );
+
+  const modalSelectedId =
+    activePicker?.slot === 'radioA'
+      ? selectedRadioAId
+      : activePicker?.slot === 'radioB'
+      ? selectedRadioBId
+      : activePicker?.slot === 'antennaA'
+      ? selectedAntennaAId
+      : activePicker?.slot === 'antennaB'
+      ? selectedAntennaBId
+      : null;
+
+  const handleModalSelect = (id: number) => {
+    if (!activePicker) return;
+    if (activePicker.slot === 'radioA') setEquipment({ radioAId: id });
+    if (activePicker.slot === 'antennaA') setEquipment({ antennaAId: id });
+    if (activePicker.slot === 'radioB') setEquipment({ radioBId: id });
+    if (activePicker.slot === 'antennaB') setEquipment({ antennaBId: id });
+  };
+
   return (
     <>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
         <div className="bg-white dark:bg-slate-950/80 border border-gray-200 dark:border-slate-800 rounded-xl p-2.5 flex flex-col gap-2 shadow-sm">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-blue-600 dark:text-sky-400 flex items-center gap-1">
-              <RadioIcon className="w-3.5 h-3.5" />
-              <span>{isPmp ? 'Estación Base (AP)' : 'Sitio A'}</span>
+            <span className="text-xs font-bold text-blue-600 dark:text-sky-400 flex items-center gap-1 truncate">
+              <RadioIcon className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">{isPmp ? 'Estación Base (AP)' : siteALabel || 'Sitio A'}</span>
             </span>
             <span className="text-[11px] font-mono text-emerald-700 dark:text-emerald-400 font-semibold">
               Ganancia: {gainA.toFixed(1)} dBi
             </span>
           </div>
 
-          <SearchableSelect
-            label={isPmp ? 'Radio Estación Base (AP)' : 'Radio A'}
-            options={radioOptions}
-            value={selectedRadioAId}
-            onChange={(id) => setEquipment({ radioAId: id })}
-            placeholder={isPmp ? 'Seleccionar Radio AP...' : 'Seleccionar Radio A...'}
-            searchPlaceholder="Buscar radio por modelo o marca..."
-            variant="sky"
-          />
+          {renderPickerButton(
+            isPmp ? 'Radio Estación Base (AP)' : 'Radio A',
+            radioA ? `${radioA.fabricante} ${radioA.modelo}` : null,
+            radioA?.tx_power_dbm != null ? `+${radioA.tx_power_dbm} dBm` : null,
+            isPmp ? 'Seleccionar Radio AP...' : 'Seleccionar Radio A...',
+            'sky',
+            false,
+            () =>
+              setActivePicker({
+                kind: 'radio',
+                slot: 'radioA',
+                title: isPmp
+                  ? 'Seleccionar Radio Estación Base (AP)'
+                  : `Seleccionar Radio — ${siteALabel || 'Sitio A'}`,
+              })
+          )}
 
-          <SearchableSelect
-            label={isPmp ? 'Antena Sectorial AP' : 'Antena A'}
-            options={antennaOptions}
-            value={selectedAntennaAId}
-            onChange={(id) => setEquipment({ antennaAId: id })}
-            placeholder={isPmp ? 'Seleccionar Antena Sectorial...' : 'Seleccionar Antena A...'}
-            searchPlaceholder="Buscar antena por modelo o ganancia..."
-            variant="sky"
-          />
+          {renderPickerButton(
+            isPmp ? 'Antena Sectorial AP' : 'Antena A',
+            antennaA ? `${antennaA.fabricante} ${antennaA.modelo}` : null,
+            antennaA ? `${antennaA.ganancia_dbi} dBi` : null,
+            isPmp ? 'Seleccionar Antena Sectorial...' : 'Seleccionar Antena A...',
+            'sky',
+            false,
+            () =>
+              setActivePicker({
+                kind: 'antenna',
+                slot: 'antennaA',
+                title: isPmp
+                  ? 'Seleccionar Antena Sectorial (AP)'
+                  : `Seleccionar Antena — ${siteALabel || 'Sitio A'}`,
+              })
+          )}
         </div>
 
         <div className="bg-white dark:bg-slate-950/80 border border-gray-200 dark:border-slate-800 rounded-xl p-2.5 flex flex-col gap-2 shadow-sm">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-rose-600 dark:text-red-400 flex items-center gap-1">
-              <RadioIcon className="w-3.5 h-3.5" />
-              <span>{isPmp ? 'Suscriptores (CPE)' : 'Sitio B'}</span>
+            <span className="text-xs font-bold text-rose-600 dark:text-red-400 flex items-center gap-1 truncate">
+              <RadioIcon className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">{isPmp ? 'Suscriptores (CPE)' : siteBLabel || 'Sitio B'}</span>
             </span>
             <span className="text-[11px] font-mono text-emerald-700 dark:text-emerald-400 font-semibold">
               Ganancia: {gainB.toFixed(1)} dBi
             </span>
           </div>
 
-          <SearchableSelect
-            label={isPmp ? 'Radio Suscriptor (CPE)' : 'Radio B'}
-            disabled={symmetricEquipment}
-            options={radioOptions}
-            value={selectedRadioBId}
-            onChange={(id) => setEquipment({ radioBId: id })}
-            placeholder={isPmp ? 'Seleccionar Radio CPE...' : 'Seleccionar Radio B...'}
-            searchPlaceholder="Buscar radio por modelo o marca..."
-            variant="red"
-          />
+          {renderPickerButton(
+            isPmp ? 'Radio Suscriptor (CPE)' : 'Radio B',
+            radioB ? `${radioB.fabricante} ${radioB.modelo}` : null,
+            radioB?.tx_power_dbm != null ? `+${radioB.tx_power_dbm} dBm` : null,
+            isPmp ? 'Seleccionar Radio CPE...' : 'Seleccionar Radio B...',
+            'red',
+            symmetricEquipment,
+            () =>
+              setActivePicker({
+                kind: 'radio',
+                slot: 'radioB',
+                title: isPmp
+                  ? 'Seleccionar Radio Suscriptor (CPE)'
+                  : `Seleccionar Radio — ${siteBLabel || 'Sitio B'}`,
+              })
+          )}
 
-          <SearchableSelect
-            label={isPmp ? 'Antena Directiva CPE' : 'Antena B'}
-            disabled={symmetricEquipment}
-            options={antennaOptions}
-            value={selectedAntennaBId}
-            onChange={(id) => setEquipment({ antennaBId: id })}
-            placeholder={isPmp ? 'Seleccionar Antena CPE...' : 'Seleccionar Antena B...'}
-            searchPlaceholder="Buscar antena por modelo o ganancia..."
-            variant="red"
-          />
+          {renderPickerButton(
+            isPmp ? 'Antena Directiva CPE' : 'Antena B',
+            antennaB ? `${antennaB.fabricante} ${antennaB.modelo}` : null,
+            antennaB ? `${antennaB.ganancia_dbi} dBi` : null,
+            isPmp ? 'Seleccionar Antena CPE...' : 'Seleccionar Antena B...',
+            'red',
+            symmetricEquipment,
+            () =>
+              setActivePicker({
+                kind: 'antenna',
+                slot: 'antennaB',
+                title: isPmp
+                  ? 'Seleccionar Antena Directiva (CPE)'
+                  : `Seleccionar Antena — ${siteBLabel || 'Sitio B'}`,
+              })
+          )}
         </div>
       </div>
+
+      <EquipmentCatalogModal
+        isOpen={Boolean(activePicker)}
+        onClose={() => setActivePicker(null)}
+        kind={activePicker?.kind ?? 'radio'}
+        title={activePicker?.title ?? 'Catálogo de Equipos RF'}
+        selectedId={modalSelectedId}
+        radios={radios}
+        antennas={antennas}
+        freqGhz={freqGhz}
+        onSelect={handleModalSelect}
+      />
 
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 bg-gray-50 dark:bg-slate-950/70 p-3 rounded-xl border border-gray-200 dark:border-slate-800 text-xs shadow-sm">
         <NumberStepper

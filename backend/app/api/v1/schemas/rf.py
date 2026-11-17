@@ -75,6 +75,9 @@ class RFBudgetRequest(BaseModel):
     throughput_radio_gbps: Optional[float] = Field(
         default=None, description="Throughput máximo anunciado del radio en Gbps"
     )
+    noise_figure_db: Optional[float] = Field(
+        default=None, ge=0.0, description="Figura de ruido del receptor (NF) en dB (por defecto 5.0 dB)"
+    )
 
 
 class RFBudgetResponse(BaseModel):
@@ -89,6 +92,8 @@ class RFBudgetResponse(BaseModel):
     nivel_rx_dbm: float
     nivel_rx_target_dbm: float = -50.0
     sensibilidad_rx_dbm: float
+    ruido_piso_dbm: float = -89.97
+    figura_ruido_db: float = 5.0
     fade_margin_db: float
     fade_margin_favorable_db: float = 0.0
     fade_margin_desfavorable_db: float = 0.0
@@ -137,6 +142,7 @@ class HopRFBudgetInput(BaseModel):
     radio_id: Optional[int] = None
     sensibilidad_rx_map: Optional[Dict[str, Any]] = None
     throughput_radio_gbps: Optional[float] = None
+    noise_figure_db: Optional[float] = Field(default=None, ge=0.0)
 
 
 class HopRFBudgetResult(BaseModel):
@@ -233,6 +239,7 @@ class PmpCpeBudgetResult(BaseModel):
     eirp_ap_dbm: float
     nivel_rx_dbm: float
     sensibilidad_rx_dbm: float
+    ruido_piso_dbm: float = -89.97
     fade_margin_db: float
     fade_margin_favorable_db: float = 0.0
     fade_margin_desfavorable_db: float = 0.0

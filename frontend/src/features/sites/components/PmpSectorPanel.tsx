@@ -12,6 +12,7 @@ import { Badge, Button, Input, NumberStepper } from '../../../components/ui';
 import { hasValidCpeCoords } from '../../../store/useLinkStore';
 import { PmpBudgetResponse, PmpCpeNode, SiteConfig } from '../../../types';
 import { PasteTarget } from '../hooks/useLinkHeader';
+import { UnifiedCoordinateInput } from './UnifiedCoordinateInput';
 
 interface PmpSectorPanelProps {
   pmpAp: SiteConfig;
@@ -26,8 +27,8 @@ interface PmpSectorPanelProps {
   nextCpeLetter: string;
   copiedTarget: string | null;
   handleCopyCoords: (lat: number | null | undefined, lon: number | null | undefined, targetId: string) => void;
-  handlePmpApCoordInput: (field: 'lat' | 'lon', rawValue: string) => void;
-  handlePmpCpeCoordInput: (cpeId: string, field: 'lat' | 'lon', rawValue: string) => void;
+  handlePmpApCoordsChange: (lat: number | null, lon: number | null) => void;
+  handlePmpCpeCoordsChange: (cpeId: string, lat: number | null, lon: number | null) => void;
   openPasteModal: (target: PasteTarget) => void;
 }
 
@@ -45,8 +46,8 @@ export const PmpSectorPanel: React.FC<PmpSectorPanelProps> = ({
   nextCpeLetter,
   copiedTarget,
   handleCopyCoords,
-  handlePmpApCoordInput,
-  handlePmpCpeCoordInput,
+  handlePmpApCoordsChange,
+  handlePmpCpeCoordsChange,
   openPasteModal,
 }) => {
   return (
@@ -106,25 +107,11 @@ export const PmpSectorPanel: React.FC<PmpSectorPanelProps> = ({
           </div>
 
           <div className="grid grid-cols-3 gap-2">
-            <Input
-              type="number"
-              step="0.000001"
-              mono
-              label="Latitud AP (°)"
-              value={pmpAp.lat ?? ''}
-              placeholder="En blanco"
-              onChange={(e) => handlePmpApCoordInput('lat', e.target.value)}
-              className="py-1"
-            />
-            <Input
-              type="number"
-              step="0.000001"
-              mono
-              label="Longitud AP (°)"
-              value={pmpAp.lon ?? ''}
-              placeholder="En blanco"
-              onChange={(e) => handlePmpApCoordInput('lon', e.target.value)}
-              className="py-1"
+            <UnifiedCoordinateInput
+              lat={pmpAp.lat}
+              lon={pmpAp.lon}
+              onApplyCoords={handlePmpApCoordsChange}
+              containerClassName="col-span-2"
             />
             <NumberStepper
               label="Altura Torre AP (m)"
@@ -319,27 +306,11 @@ export const PmpSectorPanel: React.FC<PmpSectorPanelProps> = ({
                         placeholder={`Nodo ${letter} (ej. Sede Cliente)`}
                         className="py-1"
                       />
-                      <Input
-                        type="number"
-                        step="0.000001"
-                        mono
-                        label="Latitud (°)"
-                        containerClassName="sm:col-span-3"
-                        value={cpe.lat ?? ''}
-                        placeholder="En blanco"
-                        onChange={(e) => handlePmpCpeCoordInput(cpe.id, 'lat', e.target.value)}
-                        className="py-1"
-                      />
-                      <Input
-                        type="number"
-                        step="0.000001"
-                        mono
-                        label="Longitud (°)"
-                        containerClassName="sm:col-span-3"
-                        value={cpe.lon ?? ''}
-                        placeholder="En blanco"
-                        onChange={(e) => handlePmpCpeCoordInput(cpe.id, 'lon', e.target.value)}
-                        className="py-1"
+                      <UnifiedCoordinateInput
+                        lat={cpe.lat}
+                        lon={cpe.lon}
+                        onApplyCoords={(lat, lon) => handlePmpCpeCoordsChange(cpe.id, lat, lon)}
+                        containerClassName="sm:col-span-6"
                       />
                       <Input
                         type="number"

@@ -26,6 +26,10 @@ interface ReportProjectFormProps {
   setPhone: (val: string) => void;
   email: string;
   setEmail: (val: string) => void;
+  includeFresnelFocusChart: boolean;
+  setIncludeFresnelFocusChart: (val: boolean) => void;
+  includeGeographicMap: boolean;
+  setIncludeGeographicMap: (val: boolean) => void;
 }
 
 export const ReportProjectForm: React.FC<ReportProjectFormProps> = ({
@@ -51,6 +55,10 @@ export const ReportProjectForm: React.FC<ReportProjectFormProps> = ({
   setPhone,
   email,
   setEmail,
+  includeFresnelFocusChart,
+  setIncludeFresnelFocusChart,
+  includeGeographicMap,
+  setIncludeGeographicMap,
 }) => {
   return (
     <>
@@ -153,6 +161,42 @@ export const ReportProjectForm: React.FC<ReportProjectFormProps> = ({
             mono
             onChange={(e) => setEmail(e.target.value)}
           />
+        </div>
+
+        <div className="mt-2 pt-3 border-t border-slate-200 dark:border-slate-800 grid grid-cols-1 md:grid-cols-2 gap-3">
+          <label className="flex items-start gap-3 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={includeGeographicMap}
+              onChange={(e) => setIncludeGeographicMap(e.target.checked)}
+              className="mt-0.5 h-4 w-4 rounded border-slate-300 dark:border-slate-700 text-blue-600 focus:ring-blue-500 cursor-pointer"
+            />
+            <div className="flex flex-col gap-0.5">
+              <span className="text-xs font-semibold text-slate-800 dark:text-slate-100">
+                Incluir mapa geográfico de nodos y enlaces en el PDF
+              </span>
+              <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                Agrega una vista cartográfica de alta resolución con la ubicación de los sitios georreferenciados, trazado de enlaces y escala gráfica.
+              </span>
+            </div>
+          </label>
+
+          <label className="flex items-start gap-3 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={includeFresnelFocusChart}
+              onChange={(e) => setIncludeFresnelFocusChart(e.target.checked)}
+              className="mt-0.5 h-4 w-4 rounded border-slate-300 dark:border-slate-700 text-blue-600 focus:ring-blue-500 cursor-pointer"
+            />
+            <div className="flex flex-col gap-0.5">
+              <span className="text-xs font-semibold text-slate-800 dark:text-slate-100">
+                Incluir segunda gráfica con enfoque en la Zona de Fresnel en el PDF
+              </span>
+              <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                Recomendado para enlaces largos o montañosos con gran desnivel vertical. En enlaces cortos o planos puedes dejarlo desmarcado para evitar una gráfica visualmente similar.
+              </span>
+            </div>
+          </label>
         </div>
       </div>
     </>

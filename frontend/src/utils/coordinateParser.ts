@@ -69,6 +69,21 @@ export function parseCoordinate(coordStr: string): number {
   return Number(decimal.toFixed(6));
 }
 
+export function formatCoordinatePair(
+  lat: number | null | undefined,
+  lon: number | null | undefined
+): string {
+  if (
+    typeof lat === 'number' &&
+    Number.isFinite(lat) &&
+    typeof lon === 'number' &&
+    Number.isFinite(lon)
+  ) {
+    return `${lat}, ${lon}`;
+  }
+  return '';
+}
+
 export function parseCoordinatePair(rawText: string): { lat: number; lon: number } {
   const text = String(rawText || '').trim();
   if (!text) throw new Error('Por favor ingresa o pega un texto con coordenadas.');
@@ -88,14 +103,24 @@ export function parseCoordinatePair(rawText: string): { lat: number; lon: number
 
   // Si no se dividió por separadores comunes, buscar patrones DMS con hemisferios
   if (chunks.length < 2) {
-    const dmsRegex = /([0-9°º'"\s\.\-]+[NSEW])/gi;
+    const dmsRegex = /([0-9°º'"’´”\s\.\-,]+[NSEW])/gi;
     const matches = text.match(dmsRegex);
     if (matches && matches.length >= 2) {
       chunks = [matches[0].trim(), matches[1].trim()];
     }
   }
 
-  // Fallback: separación por doble espacio o salto de línea
+  // Soporte para par decimal separado únicamente por espacios (ej. "1.12758 -77.3135")
+  if (chunks.length < 2) {
+    const spaceDecimalMatch = text.match(
+      /^([+-]?\d+(?:[.,]\d+)?)\s+([+-]?\d+(?:[.,]\d+)?)$/
+    );
+    if (spaceDecimalMatch) {
+      chunks = [spaceDecimalMatch[1].trim(), spaceDecimalMatch[2].trim()];
+    }
+  }
+
+  // Fallback: separación por salto de línea o tabulación
   if (chunks.length < 2) {
     const spaceParts = text.split(/[\r\n\t]+/).map((s) => s.trim()).filter(Boolean);
     if (spaceParts.length >= 2) {

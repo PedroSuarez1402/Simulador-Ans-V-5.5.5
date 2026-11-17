@@ -72,7 +72,7 @@ export const Modal: React.FC<ModalProps> = ({
           </div>
         </div>
 
-        <div className={bodyClassName}>{children}</div>
+        <div className={`min-h-0 flex-1 ${bodyClassName}`}>{children}</div>
 
         {footer && (
           <div className="px-5 py-3.5 bg-slate-50 dark:bg-slate-950 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-end gap-2">

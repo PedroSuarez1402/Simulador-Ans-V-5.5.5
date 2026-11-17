@@ -5,6 +5,7 @@ import {
   ChainProfileResponse,
   ChainRFBudgetResponse,
   ExclusionZone,
+  HopEquipmentConfig,
   ManualObstacle,
   PmpBudgetResponse,
   PmpCpeNode,
@@ -73,6 +74,7 @@ export interface EquipmentSlice {
   selectedAntennaAId: number | null;
   selectedAntennaBId: number | null;
   symmetricEquipment: boolean;
+  hopEquipmentByIndex: Record<number, HopEquipmentConfig>;
   txPowerDbm: number;
   channelMhz: number;
   requiredCapacityMbps: number;

@@ -7,7 +7,11 @@ import zipfile
 from typing import Any, Dict, List, Optional, Tuple
 
 from app.api.v1.schemas.profile import ProfilePoint
-from app.api.v1.schemas.report import ChainInstallationReportRequest, InstallationReportRequest
+from app.api.v1.schemas.report import (
+    ChainHopReportConfig,
+    ChainInstallationReportRequest,
+    InstallationReportRequest,
+)
 from app.domain.rf_math import (
     calculate_bearing,
     free_space_path_loss,
@@ -54,8 +58,15 @@ def _build_fresnel_3d_tube_polygons(
     freq_ghz: float,
     ratio: float = 0.60,
     num_sides: int = 10,
+    height_a_m: Optional[float] = None,
+    height_b_m: Optional[float] = None,
+    lat_a: Optional[float] = None,
+    lon_a: Optional[float] = None,
+    lat_b: Optional[float] = None,
+    lon_b: Optional[float] = None,
 ) -> str:
-    """Construye la malla tubular 3D (<MultiGeometry>) del elipsoide de Fresnel (60% o 100% F1)."""
+    """Construye la malla tubular 3D (<MultiGeometry>) del elipsoide de Fresnel (60% o 100% F1)
+    anclando estrictamente los extremos inicial y final a las cotas reales AMSL de cada antena."""
     if not puntos or len(puntos) < 2:
         return ""
 
@@ -68,18 +79,40 @@ def _build_fresnel_3d_tube_polygons(
     sampled = [puntos[i] for i in sampled_indices]
     total_dist_km = max(0.01, float(sampled[-1].distancia_km))
 
+    elev_a_m = float(sampled[0].elevacion_terreno_m)
+    elev_b_m = float(sampled[-1].elevacion_terreno_m)
+    ant_alt_a_m = (elev_a_m + float(height_a_m)) if height_a_m is not None else float(sampled[0].cota_los_m)
+    ant_alt_b_m = (elev_b_m + float(height_b_m)) if height_b_m is not None else float(sampled[-1].cota_los_m)
+
+    start_lat = float(lat_a) if lat_a is not None else float(sampled[0].lat)
+    start_lon = float(lon_a) if lon_a is not None else float(sampled[0].lon)
+    end_lat = float(lat_b) if lat_b is not None else float(sampled[-1].lat)
+    end_lon = float(lon_b) if lon_b is not None else float(sampled[-1].lon)
+
     perp_az_rad = math.radians((azimuth_ab_deg + 90.0) % 360.0)
     perp_n = math.cos(perp_az_rad)
     perp_e = math.sin(perp_az_rad)
 
     rings: List[List[Tuple[float, float, float]]] = []
-    for pt in sampled:
-        d1 = float(pt.distancia_km)
+    last_idx = len(sampled) - 1
+    for idx, pt in enumerate(sampled):
+        if idx == 0:
+            ring_vertices = [(start_lon, start_lat, ant_alt_a_m) for _ in range(num_sides)]
+            rings.append(ring_vertices)
+            continue
+
+        if idx == last_idx:
+            ring_vertices = [(end_lon, end_lat, ant_alt_b_m) for _ in range(num_sides)]
+            rings.append(ring_vertices)
+            continue
+
+        d1 = max(0.0, float(pt.distancia_km))
         d2 = max(0.0, total_dist_km - d1)
         f1_r = fresnel_zone_radius(d1, d2, freq_ghz, n=1) * ratio
-        center_z = float(pt.cota_los_m)
+        frac = min(1.0, max(0.0, d1 / total_dist_km))
+        center_z = ant_alt_a_m + (ant_alt_b_m - ant_alt_a_m) * frac
 
-        ring_vertices: List[Tuple[float, float, float]] = []
+        ring_vertices = []
         for s in range(num_sides):
             theta = (2.0 * math.pi * s) / num_sides
             horiz_offset_m = f1_r * math.cos(theta)
@@ -237,7 +270,31 @@ def generate_link_kmz_bytes(
     budget_data: Dict[str, Any],
 ) -> bytes:
     """Genera el archivo binario .kmz (KML 3D comprimido + imagen de perfil embebida) para Google Earth."""
-    puntos = request.puntos or []
+    hop_cfg = ChainHopReportConfig(
+        hop_index=0,
+        site_from_name=request.site_a_name,
+        lat_a=request.lat_a,
+        lon_a=request.lon_a,
+        height_a_m=request.height_a_m,
+        site_to_name=request.site_b_name,
+        lat_b=request.lat_b,
+        lon_b=request.lon_b,
+        height_b_m=request.height_b_m,
+        radio_a_id=request.radio_a_id,
+        radio_b_id=request.radio_b_id,
+        antenna_a_id=request.antenna_a_id,
+        antenna_b_id=request.antenna_b_id,
+        symmetric=request.symmetric,
+        frecuencia_ghz=request.frecuencia_ghz,
+        ancho_canal_mhz=request.ancho_canal_mhz,
+        potencia_tx_dbm=request.potencia_tx_dbm,
+        perdidas_adicionales_db=request.perdidas_adicionales_db,
+        factor_k=request.factor_k,
+        capacidad_requerida_mbps=request.capacidad_requerida_mbps,
+        margen_disponibilidad_min_db=request.margen_disponibilidad_min_db,
+        puntos=request.puntos or [],
+    )
+    puntos = _ensure_hop_profile_points(hop_cfg)
     dist_km = haversine_distance(request.lat_a, request.lon_a, request.lat_b, request.lon_b)
     if len(puntos) > 1:
         dist_km = max(dist_km, float(puntos[-1].distancia_km))
@@ -307,9 +364,12 @@ def generate_link_kmz_bytes(
     safe_b = html.escape(request.site_b_name)
 
     if puntos:
-        los_coords_str = " ".join(
-            f"{p.lon:.6f},{p.lat:.6f},{p.cota_los_m:.2f}" for p in puntos
-        )
+        los_coords_list = [
+            f"{request.lon_a:.6f},{request.lat_a:.6f},{ant_alt_a_m:.2f}",
+            *[f"{p.lon:.6f},{p.lat:.6f},{p.cota_los_m:.2f}" for p in puntos[1:-1]],
+            f"{request.lon_b:.6f},{request.lat_b:.6f},{ant_alt_b_m:.2f}",
+        ]
+        los_coords_str = " ".join(los_coords_list)
         worst_coords_str = " ".join(
             f"{p.lon:.6f},{p.lat:.6f},{(p.cota_los_worst_m if p.cota_los_worst_m is not None else p.cota_los_m):.2f}"
             for p in puntos
@@ -334,6 +394,12 @@ def generate_link_kmz_bytes(
         freq_ghz=request.frecuencia_ghz,
         ratio=0.60,
         num_sides=10,
+        height_a_m=request.height_a_m,
+        height_b_m=request.height_b_m,
+        lat_a=request.lat_a,
+        lon_a=request.lon_a,
+        lat_b=request.lat_b,
+        lon_b=request.lon_b,
     )
     fresnel_100_mesh = _build_fresnel_3d_tube_polygons(
         puntos=puntos,
@@ -341,12 +407,18 @@ def generate_link_kmz_bytes(
         freq_ghz=request.frecuencia_ghz,
         ratio=1.00,
         num_sides=10,
+        height_a_m=request.height_a_m,
+        height_b_m=request.height_b_m,
+        lat_a=request.lat_a,
+        lon_a=request.lon_a,
+        lat_b=request.lat_b,
+        lon_b=request.lon_b,
     )
 
     trees_placemarks, buildings_placemarks, critical_placemarks = _build_obstacle_placemarks(puntos)
 
-    tower_a_coords = _square_footprint_coords(request.lat_a, request.lon_a, half_side_m=2.5, alt_m=float(request.height_a_m))
-    tower_b_coords = _square_footprint_coords(request.lat_b, request.lon_b, half_side_m=2.5, alt_m=float(request.height_b_m))
+    tower_a_coords = _square_footprint_coords(request.lat_a, request.lon_a, half_side_m=2.5, alt_m=ant_alt_a_m)
+    tower_b_coords = _square_footprint_coords(request.lat_b, request.lon_b, half_side_m=2.5, alt_m=ant_alt_b_m)
 
     mid_lat = (request.lat_a + request.lat_b) / 2.0
     mid_lon = (request.lon_a + request.lon_b) / 2.0
@@ -432,12 +504,12 @@ def generate_link_kmz_bytes(
         <MultiGeometry>
           <Point>
             <extrude>1</extrude>
-            <altitudeMode>relativeToGround</altitudeMode>
-            <coordinates>{request.lon_a:.6f},{request.lat_a:.6f},{request.height_a_m:.1f}</coordinates>
+            <altitudeMode>absolute</altitudeMode>
+            <coordinates>{request.lon_a:.6f},{request.lat_a:.6f},{ant_alt_a_m:.2f}</coordinates>
           </Point>
           <Polygon>
             <extrude>1</extrude>
-            <altitudeMode>relativeToGround</altitudeMode>
+            <altitudeMode>absolute</altitudeMode>
             <outerBoundaryIs><LinearRing><coordinates>{tower_a_coords}</coordinates></LinearRing></outerBoundaryIs>
           </Polygon>
         </MultiGeometry>
@@ -481,12 +553,12 @@ def generate_link_kmz_bytes(
         <MultiGeometry>
           <Point>
             <extrude>1</extrude>
-            <altitudeMode>relativeToGround</altitudeMode>
-            <coordinates>{request.lon_b:.6f},{request.lat_b:.6f},{request.height_b_m:.1f}</coordinates>
+            <altitudeMode>absolute</altitudeMode>
+            <coordinates>{request.lon_b:.6f},{request.lat_b:.6f},{ant_alt_b_m:.2f}</coordinates>
           </Point>
           <Polygon>
             <extrude>1</extrude>
-            <altitudeMode>relativeToGround</altitudeMode>
+            <altitudeMode>absolute</altitudeMode>
             <outerBoundaryIs><LinearRing><coordinates>{tower_b_coords}</coordinates></LinearRing></outerBoundaryIs>
           </Polygon>
         </MultiGeometry>
@@ -679,31 +751,46 @@ def export_chain_kmz_3d(
         radio_b_name = _get_radio_name(radio_b_id)
         antenna_b_name = _get_antenna_name(antenna_b_id)
 
+        ant_alt_a = elev_a + float(h.height_a_m)
+        ant_alt_b = elev_b + float(h.height_b_m)
+
         if h.site_from_name not in seen_sites:
             seen_sites[h.site_from_name] = {
                 "name": h.site_from_name,
                 "lat": h.lat_a,
                 "lon": h.lon_a,
-                "height_m": h.height_a_m,
+                "height_m": float(h.height_a_m),
+                "elev_m": elev_a,
+                "ant_alt_m": ant_alt_a,
                 "radio": radio_a_name,
                 "antenna": antenna_a_name,
                 "azimut": az_ab,
                 "tilt": tilt_a_str,
                 "target": h.site_to_name,
             }
+        else:
+            if float(h.height_a_m) > seen_sites[h.site_from_name]["height_m"]:
+                seen_sites[h.site_from_name]["height_m"] = float(h.height_a_m)
+                seen_sites[h.site_from_name]["ant_alt_m"] = ant_alt_a
 
         if h.site_to_name not in seen_sites:
             seen_sites[h.site_to_name] = {
                 "name": h.site_to_name,
                 "lat": h.lat_b,
                 "lon": h.lon_b,
-                "height_m": h.height_b_m,
+                "height_m": float(h.height_b_m),
+                "elev_m": elev_b,
+                "ant_alt_m": ant_alt_b,
                 "radio": radio_b_name,
                 "antenna": antenna_b_name,
                 "azimut": az_ba,
                 "tilt": tilt_b_str,
                 "target": h.site_from_name,
             }
+        else:
+            if float(h.height_b_m) > seen_sites[h.site_to_name]["height_m"]:
+                seen_sites[h.site_to_name]["height_m"] = float(h.height_b_m)
+                seen_sites[h.site_to_name]["ant_alt_m"] = ant_alt_b
 
     for s_name, s_data in seen_sites.items():
         s_safe = html.escape(s_name)
@@ -713,19 +800,22 @@ def export_chain_kmz_3d(
         s_lat = s_data["lat"]
         s_lon = s_data["lon"]
         s_h = s_data["height_m"]
+        s_elev = s_data["elev_m"]
+        s_ant_alt = s_data["ant_alt_m"]
         s_az = s_data["azimut"]
         s_tilt = s_data["tilt"]
 
-        tower_coords = _square_footprint_coords(s_lat, s_lon, half_side_m=2.5, alt_m=s_h)
+        tower_coords = _square_footprint_coords(s_lat, s_lon, half_side_m=2.5, alt_m=s_ant_alt)
         site_placemarks.append(
             f"""
       <Placemark>
-        <name>🗼 {s_safe}</name>
+        <name>🗼 {s_safe} ({s_h:.1f}m)</name>
         <description><![CDATA[
           <div style="font-family:Arial,sans-serif;font-size:12px;width:340px;">
             <h3 style="margin:0 0 6px 0;color:#163a70;">Sitio: {s_safe}</h3>
             <p style="margin:3px 0;"><b>Coordenadas:</b> {format_dms(s_lat, True)}, {format_dms(s_lon, False)} ({s_lat:.6f}°, {s_lon:.6f}°)</p>
-            <p style="margin:3px 0;"><b>Altura Torre:</b> {s_h:.1f} m</p>
+            <p style="margin:3px 0;"><b>Elevación Terreno:</b> {s_elev:.1f} msnm</p>
+            <p style="margin:3px 0;"><b>Altura Torre:</b> {s_h:.1f} m (Cota Antena: {s_ant_alt:.1f} msnm)</p>
             <p style="margin:3px 0;"><b>Tipo de Radio:</b> {s_radio}</p>
             <p style="margin:3px 0;"><b>Tipo de Antena:</b> {s_antenna}</p>
             <p style="margin:3px 0;"><b>Azimut:</b> {s_az:.2f}° (Hacia {s_target_safe})</p>
@@ -736,12 +826,12 @@ def export_chain_kmz_3d(
         <MultiGeometry>
           <Point>
             <extrude>1</extrude>
-            <altitudeMode>relativeToGround</altitudeMode>
-            <coordinates>{s_lon:.6f},{s_lat:.6f},{s_h:.1f}</coordinates>
+            <altitudeMode>absolute</altitudeMode>
+            <coordinates>{s_lon:.6f},{s_lat:.6f},{s_ant_alt:.2f}</coordinates>
           </Point>
           <Polygon>
             <extrude>1</extrude>
-            <altitudeMode>relativeToGround</altitudeMode>
+            <altitudeMode>absolute</altitudeMode>
             <outerBoundaryIs><LinearRing><coordinates>{tower_coords}</coordinates></LinearRing></outerBoundaryIs>
           </Polygon>
         </MultiGeometry>
@@ -756,12 +846,43 @@ def export_chain_kmz_3d(
         puntos = resolved_hops_points[idx_h]
 
         if puntos:
-            los_coords_str = " ".join(f"{p.lon:.6f},{p.lat:.6f},{p.cota_los_m:.2f}" for p in puntos)
+            hop_elev_a = float(puntos[0].elevacion_terreno_m)
+            hop_elev_b = float(puntos[-1].elevacion_terreno_m)
+            hop_ant_alt_a = hop_elev_a + float(h.height_a_m)
+            hop_ant_alt_b = hop_elev_b + float(h.height_b_m)
+
+            los_coords_list = [
+                f"{h.lon_a:.6f},{h.lat_a:.6f},{hop_ant_alt_a:.2f}",
+                *[f"{p.lon:.6f},{p.lat:.6f},{p.cota_los_m:.2f}" for p in puntos[1:-1]],
+                f"{h.lon_b:.6f},{h.lat_b:.6f},{hop_ant_alt_b:.2f}",
+            ]
+            los_coords_str = " ".join(los_coords_list)
+
             fresnel_60_mesh = _build_fresnel_3d_tube_polygons(
-                puntos=puntos, azimuth_ab_deg=az_ab, freq_ghz=h.frecuencia_ghz, ratio=0.60, num_sides=8
+                puntos=puntos,
+                azimuth_ab_deg=az_ab,
+                freq_ghz=h.frecuencia_ghz,
+                ratio=0.60,
+                num_sides=8,
+                height_a_m=h.height_a_m,
+                height_b_m=h.height_b_m,
+                lat_a=h.lat_a,
+                lon_a=h.lon_a,
+                lat_b=h.lat_b,
+                lon_b=h.lon_b,
             )
             fresnel_100_mesh = _build_fresnel_3d_tube_polygons(
-                puntos=puntos, azimuth_ab_deg=az_ab, freq_ghz=h.frecuencia_ghz, ratio=1.00, num_sides=8
+                puntos=puntos,
+                azimuth_ab_deg=az_ab,
+                freq_ghz=h.frecuencia_ghz,
+                ratio=1.00,
+                num_sides=8,
+                height_a_m=h.height_a_m,
+                height_b_m=h.height_b_m,
+                lat_a=h.lat_a,
+                lon_a=h.lon_a,
+                lat_b=h.lat_b,
+                lon_b=h.lon_b,
             )
 
             fresnel_60 = f"""

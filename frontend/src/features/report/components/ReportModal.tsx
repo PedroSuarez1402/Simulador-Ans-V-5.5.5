@@ -52,6 +52,10 @@ export const ReportModal: React.FC<ReportModalProps> = ({ isOpen, onClose }) => 
     errorMsg,
     generatingPdf,
     generatingKmz,
+    includeFresnelFocusChart,
+    setIncludeFresnelFocusChart,
+    includeGeographicMap,
+    setIncludeGeographicMap,
     handleDownloadPdf,
     handleDownloadKmz,
   } = useReportModal(isOpen);
@@ -128,6 +132,10 @@ export const ReportModal: React.FC<ReportModalProps> = ({ isOpen, onClose }) => 
         setPhone={setPhone}
         email={email}
         setEmail={setEmail}
+        includeFresnelFocusChart={includeFresnelFocusChart}
+        setIncludeFresnelFocusChart={setIncludeFresnelFocusChart}
+        includeGeographicMap={includeGeographicMap}
+        setIncludeGeographicMap={setIncludeGeographicMap}
       />
 
       <ReportSitePreviewCards

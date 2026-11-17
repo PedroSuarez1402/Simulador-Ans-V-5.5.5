@@ -9,6 +9,7 @@ import {
   KmzPlacemark,
   PmpCpeNode,
 } from '../../../types';
+import { resolveHopEquipment } from '../../../store/helpers/linkStoreHelpers';
 
 export type AppViewMode = 'split' | 'profile' | 'map' | 'catalog';
 
@@ -29,6 +30,7 @@ export const useProjectIO = (
     selectedAntennaAId,
     selectedAntennaBId,
     symmetricEquipment,
+    hopEquipmentByIndex,
     freqGhz,
     channelMhz,
     txPowerDbm,
@@ -219,32 +221,45 @@ export const useProjectIO = (
         const safeAp = cleanApName.replace(/[^A-Za-z0-9_-]+/g, '_');
         filename = `Sector_PMP_3D_${safeAp}_${validPmpCpes.length}_CPEs.kmz`;
       } else if (isMultiHop && areAllSitesValid(sites)) {
-        const hopsPayload: ChainHopReportConfig[] = sites
+        const hopsPayload = sites
           .slice(0, sites.length - 1)
-          .map((_, i) => ({
-            hop_index: i,
-            site_from_name: (sites[i].name || '').trim() || `Sitio ${i + 1}`,
-            lat_a: sites[i].lat,
-            lon_a: sites[i].lon,
-            height_a_m: sites[i].height_m,
-            site_to_name: (sites[i + 1].name || '').trim() || `Sitio ${i + 2}`,
-            lat_b: sites[i + 1].lat,
-            lon_b: sites[i + 1].lon,
-            height_b_m: sites[i + 1].height_m,
-            radio_a_id: selectedRadioAId,
-            radio_b_id: selectedRadioBId,
-            antenna_a_id: selectedAntennaAId,
-            antenna_b_id: selectedAntennaBId,
-            symmetric: symmetricEquipment,
-            frecuencia_ghz: freqGhz,
-            ancho_canal_mhz: channelMhz,
-            potencia_tx_dbm: txPowerDbm,
-            perdidas_adicionales_db: additionalLossesDb,
-            factor_k: factorK,
-            capacidad_requerida_mbps: requiredCapacityMbps,
-            margen_disponibilidad_min_db: minFadeMarginDb,
-            puntos: (i === activeHopIndex && profile?.puntos?.length) ? profile.puntos : (chainProfile?.hops?.find(h => h.hop_index === i)?.profile?.puntos || []),
-          }));
+          .map((_, i) => {
+            const hopEq = resolveHopEquipment(
+              {
+                hopEquipmentByIndex,
+                selectedRadioAId,
+                selectedRadioBId,
+                selectedAntennaAId,
+                selectedAntennaBId,
+                symmetricEquipment,
+              },
+              i
+            );
+            return {
+              hop_index: i,
+              site_from_name: (sites[i].name || '').trim() || `Sitio ${i + 1}`,
+              lat_a: sites[i].lat,
+              lon_a: sites[i].lon,
+              height_a_m: sites[i].height_m,
+              site_to_name: (sites[i + 1].name || '').trim() || `Sitio ${i + 2}`,
+              lat_b: sites[i + 1].lat,
+              lon_b: sites[i + 1].lon,
+              height_b_m: sites[i + 1].height_m,
+              radio_a_id: hopEq.radioAId,
+              radio_b_id: hopEq.symmetric ? hopEq.radioAId : hopEq.radioBId,
+              antenna_a_id: hopEq.antennaAId,
+              antenna_b_id: hopEq.symmetric ? hopEq.antennaAId : hopEq.antennaBId,
+              symmetric: hopEq.symmetric,
+              frecuencia_ghz: freqGhz,
+              ancho_canal_mhz: channelMhz,
+              potencia_tx_dbm: txPowerDbm,
+              perdidas_adicionales_db: additionalLossesDb,
+              factor_k: factorK,
+              capacidad_requerida_mbps: requiredCapacityMbps,
+              margen_disponibilidad_min_db: minFadeMarginDb,
+              puntos: (i === activeHopIndex && profile?.puntos?.length) ? profile.puntos : (chainProfile?.hops?.find(h => h.hop_index === i)?.profile?.puntos || []),
+            };
+          });
 
         kmzBlob = await downloadChainKmz3D({
           project_name: `Red Multi-Salto (${sites.length - 1} Saltos)`,
