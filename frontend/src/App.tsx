@@ -1,11 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { DetachedWorkspace } from './components/DetachedWorkspace';
-import {
-  focusDetachedProfile,
-  getDetachedWorkspaceMode,
-  initWorkspaceTabSync,
-  reattachDetachedProfile,
-  useDetachedProfileState,
+import { focusDetachedProfile, getDetachedWorkspaceMode, initWorkspaceTabSync, reattachDetachedProfile, useDetachedProfileState,
 } from './utils/workspaceTabSync';
 import { AlertCircle, CheckCircle2, CornerDownLeft, ExternalLink } from 'lucide-react';
 import { Button } from './components/ui';
