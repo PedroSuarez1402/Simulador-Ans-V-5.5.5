@@ -1,13 +1,15 @@
 import React from 'react';
-import { Check, ClipboardPaste, Copy, Link2, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { Check, ClipboardPaste, Copy } from 'lucide-react';
 import { Button, Input, NumberStepper } from '../../../components/ui';
 import {
-  areAllSitesValid,
   ChainProfileResponse,
   ChainRFBudgetResponse,
+  PtpHopEdge,
+  PtpSiteNode,
   SiteConfig,
 } from '../../../types';
 import { PasteTarget } from '../hooks/useLinkHeader';
+import { MultiHopBar } from './MultiHopBar';
 import { UnifiedCoordinateInput } from './UnifiedCoordinateInput';
 
 interface PtpSitesPanelProps {
@@ -15,10 +17,16 @@ interface PtpSitesPanelProps {
   siteB: SiteConfig;
   setSiteA: (patch: Partial<SiteConfig>) => void;
   setSiteB: (patch: Partial<SiteConfig>) => void;
-  sites: SiteConfig[];
+  nodes: PtpSiteNode[];
+  hops: PtpHopEdge[];
   activeHopIndex: number;
   addSite: () => void;
-  removeSite: (idx: number) => void;
+  addBranchedHop: (
+    fromNodeId: string | 'NEW',
+    toNodeId: string | 'NEW',
+    customNewSite?: Partial<SiteConfig>
+  ) => void;
+  removeHop: (hopIdOrIndex: string | number) => void;
   setActiveHopIndex: (idx: number) => void;
   chainBudget: ChainRFBudgetResponse | null;
   chainProfile: ChainProfileResponse | null;
@@ -27,21 +35,27 @@ interface PtpSitesPanelProps {
   originLetter: string;
   destLetter: string;
   copiedTarget: string | null;
-  handleCopyCoords: (lat: number | null | undefined, lon: number | null | undefined, targetId: string) => void;
+  handleCopyCoords: (
+    lat: number | null | undefined,
+    lon: number | null | undefined,
+    targetId: string
+  ) => void;
   handleSiteCoordsChange: (site: 'A' | 'B', lat: number | null, lon: number | null) => void;
   openPasteModal: (target: PasteTarget) => void;
 }
 
-// Vista de configuración de nodos Punto a Punto y cadena Multi-Salto (A -> B -> C)
+// Vista de configuración de nodos Punto a Punto y redes Multi-Salto (lineales y ramificadas)
 export const PtpSitesPanel: React.FC<PtpSitesPanelProps> = ({
   siteA,
   siteB,
   setSiteA,
   setSiteB,
-  sites,
+  nodes,
+  hops,
   activeHopIndex,
   addSite,
-  removeSite,
+  addBranchedHop,
+  removeHop,
   setActiveHopIndex,
   chainBudget,
   chainProfile,
@@ -56,119 +70,19 @@ export const PtpSitesPanel: React.FC<PtpSitesPanelProps> = ({
 }) => {
   return (
     <>
-      <div className="max-w-7xl mx-auto px-4 pt-2.5 pb-1 flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800/60">
-        <div className="flex items-center gap-1.5 flex-wrap">
-          <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider flex items-center gap-1 mr-1">
-            <Link2 className="w-3.5 h-3.5 text-blue-600 dark:text-sky-400" />
-            <span>Saltos:</span>
-          </span>
-          {sites.slice(0, sites.length - 1).map((_, idx) => {
-            const fromLetter = String.fromCharCode(65 + idx);
-            const toLetter = String.fromCharCode(65 + idx + 1);
-            const fromName = sites[idx]?.name?.trim() || `Sitio ${fromLetter}`;
-            const toName = sites[idx + 1]?.name?.trim() || `Sitio ${toLetter}`;
-            const isActive = idx === activeHopIndex;
-            return (
-              <Button
-                key={idx}
-                variant={isActive ? 'primary' : 'secondary'}
-                size="xs"
-                onClick={() => setActiveHopIndex(idx)}
-                className="px-3 py-1 rounded-lg"
-              >
-                <span
-                  className={`w-4 h-4 rounded-full text-[10px] flex items-center justify-center font-bold ${
-                    isActive
-                      ? 'bg-white text-blue-700'
-                      : 'bg-slate-300 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
-                  }`}
-                >
-                  {idx + 1}
-                </span>
-                <span>
-                  {fromName} ➔ {toName}
-                </span>
-              </Button>
-            );
-          })}
-
-          <Button
-            variant="secondary"
-            size="xs"
-            onClick={() => addSite()}
-            leftIcon={<Plus className="w-3.5 h-3.5" />}
-            className="px-2.5 py-1 rounded-lg"
-            title="Añadir un nuevo punto consecutivo a la cadena (Salto consecutivo)"
-          >
-            <span>Añadir Salto ({String.fromCharCode(65 + sites.length)})</span>
-          </Button>
-
-          {sites.length > 2 && (
-            <Button
-              variant="secondary"
-              size="xs"
-              onClick={() => removeSite(activeHopIndex + 1)}
-              leftIcon={<Trash2 className="w-3 h-3" />}
-              className="px-2 py-1 rounded-lg"
-              title="Eliminar el extremo destino de este salto y compactar la cadena"
-            >
-              <span>Quitar Salto {activeHopIndex + 1}</span>
-            </Button>
-          )}
-        </div>
-
-        {sites.length > 2 && (
-          <div className="flex items-center gap-3 text-xs flex-wrap bg-slate-50 dark:bg-slate-950/90 px-3 py-1 rounded-lg border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300">
-            <div className="flex items-center gap-1 text-slate-600 dark:text-slate-300 font-mono">
-              <span className="text-slate-500 font-sans">Cadena Total:</span>
-              <strong className="text-blue-700 dark:text-sky-300 font-bold">
-                {sites.length - 1} saltos ({sites.length} sitios)
-              </strong>
-            </div>
-            {chainProfile?.distancia_total_cadena_km !== undefined && (
-              <div className="flex items-center gap-1 font-mono text-slate-700 dark:text-slate-300">
-                <span className="text-slate-500 font-sans">Dist. Acum:</span>
-                <strong className="text-slate-900 dark:text-white font-bold">
-                  {chainProfile.distancia_total_cadena_km.toFixed(2)} km
-                </strong>
-              </div>
-            )}
-            {chainBudget && (
-              <>
-                <div className="flex items-center gap-1 font-mono text-slate-700 dark:text-slate-300">
-                  <span className="text-slate-500 font-sans">Disp. E2E:</span>
-                  <strong
-                    className={
-                      chainBudget.cumple_99_99_global
-                        ? 'text-emerald-700 dark:text-emerald-400'
-                        : 'text-amber-700 dark:text-amber-400'
-                    }
-                  >
-                    {chainBudget.disponibilidad_acumulada_pct.toFixed(4)}%
-                  </strong>
-                </div>
-                <div className="flex items-center gap-1 font-mono text-slate-700 dark:text-slate-300">
-                  <span className="text-slate-500 font-sans">Cuello Botella:</span>
-                  <strong className="text-blue-700 dark:text-sky-400 font-bold">
-                    {chainBudget.capacidad_cuello_botella_mbps} Mbps
-                  </strong>
-                </div>
-              </>
-            )}
-            <Button
-              variant="secondary"
-              size="xs"
-              onClick={() => recalculateChain()}
-              disabled={!areAllSitesValid(sites)}
-              isLoading={loadingChain}
-              leftIcon={<RefreshCw className="w-3 h-3" />}
-              title="Recalcular métricas de toda la cadena multi-salto"
-            >
-              <span>E2E</span>
-            </Button>
-          </div>
-        )}
-      </div>
+      <MultiHopBar
+        nodes={nodes}
+        hops={hops}
+        activeHopIndex={activeHopIndex}
+        addSite={addSite}
+        addBranchedHop={addBranchedHop}
+        removeHop={removeHop}
+        setActiveHopIndex={setActiveHopIndex}
+        chainBudget={chainBudget}
+        chainProfile={chainProfile}
+        recalculateChain={recalculateChain}
+        loadingChain={loadingChain}
+      />
 
       <div className="max-w-7xl mx-auto px-4 py-3">
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">

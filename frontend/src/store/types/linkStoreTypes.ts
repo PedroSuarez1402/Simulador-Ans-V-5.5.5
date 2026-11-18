@@ -10,6 +10,8 @@ import {
   PmpBudgetResponse,
   PmpCpeNode,
   ProfileResponse,
+  PtpHopEdge,
+  PtpSiteNode,
   Radio,
   RFBudgetResponse,
   SiteConfig,
@@ -37,11 +39,13 @@ export interface TopologySlice {
   recalculatePmp: () => Promise<void>;
 }
 
-// Definición de estado y acciones para sitios A/B y enlaces multi-salto.
+// Definición de estado y acciones para sitios A/B y enlaces multi-salto (lineales y ramificados).
 export interface SiteSlice {
   siteA: SiteConfig;
   siteB: SiteConfig;
   sites: SiteConfig[];
+  nodes: PtpSiteNode[];
+  hops: PtpHopEdge[];
   activeHopIndex: number;
   chainProfile: ChainProfileResponse | null;
   chainBudget: ChainRFBudgetResponse | null;
@@ -53,6 +57,12 @@ export interface SiteSlice {
   applyOptimalHeights: (heightA: number, heightB: number) => void;
   clearSites: () => void;
   addSite: (customSite?: Partial<SiteConfig>) => void;
+  addBranchedHop: (
+    fromNodeId: string | 'NEW',
+    toNodeId: string | 'NEW',
+    customNewSite?: Partial<SiteConfig>
+  ) => void;
+  removeHop: (hopIdOrIndex: string | number) => void;
   removeSite: (index: number) => void;
   updateSite: (index: number, updates: Partial<SiteConfig>) => void;
   setActiveHopIndex: (index: number) => void;

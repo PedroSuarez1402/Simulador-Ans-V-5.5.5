@@ -10,7 +10,7 @@ import {
   fetchDefaultBOM,
 } from '../../../services/api';
 import {
-  areAllSitesValid,
+  areAllHopsValid,
   BOMItem,
   ChainHopReportConfig,
   hasValidSiteCoords,
@@ -24,7 +24,7 @@ import {
   computeTiltDeg,
 } from '../components/reportHelpers';
 import { resolveAntennaGainDbi } from '../../../utils/rfUtils';
-import { resolveHopEquipment } from '../../../store/helpers/linkStoreHelpers';
+import { getHopEndpoints, resolveHopEquipment } from '../../../store/helpers/linkStoreHelpers';
 
 export interface GeoPreviewData {
   elevA: number;
@@ -102,6 +102,8 @@ export function useReportModal(isOpen: boolean) {
     siteA,
     siteB,
     sites,
+    nodes,
+    hops,
     activeHopIndex,
     pmpAp,
     pmpCpes,
@@ -138,12 +140,13 @@ export function useReportModal(isOpen: boolean) {
     [pmpCpes]
   );
 
-  const originLetter = isPmp ? 'AP' : String.fromCharCode(65 + activeHopIndex);
-  const destLetter = isPmp ? 'CPE' : String.fromCharCode(65 + activeHopIndex + 1);
+  const activeHopEndpoints = getHopEndpoints(nodes, hops, activeHopIndex);
+  const originLetter = isPmp ? 'AP' : activeHopEndpoints.fromLetter;
+  const destLetter = isPmp ? 'CPE' : activeHopEndpoints.toLetter;
   const displaySiteAName = siteA.name.trim() || (isPmp ? 'Estación Base (AP)' : `Sitio ${originLetter}`);
   const displaySiteBName = siteB.name.trim() || (isPmp ? 'Suscriptor CPE' : `Sitio ${destLetter}`);
 
-  const hasMultipleLinks = isPmp ? validPmpCpes.length > 1 : sites.length > 2;
+  const hasMultipleLinks = isPmp ? validPmpCpes.length > 1 : hops.length > 1;
 
   const [reportScope, setReportScope] = useState<'single' | 'chain'>('single');
   const [projectName, setProjectName] = useState(
@@ -187,20 +190,20 @@ export function useReportModal(isOpen: boolean) {
       setReportScope('chain');
       const apLabel = pmpAp.name.trim() || 'Estación Base AP';
       setProjectName(`Sector Multipunto ${apLabel} (${validPmpCpes.length} CPEs)`);
-    } else if (!isPmp && sites.length > 2) {
+    } else if (!isPmp && hops.length > 1) {
       setReportScope('chain');
-      const firstLabel = sites[0]?.name.trim() || 'Sitio A';
+      const firstLabel = nodes[0]?.name.trim() || 'Sitio A';
       const lastLabel =
-        sites[sites.length - 1]?.name.trim() ||
-        `Sitio ${String.fromCharCode(64 + sites.length)}`;
+        nodes[nodes.length - 1]?.name.trim() ||
+        `Sitio ${String.fromCharCode(64 + nodes.length)}`;
       setProjectName(
-        `Red Multi-Salto ${firstLabel} a ${lastLabel} (${sites.length - 1} Saltos)`
+        `Red Multi-Salto ${firstLabel} a ${lastLabel} (${hops.length} Saltos)`
       );
     } else {
       setReportScope('single');
       setProjectName(`Enlace ${displaySiteAName} a ${displaySiteBName}`);
     }
-  }, [isPmp, validPmpCpes.length, sites.length, displaySiteAName, displaySiteBName]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [isPmp, validPmpCpes.length, nodes.length, hops.length, displaySiteAName, displaySiteBName]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const buildMultiHopsPayload = (): ChainHopReportConfig[] | null => {
     if (isPmp) {
@@ -235,8 +238,9 @@ export function useReportModal(isOpen: boolean) {
       });
     }
 
-    if (sites.length > 2 && areAllSitesValid(sites)) {
-      return sites.slice(0, sites.length - 1).map((_, i) => {
+    if (hops.length > 1 && areAllHopsValid(nodes, hops)) {
+      return hops.map((_, i) => {
+        const { fromNode, toNode, fromLetter, toLetter } = getHopEndpoints(nodes, hops, i);
         const hopEq = resolveHopEquipment(
           {
             hopEquipmentByIndex,
@@ -256,14 +260,14 @@ export function useReportModal(isOpen: boolean) {
             : chainHopPts;
         return {
           hop_index: i,
-          site_from_name: sites[i].name.trim() || `Sitio ${String.fromCharCode(65 + i)}`,
-          lat_a: sites[i].lat,
-          lon_a: sites[i].lon,
-          height_a_m: sites[i].height_m,
-          site_to_name: sites[i + 1].name.trim() || `Sitio ${String.fromCharCode(66 + i)}`,
-          lat_b: sites[i + 1].lat,
-          lon_b: sites[i + 1].lon,
-          height_b_m: sites[i + 1].height_m,
+          site_from_name: fromNode.name.trim() || `Sitio ${fromLetter}`,
+          lat_a: fromNode.lat as number,
+          lon_a: fromNode.lon as number,
+          height_a_m: fromNode.height_m,
+          site_to_name: toNode.name.trim() || `Sitio ${toLetter}`,
+          lat_b: toNode.lat as number,
+          lon_b: toNode.lon as number,
+          height_b_m: toNode.height_m,
           radio_a_id: hopEq.radioAId,
           radio_b_id: hopEq.symmetric ? hopEq.radioAId : hopEq.radioBId,
           antenna_a_id: hopEq.antennaAId,
@@ -340,14 +344,17 @@ export function useReportModal(isOpen: boolean) {
   }, [profile, budget, siteA.height_m, siteB.height_m, factorK]);
 
   const multiHopSummary = useMemo<MultiHopSummaryData | null>(() => {
-    if (sites.length < 2) return null;
+    if (hops.length < 1 || nodes.length < 2) return null;
 
     const hopCards: MultiHopCardData[] = [];
     let sumDist = 0;
 
-    for (let i = 0; i < sites.length - 1; i++) {
-      const sFrom = sites[i];
-      const sTo = sites[i + 1];
+    for (let i = 0; i < hops.length; i++) {
+      const { fromNode: sFrom, toNode: sTo, fromLetter, toLetter } = getHopEndpoints(
+        nodes,
+        hops,
+        i
+      );
       const chProfile = chainProfile?.hops?.find((h) => h.hop_index === i)?.profile;
       const chBudget = chainBudget?.hops?.find((h) => h.hop_index === i)?.budget;
 
@@ -428,7 +435,7 @@ export function useReportModal(isOpen: boolean) {
 
       hopCards.push({
         hopIndex: i,
-        label: `Salto ${i + 1}: ${sFrom.name.trim() || `Sitio ${String.fromCharCode(65 + i)}`} ➔ ${sTo.name.trim() || `Sitio ${String.fromCharCode(66 + i)}`}`,
+        label: `Salto ${i + 1}: ${sFrom.name.trim() || `Sitio ${fromLetter}`} ➔ ${sTo.name.trim() || `Sitio ${toLetter}`}`,
         siteFrom: sFrom,
         siteTo: sTo,
         elevFrom,
@@ -456,8 +463,8 @@ export function useReportModal(isOpen: boolean) {
     const cumpleGlobal = chainBudget?.cumple_99_99_global ?? dispPct >= 99.99;
 
     return {
-      totalHops: sites.length - 1,
-      totalSites: sites.length,
+      totalHops: hops.length,
+      totalSites: nodes.length,
       totalDistKm: totalDist,
       disponibilidadAcumuladaPct: dispPct,
       tiempoFueraServicioTotalMin: tFuera,
@@ -485,6 +492,8 @@ export function useReportModal(isOpen: boolean) {
     symmetricEquipment,
     hopEquipmentByIndex,
     freqGhz,
+    nodes,
+    hops,
   ]);
 
   const pmpSummary = useMemo<PmpSummaryData | null>(() => {
@@ -658,7 +667,7 @@ export function useReportModal(isOpen: boolean) {
         });
         filename = isPmp
           ? `Reporte_Sector_PMP_${hopsPayload.length}_CPEs.pdf`
-          : `Reporte_Cadena_MultiSalto_${sites.length - 1}_Saltos.pdf`;
+          : `Reporte_Cadena_MultiSalto_${hopsPayload.length}_Saltos.pdf`;
       } else if (hasValidSiteCoords(siteA) && hasValidSiteCoords(siteB)) {
         pdfBlob = await downloadInstallationReportPdf({
           project_name: projectName,
@@ -748,7 +757,7 @@ export function useReportModal(isOpen: boolean) {
         });
         filename = isPmp
           ? `Sector_PMP_3D_${hopsPayload.length}_CPEs.kmz`
-          : `Red_3D_MultiSalto_${sites.length - 1}_Saltos.kmz`;
+          : `Red_3D_MultiSalto_${hopsPayload.length}_Saltos.kmz`;
       } else if (hasValidSiteCoords(siteA) && hasValidSiteCoords(siteB)) {
         kmzBlob = await downloadLinkKmz3D({
           project_name: projectName,

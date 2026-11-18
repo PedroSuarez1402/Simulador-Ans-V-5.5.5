@@ -1,5 +1,5 @@
 import {
-  areAllSitesValid,
+  areAllHopsValid,
   hasValidSiteCoords,
   SiteConfig,
   TopologyMode,
@@ -13,7 +13,9 @@ import {
   cpeToSiteConfig,
   createBlankCpeNode,
   createBlankSite,
+  getHopEndpoints,
   hasValidCpeCoords,
+  normalizePtpGraph,
 } from '../helpers/linkStoreHelpers';
 
 // Crea el slice de persistencia, exportación/carga nativa (.ansp) e ingesta KMZ.
@@ -30,9 +32,9 @@ export const createProjectSlice = (set: StoreSet, get: StoreGet): ProjectSlice =
     if (st.topologyMode === 'PMP') {
       const apLabel = (st.pmpAp.name || 'AP').trim();
       defaultName = `Sector_PMP_${apLabel}`;
-    } else if (st.sites.length > 2) {
-      const first = (st.sites[0]?.name || 'Sitio_A').trim();
-      const last = (st.sites[st.sites.length - 1]?.name || 'Destino').trim();
+    } else if (st.hops.length > 1) {
+      const first = (st.nodes[0]?.name || 'Sitio_A').trim();
+      const last = (st.nodes[st.nodes.length - 1]?.name || 'Destino').trim();
       defaultName = `Red_MultiSalto_${first}_a_${last}`;
     } else {
       const sA = (st.siteA.name || 'Nodo_A').trim();
@@ -50,6 +52,8 @@ export const createProjectSlice = (set: StoreSet, get: StoreGet): ProjectSlice =
         siteA: st.siteA,
         siteB: st.siteB,
         sites: st.sites,
+        nodes: st.nodes,
+        hops: st.hops,
         activeHopIndex: st.activeHopIndex,
         pmpAp: st.pmpAp,
         pmpCpes: st.pmpCpes,
@@ -160,9 +164,15 @@ export const createProjectSlice = (set: StoreSet, get: StoreGet): ProjectSlice =
             incoming.siteB || createBlankSite(30.0),
           ];
 
+    const restoredGraph = normalizePtpGraph(
+      restoredSites,
+      incoming.nodes,
+      incoming.hops
+    );
+
     const hopIdx = Math.min(
       Math.max(0, Number(incoming.activeHopIndex) || 0),
-      restoredSites.length - 2
+      Math.max(0, restoredGraph.hops.length - 1)
     );
 
     const restoredPmpAp: SiteConfig = incoming.pmpAp || {
@@ -178,9 +188,25 @@ export const createProjectSlice = (set: StoreSet, get: StoreGet): ProjectSlice =
     const restoredActiveCpe =
       restoredPmpCpes.find((c: any) => c.id === incoming.activeCpeId) || restoredPmpCpes[0];
 
-    const activeSiteA = mode === 'PMP' ? restoredPmpAp : restoredSites[hopIdx];
+    const hopEnd = getHopEndpoints(restoredGraph.nodes, restoredGraph.hops, hopIdx);
+    const activeSiteA =
+      mode === 'PMP'
+        ? restoredPmpAp
+        : {
+            name: hopEnd.fromNode.name,
+            lat: hopEnd.fromNode.lat,
+            lon: hopEnd.fromNode.lon,
+            height_m: hopEnd.fromNode.height_m,
+          };
     const activeSiteB =
-      mode === 'PMP' ? cpeToSiteConfig(restoredActiveCpe) : restoredSites[hopIdx + 1];
+      mode === 'PMP'
+        ? cpeToSiteConfig(restoredActiveCpe)
+        : {
+            name: hopEnd.toNode.name,
+            lat: hopEnd.toNode.lat,
+            lon: hopEnd.toNode.lon,
+            height_m: hopEnd.toNode.height_m,
+          };
 
     const snaps = incoming.equipmentSnapshots || {};
     const rAId = resolveRadioId(incoming.selectedRadioAId, snaps.radioA);
@@ -190,7 +216,9 @@ export const createProjectSlice = (set: StoreSet, get: StoreGet): ProjectSlice =
 
     set({
       topologyMode: mode,
-      sites: restoredSites,
+      sites: restoredGraph.sites,
+      nodes: restoredGraph.nodes,
+      hops: restoredGraph.hops,
       activeHopIndex: hopIdx,
       siteA: activeSiteA,
       siteB: activeSiteB,
@@ -255,7 +283,11 @@ export const createProjectSlice = (set: StoreSet, get: StoreGet): ProjectSlice =
       if (!incoming.profile && hasValidSiteCoords(activeSiteA) && hasValidSiteCoords(activeSiteB)) {
         get().recalculateProfile();
       }
-      if (!incoming.chainProfile && restoredSites.length > 2 && areAllSitesValid(restoredSites)) {
+      if (
+        !incoming.chainProfile &&
+        restoredGraph.hops.length > 1 &&
+        areAllHopsValid(restoredGraph.nodes, restoredGraph.hops)
+      ) {
         get().recalculateChain();
       }
     }
@@ -275,12 +307,15 @@ export const createProjectSlice = (set: StoreSet, get: StoreGet): ProjectSlice =
       nextSites.push(state.sites[1] || createBlankSite(30.0));
     }
 
+    const kmzGraph = normalizePtpGraph(nextSites);
     set({
       topologyMode: 'PTP_MULTIHOP',
-      sites: nextSites,
+      sites: kmzGraph.sites,
+      nodes: kmzGraph.nodes,
+      hops: kmzGraph.hops,
       activeHopIndex: 0,
-      siteA: nextSites[0],
-      siteB: nextSites[1],
+      siteA: kmzGraph.sites[0],
+      siteB: kmzGraph.sites[1],
       profile: null,
       budget: null,
       chainProfile: null,
@@ -289,10 +324,10 @@ export const createProjectSlice = (set: StoreSet, get: StoreGet): ProjectSlice =
       budgetError: null,
     });
 
-    if (hasValidSiteCoords(nextSites[0]) && hasValidSiteCoords(nextSites[1])) {
+    if (hasValidSiteCoords(kmzGraph.sites[0]) && hasValidSiteCoords(kmzGraph.sites[1])) {
       get().recalculateProfile();
     }
-    if (nextSites.length > 2 && areAllSitesValid(nextSites)) {
+    if (kmzGraph.hops.length > 1 && areAllHopsValid(kmzGraph.nodes, kmzGraph.hops)) {
       get().recalculateChain();
     }
   },

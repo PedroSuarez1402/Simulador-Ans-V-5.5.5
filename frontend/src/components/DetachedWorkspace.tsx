@@ -2,6 +2,7 @@ import React, { useEffect, useMemo } from 'react';
 import { ProfileChart } from '../features/profile';
 import { SiteMap } from '../features/map';
 import { useLinkStore } from '../store/useLinkStore';
+import { getHopEndpoints } from '../store/helpers/linkStoreHelpers';
 import { DetachedWorkspaceMode } from '../utils/workspaceTabSync';
 
 export interface DetachedWorkspaceProps {
@@ -16,7 +17,8 @@ export const DetachedWorkspace: React.FC<DetachedWorkspaceProps> = ({ mode }) =>
   const topologyMode = useLinkStore((s) => s.topologyMode);
   const siteA = useLinkStore((s) => s.siteA);
   const siteB = useLinkStore((s) => s.siteB);
-  const sites = useLinkStore((s) => s.sites);
+  const nodes = useLinkStore((s) => s.nodes);
+  const hops = useLinkStore((s) => s.hops);
   const activeHopIndex = useLinkStore((s) => s.activeHopIndex);
   const pmpAp = useLinkStore((s) => s.pmpAp);
   const pmpCpes = useLinkStore((s) => s.pmpCpes);
@@ -30,17 +32,21 @@ export const DetachedWorkspace: React.FC<DetachedWorkspaceProps> = ({ mode }) =>
       return `${apName} ➔ ${cpeName}`;
     }
 
-    if (sites.length > 2) {
-      const idx = Math.max(0, Math.min(activeHopIndex, sites.length - 2));
-      const originName = sites[idx]?.name?.trim() || `Nodo ${idx + 1}`;
-      const destName = sites[idx + 1]?.name?.trim() || `Nodo ${idx + 2}`;
-      return `Salto ${idx + 1}/${sites.length - 1}: ${originName} ➔ ${destName}`;
+    if (hops.length > 1) {
+      const { fromNode, toNode, fromLetter, toLetter } = getHopEndpoints(
+        nodes,
+        hops,
+        activeHopIndex
+      );
+      const originName = fromNode.name?.trim() || `Sitio ${fromLetter}`;
+      const destName = toNode.name?.trim() || `Sitio ${toLetter}`;
+      return `Salto ${activeHopIndex + 1}/${hops.length}: ${originName} ➔ ${destName}`;
     }
 
     const nameA = siteA.name?.trim() || 'Sitio A';
     const nameB = siteB.name?.trim() || 'Sitio B';
     return `${nameA} ➔ ${nameB}`;
-  }, [topologyMode, siteA.name, siteB.name, sites, activeHopIndex, pmpAp.name, pmpCpes, activeCpeId]);
+  }, [topologyMode, siteA.name, siteB.name, nodes, hops, activeHopIndex, pmpAp.name, pmpCpes, activeCpeId]);
 
   const modeLabel = mode === 'profile' ? 'Perfil Topográfico' : 'Mapa 2D';
 

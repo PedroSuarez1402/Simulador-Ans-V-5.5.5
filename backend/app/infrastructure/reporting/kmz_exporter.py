@@ -236,10 +236,15 @@ def export_chain_kmz_3d(request: ChainInstallationReportRequest, session: Any) -
                     "name": s_name, "lat": s_lat, "lon": s_lon, "height_m": float(s_h),
                     "elev_m": s_elev, "ant_alt_m": s_elev + float(s_h), "radio": s_rad,
                     "antenna": s_ant, "azimut": s_az, "tilt": s_tilt, "target": s_tgt,
+                    "targets": [s_tgt],
                 }
-            elif float(s_h) > seen_sites[s_name]["height_m"]:
-                seen_sites[s_name]["height_m"] = float(s_h)
-                seen_sites[s_name]["ant_alt_m"] = s_elev + float(s_h)
+            else:
+                if s_tgt not in seen_sites[s_name]["targets"]:
+                    seen_sites[s_name]["targets"].append(s_tgt)
+                    seen_sites[s_name]["target"] = ", ".join(seen_sites[s_name]["targets"])
+                if float(s_h) > seen_sites[s_name]["height_m"]:
+                    seen_sites[s_name]["height_m"] = float(s_h)
+                    seen_sites[s_name]["ant_alt_m"] = s_elev + float(s_h)
 
         h_title = f"Salto {h.hop_index + 1}: {h.site_from_name} ➔ {h.site_to_name}"
         if puntos:

@@ -1,5 +1,5 @@
 import {
-  areAllSitesValid,
+  areAllHopsValid,
   hasValidSiteCoords,
   PmpCpeInput,
   PmpCpeNode,
@@ -19,6 +19,7 @@ import {
   cpeToSiteConfig,
   createBlankCpeNode,
   createBlankSite,
+  getHopEndpoints,
   getRadioRxSensitivity,
   hasValidCpeCoords,
   initialCpe1,
@@ -93,10 +94,21 @@ export const createTopologySlice = (set: StoreSet, get: StoreGet): TopologySlice
     } else {
       const hopIdx = Math.min(
         Math.max(0, state.activeHopIndex),
-        Math.max(0, state.sites.length - 2)
+        Math.max(0, state.hops.length - 1)
       );
-      const restoredA = state.sites[hopIdx] || createBlankSite(24.0);
-      const restoredB = state.sites[hopIdx + 1] || createBlankSite(30.0);
+      const { fromNode, toNode } = getHopEndpoints(state.nodes, state.hops, hopIdx);
+      const restoredA = {
+        name: fromNode.name,
+        lat: fromNode.lat,
+        lon: fromNode.lon,
+        height_m: fromNode.height_m,
+      };
+      const restoredB = {
+        name: toNode.name,
+        lat: toNode.lat,
+        lon: toNode.lon,
+        height_m: toNode.height_m,
+      };
 
       set({
         topologyMode: 'PTP_MULTIHOP',
@@ -112,7 +124,7 @@ export const createTopologySlice = (set: StoreSet, get: StoreGet): TopologySlice
       if (hasValidSiteCoords(restoredA) && hasValidSiteCoords(restoredB)) {
         get().recalculateProfile();
       }
-      if (state.sites.length > 2 && areAllSitesValid(state.sites)) {
+      if (state.hops.length > 1 && areAllHopsValid(state.nodes, state.hops)) {
         get().recalculateChain();
       }
     }

@@ -1,19 +1,26 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
 import { hasValidCpeCoords, useLinkStore } from '../../../store/useLinkStore';
+import { getHopEndpoints } from '../../../store/helpers/linkStoreHelpers';
 import {
-  areAllSitesValid,
+  areAllHopsValid,
   hasValidSiteCoords,
   PmpCpeBudgetResult,
   PmpCpeNode,
-  ValidatedSiteConfig,
 } from '../../../types';
+import {
+  buildPtpHopLines,
+  buildPtpSiteMarkers,
+  ResolvedPtpHopLine,
+  ResolvedPtpMarker,
+  ValidIndexedSite,
+} from '../utils/mapGraphUtils';
 import { roundLatLng } from '../utils/mapStyles';
 
 export type WheelMode = 'auto' | 'A' | 'B';
 export type WheelTarget = 'A' | 'B';
-export type ValidIndexedSite = { site: ValidatedSiteConfig; idx: number };
 export type ValidIndexedCpe = { cpe: PmpCpeNode & { lat: number; lon: number }; idx: number };
+export type { ResolvedPtpHopLine, ResolvedPtpMarker, ValidIndexedSite };
 
 const TOAST_DURATION_MS = 2500;
 const RECALC_DEBOUNCE_MS = 450;
@@ -25,6 +32,8 @@ export const useSiteMap = () => {
     setSiteA,
     setSiteB,
     sites,
+    nodes,
+    hops,
     activeHopIndex,
     setActiveHopIndex,
     updateSite,
@@ -80,10 +89,11 @@ export const useSiteMap = () => {
 
   const isPmp = topologyMode === 'PMP';
   const activeCpeIndex = Math.max(0, pmpCpes.findIndex((c) => c.id === activeCpeId));
-  const originLetter = isPmp ? 'AP' : String.fromCharCode(65 + activeHopIndex);
+  const activeHopEndpoints = getHopEndpoints(nodes, hops, activeHopIndex);
+  const originLetter = isPmp ? 'AP' : activeHopEndpoints.fromLetter;
   const destLetter = isPmp
     ? `CPE ${String.fromCharCode(66 + activeCpeIndex)}`
-    : String.fromCharCode(65 + activeHopIndex + 1);
+    : activeHopEndpoints.toLetter;
 
   // Recalcula perfil, cadena o sector con debounce tras mover nodos
   const triggerDebouncedRecalculate = useCallback(() => {
@@ -97,7 +107,7 @@ export const useSiteMap = () => {
         return;
       }
       if (hasValidSiteCoords(st.siteA) && hasValidSiteCoords(st.siteB)) st.recalculateProfile();
-      if (st.sites.length > 2 && areAllSitesValid(st.sites)) st.recalculateChain();
+      if (st.hops.length > 1 && areAllHopsValid(st.nodes, st.hops)) st.recalculateChain();
     }, RECALC_DEBOUNCE_MS);
   }, []);
 
@@ -160,13 +170,13 @@ export const useSiteMap = () => {
     [updatePmpCpe, triggerDebouncedRecalculate]
   );
 
-  // Sitios PTP con coordenadas válidas, conservando su índice original
+  // Nodos PTP únicos con coordenadas válidas, conservando su índice en nodes[]
   const validIndexedSites = useMemo<ValidIndexedSite[]>(
     () =>
-      sites
+      nodes
         .map((site, idx) => ({ site, idx }))
         .filter((e): e is ValidIndexedSite => hasValidSiteCoords(e.site)),
-    [sites]
+    [nodes]
   );
 
   // CPEs con coordenadas válidas, conservando su índice original
@@ -197,9 +207,23 @@ export const useSiteMap = () => {
     return validIndexedSites.map(({ site }) => [site.lat, site.lon]);
   }, [isPmp, validAp, validIndexedCpes, validIndexedSites]);
 
+  // Marcadores de nodos PTP únicos pre-resueltos con rol e índice
+  const ptpSiteMarkers = useMemo<ResolvedPtpMarker[]>(
+    () => buildPtpSiteMarkers(nodes, hops, activeHopIndex, validIndexedSites),
+    [nodes, hops, activeHopIndex, validIndexedSites]
+  );
+
+  // Polilíneas explícitas de saltos PTP pre-resueltas para trazado en el mapa
+  const ptpHopLines = useMemo<ResolvedPtpHopLine[]>(
+    () => buildPtpHopLines(nodes, hops, activeHopIndex),
+    [nodes, hops, activeHopIndex]
+  );
+
   return {
     isPmp,
     sites,
+    nodes,
+    hops,
     activeHopIndex,
     setActiveHopIndex,
     removeSite,
@@ -220,6 +244,8 @@ export const useSiteMap = () => {
     validIndexedSites,
     validIndexedCpes,
     validPositions,
+    ptpSiteMarkers,
+    ptpHopLines,
     handlePlaceWithWheel,
     handleSiteDragEnd,
     handleApDragEnd,

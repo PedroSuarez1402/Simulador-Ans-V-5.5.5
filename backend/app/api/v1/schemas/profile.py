@@ -106,6 +106,14 @@ class SiteNodeSchema(BaseModel):
     height_m: float = Field(default=20.0, ge=0.0, description="Altura de antena sobre terreno (m AGL)")
 
 
+class ChainHopPairSchema(BaseModel):
+    """Define explícitamente un salto (origen -> destino) en una topología multi-salto o ramificada."""
+
+    hop_index: int = Field(..., ge=0, description="Índice del salto dentro de la red")
+    site_from: SiteNodeSchema
+    site_to: SiteNodeSchema
+
+
 class ChainHopProfileResponse(BaseModel):
     """Resultado del perfil topográfico para un salto individual dentro de la cadena."""
 
@@ -116,12 +124,16 @@ class ChainHopProfileResponse(BaseModel):
 
 
 class ChainProfileRequest(BaseModel):
-    """Solicitud de cálculo de perfil topográfico para una cadena consecutiva de sitios (A -> B -> C ...)."""
+    """Solicitud de cálculo de perfil topográfico para una red multi-salto (consecutiva o ramificada)."""
 
     sites: List[SiteNodeSchema] = Field(
         ...,
         min_length=2,
-        description="Lista ordenada de al menos 2 sitios consecutivos",
+        description="Lista de al menos 2 sitios únicos de la red",
+    )
+    hops: Optional[List[ChainHopPairSchema]] = Field(
+        default=None,
+        description="Lista opcional de saltos explícitos (from -> to) para topologías ramificadas",
     )
     frecuencia_ghz: float = Field(default=5.80, gt=0.1, description="Frecuencia central de portadora en GHz")
     factor_k: float = Field(default=1.333, gt=0.1, description="Factor de refracción atmosférica K")

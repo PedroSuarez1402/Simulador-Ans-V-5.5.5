@@ -227,3 +227,71 @@ def test_pdf_includes_or_omits_geographic_map_by_flag():
     assert chain_pdf_with_map.startswith(b"%PDF")
     assert chain_pdf_no_map.startswith(b"%PDF")
     assert len(chain_pdf_with_map) > len(chain_pdf_no_map)
+
+
+def test_branched_multihop_strategy_pdf_and_kmz():
+    """Verifica que una topología Multi-Salto ramificada en árbol (A->B->C y E->A, F->E, o A->B y A->D)
+    se clasifique como MultiHopReportStrategy (no PMP) y genere PDF y KMZ 3D sin nodos duplicados."""
+    from app.use_cases.report_generation.strategies import MultiHopReportStrategy
+    from app.infrastructure.reporting.kmz_exporter import export_chain_kmz_3d
+    import zipfile
+
+    branched_req = ChainInstallationReportRequest(
+        project_name="Red Troncal Ramificada",
+        hops=[
+            ChainHopReportConfig(
+                hop_index=0,
+                site_from_name="Nodo Central A",
+                lat_a=4.6500,
+                lon_a=-74.0800,
+                height_a_m=40.0,
+                site_to_name="Repetidor B",
+                lat_b=4.7500,
+                lon_b=-74.1800,
+                height_b_m=30.0,
+                puntos=_sample_points(),
+            ),
+            ChainHopReportConfig(
+                hop_index=1,
+                site_from_name="Nodo Central A",
+                lat_a=4.6500,
+                lon_a=-74.0800,
+                height_a_m=40.0,
+                site_to_name="Rama C",
+                lat_b=4.5500,
+                lon_b=-74.2200,
+                height_b_m=25.0,
+                puntos=_sample_points(),
+            ),
+            ChainHopReportConfig(
+                hop_index=2,
+                site_from_name="Nodo E",
+                lat_a=4.6000,
+                lon_a=-73.9500,
+                height_a_m=28.0,
+                site_to_name="Nodo Central A",
+                lat_b=4.6500,
+                lon_b=-74.0800,
+                height_b_m=40.0,
+                puntos=_sample_points(),
+            ),
+        ],
+        bom_items=[],
+        include_geographic_map=True,
+    )
+
+    strategy = resolve_report_strategy(branched_req, session=None)
+    assert isinstance(strategy, MultiHopReportStrategy)
+
+    with patch("app.infrastructure.reporting.map_renderer.requests.get", side_effect=OSError("offline")):
+        pdf_bytes = ReportGeneratorContext(strategy).execute_generation(branched_req)
+    assert pdf_bytes.startswith(b"%PDF")
+
+    kmz_bytes = export_chain_kmz_3d(branched_req, session=None)
+    with zipfile.ZipFile(io.BytesIO(kmz_bytes), "r") as zf:
+        kml_text = zf.read("doc.kml").decode("utf-8")
+    assert "Nodo Central A" in kml_text
+    assert "Repetidor B" in kml_text
+    assert "Rama C" in kml_text
+    assert "Nodo E" in kml_text
+

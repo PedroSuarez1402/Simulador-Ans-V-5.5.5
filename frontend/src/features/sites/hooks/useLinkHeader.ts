@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { hasValidCpeCoords, useLinkStore } from '../../../store/useLinkStore';
-import { areAllSitesValid, hasValidSiteCoords } from '../../../types';
+import { getHopEndpoints } from '../../../store/helpers/linkStoreHelpers';
+import { areAllHopsValid, hasValidSiteCoords } from '../../../types';
 import { parseCoordinatePair } from '../../../utils/coordinateParser';
 
 export type PasteTarget =
@@ -19,8 +20,12 @@ export const useLinkHeader = () => {
     setSiteB,
     clearSites,
     sites,
+    nodes,
+    hops,
     activeHopIndex,
     addSite,
+    addBranchedHop,
+    removeHop,
     removeSite,
     setActiveHopIndex,
     chainBudget,
@@ -104,7 +109,7 @@ export const useLinkHeader = () => {
     if (hasValidSiteCoords(st.siteA) && hasValidSiteCoords(st.siteB)) {
       st.recalculateProfile();
     }
-    if (st.sites.length > 2 && areAllSitesValid(st.sites)) {
+    if (st.hops.length > 1 && areAllHopsValid(st.nodes, st.hops)) {
       st.recalculateChain();
     }
   };
@@ -164,20 +169,7 @@ export const useLinkHeader = () => {
         updatePmpCpe(pasteTarget.cpeId, { lat: coords.lat, lon: coords.lon });
       }
       setPasteModalOpen(false);
-
-      const st = useLinkStore.getState();
-      if (st.topologyMode === 'PMP') {
-        if (hasValidSiteCoords(st.pmpAp) && st.pmpCpes.some((c) => hasValidCpeCoords(c))) {
-          st.recalculatePmp();
-        }
-      } else {
-        if (hasValidSiteCoords(st.siteA) && hasValidSiteCoords(st.siteB)) {
-          st.recalculateProfile();
-        }
-        if (st.sites.length > 2 && areAllSitesValid(st.sites)) {
-          st.recalculateChain();
-        }
-      }
+      triggerTopologyRecalculate();
     } catch (err: any) {
       setPasteError(err.message || 'Formato de coordenadas no reconocido.');
     }
@@ -197,11 +189,12 @@ export const useLinkHeader = () => {
   const bothActiveValid = hasValidSiteCoords(siteA) && hasValidSiteCoords(siteB);
   const canRecalculatePmp = hasValidSiteCoords(pmpAp) && pmpCpes.some((c) => hasValidCpeCoords(c));
 
-  const originLetter = isPmp ? 'AP' : String.fromCharCode(65 + activeHopIndex);
+  const activeHopEndpoints = getHopEndpoints(nodes, hops, activeHopIndex);
+  const originLetter = isPmp ? 'AP' : activeHopEndpoints.fromLetter;
   const activeCpeIndex = Math.max(0, pmpCpes.findIndex((c) => c.id === activeCpeId));
   const destLetter = isPmp
     ? String.fromCharCode(66 + activeCpeIndex)
-    : String.fromCharCode(65 + activeHopIndex + 1);
+    : activeHopEndpoints.toLetter;
   const nextCpeLetter = String.fromCharCode(66 + pmpCpes.length);
 
   return {
@@ -211,8 +204,12 @@ export const useLinkHeader = () => {
     setSiteA,
     setSiteB,
     sites,
+    nodes,
+    hops,
     activeHopIndex,
     addSite,
+    addBranchedHop,
+    removeHop,
     removeSite,
     setActiveHopIndex,
     chainBudget,

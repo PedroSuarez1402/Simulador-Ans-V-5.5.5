@@ -17,6 +17,8 @@ const SYNCED_STATE_KEYS = [
   'siteA',
   'siteB',
   'sites',
+  'nodes',
+  'hops',
   'activeHopIndex',
   'hopEquipmentByIndex',
   'chainProfile',

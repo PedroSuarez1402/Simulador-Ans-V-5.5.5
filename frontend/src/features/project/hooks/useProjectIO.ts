@@ -3,13 +3,13 @@ import { hasValidCpeCoords, useLinkStore } from '../../../store/useLinkStore';
 import { useAuthStore } from '../../../store/useAuthStore';
 import { downloadChainKmz3D, downloadLinkKmz3D, importKmzPlacemarks } from '../../../services/api';
 import {
-  areAllSitesValid,
+  areAllHopsValid,
   ChainHopReportConfig,
   hasValidSiteCoords,
   KmzPlacemark,
   PmpCpeNode,
 } from '../../../types';
-import { resolveHopEquipment } from '../../../store/helpers/linkStoreHelpers';
+import { getHopEndpoints, resolveHopEquipment } from '../../../store/helpers/linkStoreHelpers';
 
 export type AppViewMode = 'split' | 'profile' | 'map' | 'catalog';
 
@@ -39,6 +39,8 @@ export const useProjectIO = (
     requiredCapacityMbps,
     minFadeMarginDb,
     sites,
+    nodes,
+    hops,
     activeHopIndex,
     pmpAp,
     pmpCpes,
@@ -72,11 +74,11 @@ export const useProjectIO = (
     (c): c is PmpCpeNode & { lat: number; lon: number } => hasValidCpeCoords(c)
   );
   const isPmpMode = topologyMode === 'PMP';
-  const isMultiHop = !isPmpMode && sites.length > 2;
+  const isMultiHop = !isPmpMode && hops.length > 1;
   const canExportLink = isPmpMode
     ? hasValidSiteCoords(pmpAp) && validPmpCpes.length > 0
     : isMultiHop
-    ? areAllSitesValid(sites)
+    ? areAllHopsValid(nodes, hops)
     : hasValidSiteCoords(siteA) && hasValidSiteCoords(siteB);
 
   // Serializa y descarga el proyecto actual en formato nativo .ansp
@@ -220,49 +222,51 @@ export const useProjectIO = (
         });
         const safeAp = cleanApName.replace(/[^A-Za-z0-9_-]+/g, '_');
         filename = `Sector_PMP_3D_${safeAp}_${validPmpCpes.length}_CPEs.kmz`;
-      } else if (isMultiHop && areAllSitesValid(sites)) {
-        const hopsPayload = sites
-          .slice(0, sites.length - 1)
-          .map((_, i) => {
-            const hopEq = resolveHopEquipment(
-              {
-                hopEquipmentByIndex,
-                selectedRadioAId,
-                selectedRadioBId,
-                selectedAntennaAId,
-                selectedAntennaBId,
-                symmetricEquipment,
-              },
-              i
-            );
-            return {
-              hop_index: i,
-              site_from_name: (sites[i].name || '').trim() || `Sitio ${i + 1}`,
-              lat_a: sites[i].lat,
-              lon_a: sites[i].lon,
-              height_a_m: sites[i].height_m,
-              site_to_name: (sites[i + 1].name || '').trim() || `Sitio ${i + 2}`,
-              lat_b: sites[i + 1].lat,
-              lon_b: sites[i + 1].lon,
-              height_b_m: sites[i + 1].height_m,
-              radio_a_id: hopEq.radioAId,
-              radio_b_id: hopEq.symmetric ? hopEq.radioAId : hopEq.radioBId,
-              antenna_a_id: hopEq.antennaAId,
-              antenna_b_id: hopEq.symmetric ? hopEq.antennaAId : hopEq.antennaBId,
-              symmetric: hopEq.symmetric,
-              frecuencia_ghz: freqGhz,
-              ancho_canal_mhz: channelMhz,
-              potencia_tx_dbm: txPowerDbm,
-              perdidas_adicionales_db: additionalLossesDb,
-              factor_k: factorK,
-              capacidad_requerida_mbps: requiredCapacityMbps,
-              margen_disponibilidad_min_db: minFadeMarginDb,
-              puntos: (i === activeHopIndex && profile?.puntos?.length) ? profile.puntos : (chainProfile?.hops?.find(h => h.hop_index === i)?.profile?.puntos || []),
-            };
-          });
+      } else if (isMultiHop && areAllHopsValid(nodes, hops)) {
+        const hopsPayload = hops.map((_, i) => {
+          const { fromNode, toNode, fromLetter, toLetter } = getHopEndpoints(nodes, hops, i);
+          const hopEq = resolveHopEquipment(
+            {
+              hopEquipmentByIndex,
+              selectedRadioAId,
+              selectedRadioBId,
+              selectedAntennaAId,
+              selectedAntennaBId,
+              symmetricEquipment,
+            },
+            i
+          );
+          return {
+            hop_index: i,
+            site_from_name: (fromNode.name || '').trim() || `Sitio ${fromLetter}`,
+            lat_a: fromNode.lat as number,
+            lon_a: fromNode.lon as number,
+            height_a_m: fromNode.height_m,
+            site_to_name: (toNode.name || '').trim() || `Sitio ${toLetter}`,
+            lat_b: toNode.lat as number,
+            lon_b: toNode.lon as number,
+            height_b_m: toNode.height_m,
+            radio_a_id: hopEq.radioAId,
+            radio_b_id: hopEq.symmetric ? hopEq.radioAId : hopEq.radioBId,
+            antenna_a_id: hopEq.antennaAId,
+            antenna_b_id: hopEq.symmetric ? hopEq.antennaAId : hopEq.antennaBId,
+            symmetric: hopEq.symmetric,
+            frecuencia_ghz: freqGhz,
+            ancho_canal_mhz: channelMhz,
+            potencia_tx_dbm: txPowerDbm,
+            perdidas_adicionales_db: additionalLossesDb,
+            factor_k: factorK,
+            capacidad_requerida_mbps: requiredCapacityMbps,
+            margen_disponibilidad_min_db: minFadeMarginDb,
+            puntos:
+              i === activeHopIndex && profile?.puntos?.length
+                ? profile.puntos
+                : chainProfile?.hops?.find((h) => h.hop_index === i)?.profile?.puntos || [],
+          };
+        });
 
         kmzBlob = await downloadChainKmz3D({
-          project_name: `Red Multi-Salto (${sites.length - 1} Saltos)`,
+          project_name: `Red Multi-Salto (${hops.length} Saltos)`,
           client_name: 'Proyecto Corporativo',
           engineer_name: engineerName,
           organization: 'ANSCOMUNICACIONES S.A.S',
@@ -270,7 +274,7 @@ export const useProjectIO = (
           email: engineerEmail,
           hops: hopsPayload,
         });
-        filename = `Red_3D_MultiSalto_${sites.length - 1}_Saltos.kmz`;
+        filename = `Red_3D_MultiSalto_${hops.length}_Saltos.kmz`;
       } else if (hasValidSiteCoords(siteA) && hasValidSiteCoords(siteB)) {
         const cleanSiteAName = (siteA.name || '').trim() || 'Nodo_A';
         const cleanSiteBName = (siteB.name || '').trim() || 'Nodo_B';

@@ -114,6 +114,7 @@ export const ReportModal: React.FC<ReportModalProps> = ({ isOpen, onClose }) => 
         isPmp={isPmp}
         validPmpCpes={validPmpCpes}
         sites={sites}
+        totalHopsCount={multiHopSummary?.totalHops}
         reportScope={reportScope}
         setReportScope={setReportScope}
         displaySiteAName={displaySiteAName}

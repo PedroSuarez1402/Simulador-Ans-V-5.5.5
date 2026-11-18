@@ -19,6 +19,7 @@ from app.domain.rf_math import (
     haversine_distance,
     resolve_antenna_gain_dbi,
 )
+from app.domain.topology_rules import classify_chain_topology
 from app.infrastructure.database.models.antenna import Antenna
 from app.infrastructure.database.models.radio import Radio
 from app.infrastructure.reporting.chart_renderer import render_profile_chart_png
@@ -105,9 +106,24 @@ def append_chain_summary_story(
     summary_title = "Resumen Ejecutivo del Sector Punto a Multipunto (PMP)" if is_pmp else "Resumen Ejecutivo de la Red Multi-Salto"
     story.extend([Paragraph(f"<b>{summary_title}</b>", section_heading), tbl, Spacer(1, 0.15 * inch)])
 
-    sites_lbl = f"1 Estación Base (AP) + {len(request.hops)} Suscriptores (CPEs)" if is_pmp else f"{len(request.hops) + 1} emplazamientos"
-    links_lbl = f"{len(request.hops)} enlaces radiales activos" if is_pmp else f"{len(request.hops)} vanos consecutivos"
-    dist_lbl = f"Cobertura Total Sumada ({len(request.hops)} Enlaces)" if is_pmp else "Distancia Acumulada de la Cadena"
+    unique_site_names = {h.site_from_name.strip() for h in request.hops} | {
+        h.site_to_name.strip() for h in request.hops
+    }
+    _, is_branched, _ = classify_chain_topology(
+        request.project_name,
+        [(h.site_from_name, h.site_to_name) for h in request.hops],
+    )
+    sites_lbl = (
+        f"1 Estación Base (AP) + {len(request.hops)} Suscriptores (CPEs)"
+        if is_pmp
+        else f"{len(unique_site_names)} emplazamientos únicos"
+    )
+    links_lbl = (
+        f"{len(request.hops)} enlaces radiales activos"
+        if is_pmp
+        else (f"{len(request.hops)} vanos PTP (red ramificada)" if is_branched else f"{len(request.hops)} vanos consecutivos")
+    )
+    dist_lbl = f"Cobertura Total Sumada ({len(request.hops)} Enlaces)" if is_pmp else "Distancia Acumulada de la Red"
 
     story.append(build_kv_table(f"Métricas de Rendimiento Global ({topo_type_label})", [
         (dist_lbl, f"{total_dist_km:.3f} km"),

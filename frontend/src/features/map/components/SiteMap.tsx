@@ -26,8 +26,6 @@ export const SiteMap: React.FC<SiteMapProps> = ({
 }) => {
   const {
     isPmp,
-    sites,
-    activeHopIndex,
     setActiveHopIndex,
     removeSite,
     profile,
@@ -43,9 +41,10 @@ export const SiteMap: React.FC<SiteMapProps> = ({
     wheelToast,
     originLetter,
     destLetter,
-    validIndexedSites,
     validIndexedCpes,
     validPositions,
+    ptpSiteMarkers,
+    ptpHopLines,
     handlePlaceWithWheel,
     handleSiteDragEnd,
     handleApDragEnd,
@@ -104,9 +103,8 @@ export const SiteMap: React.FC<SiteMapProps> = ({
 
         {!isPmp ? (
           <PtpMapLayer
-            sites={sites}
-            validIndexedSites={validIndexedSites}
-            activeHopIndex={activeHopIndex}
+            markers={ptpSiteMarkers}
+            hopLines={ptpHopLines}
             setActiveHopIndex={setActiveHopIndex}
             onSiteDragEnd={handleSiteDragEnd}
             onRemoveSite={removeSite}

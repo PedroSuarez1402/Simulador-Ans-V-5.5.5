@@ -18,6 +18,7 @@ from app.api.v1.schemas.report import (
     InstallationReportRequest,
 )
 from app.domain.constants import DEFAULT_RECEIVER_NOISE_FIGURE_DB
+from app.domain.topology_rules import classify_chain_topology
 from app.domain.rf_math import (
     calculate_bearing,
     calculate_thermal_noise_floor,
@@ -220,8 +221,10 @@ def generate_chain_installation_report_pdf(request: ChainInstallationReportReque
     story: List[Any] = []
     report_date = request.report_date or datetime.now().strftime("%d-%b-%Y")
     resolved_hops: List[List[ProfilePoint]] = [_ensure_hop_profile_points(h) for h in request.hops]
-    is_pmp = (any(h.site_from_name == request.hops[0].site_from_name for h in request.hops[1:]) if len(request.hops) > 1 else False) or any(k in request.project_name.lower() for k in ("pmp", "sector", "multipunto"))
-    topo_label = "PUNTO A MULTIPUNTO (PMP RADIAL)" if is_pmp else "MULTI-SALTO (PTP CONSECUTIVO)"
+    is_pmp, _, topo_label = classify_chain_topology(
+        request.project_name,
+        [(h.site_from_name, h.site_to_name) for h in request.hops],
+    )
 
     buffers_to_close = append_chain_summary_story(story, request, resolved_hops, styles, section_heading, is_pmp, topo_label, report_date)
     buffers_to_close.extend(append_chain_hops_story(story, request, resolved_hops, session, section_heading, is_pmp))

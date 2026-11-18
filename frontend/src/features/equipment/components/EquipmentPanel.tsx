@@ -37,6 +37,7 @@ export const EquipmentPanel: React.FC = () => {
     budget,
     budgetError,
     sites,
+    hops,
     activeHopIndex,
     chainBudget,
     siteA,
@@ -62,9 +63,9 @@ export const EquipmentPanel: React.FC = () => {
                 {isPmp ? 'Equipos del Sector y Presupuesto RF' : 'Equipo de Radio y Presupuesto RF'}
               </h3>
             </div>
-            {!isPmp && sites.length > 2 && (
+            {!isPmp && hops.length > 1 && (
               <Badge variant="info" size="xs" className="font-bold">
-                Salto {activeHopIndex + 1} de {sites.length - 1}: {siteA.name || 'Origen'} ➔ {siteB.name || 'Destino'}
+                Salto {activeHopIndex + 1} de {hops.length}: {siteA.name || 'Origen'} ➔ {siteB.name || 'Destino'}
               </Badge>
             )}
             {isPmp && (
@@ -78,7 +79,7 @@ export const EquipmentPanel: React.FC = () => {
             <label
               className="flex items-center gap-1.5 text-xs text-gray-700 dark:text-slate-300 cursor-pointer bg-white dark:bg-slate-800 px-2.5 py-1 rounded-lg border border-gray-300 dark:border-slate-700 hover:border-gray-400 dark:hover:border-slate-600 transition-colors"
               title={
-                !isPmp && sites.length > 2
+                !isPmp && hops.length > 1
                   ? 'Aplica el mismo radio y antena en ambos extremos de este salto específico. No modifica los demás saltos.'
                   : 'Usa el mismo modelo de radio y antena en ambos extremos del enlace.'
               }
@@ -92,7 +93,7 @@ export const EquipmentPanel: React.FC = () => {
               <span className="text-[11px] font-medium">
                 {isPmp
                   ? 'Simétrico (AP = CPE)'
-                  : sites.length > 2
+                  : hops.length > 1
                   ? 'Mismo equipo en este salto (A = B)'
                   : 'Simétrico (A = B)'}
               </span>
@@ -109,7 +110,7 @@ export const EquipmentPanel: React.FC = () => {
           </div>
         </div>
 
-        {!isPmp && sites.length > 2 && (
+        {!isPmp && hops.length > 1 && (
           <div className="text-[11px] text-slate-600 dark:text-slate-300 bg-blue-50/70 dark:bg-sky-950/30 border border-blue-200/80 dark:border-sky-900/60 rounded-lg px-3 py-1.5 flex items-center justify-between gap-2 flex-wrap">
             <span>
               Configuración independiente del <strong>Salto {activeHopIndex + 1}</strong>: los cambios de radio, antena o simetría no alteran otros saltos.

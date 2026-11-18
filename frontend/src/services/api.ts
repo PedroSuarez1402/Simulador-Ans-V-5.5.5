@@ -301,6 +301,7 @@ export async function downloadInstallationReportPdf(params: {
 }): Promise<Blob> {
   const res = await api.post('/report/installation-pdf', params, {
     responseType: 'blob',
+    timeout: 180000,
   });
   return res.data;
 }
@@ -337,6 +338,7 @@ export async function downloadLinkKmz3D(params: {
 }): Promise<Blob> {
   const res = await api.post('/report/kmz', params, {
     responseType: 'blob',
+    timeout: 180000,
   });
   return res.data;
 }
@@ -347,6 +349,7 @@ export async function downloadLinkKmz3D(params: {
 
 export async function computeChainProfile(params: {
   sites: ValidatedSiteConfig[];
+  hops?: { hop_index: number; site_from: ValidatedSiteConfig; site_to: ValidatedSiteConfig }[];
   frecuencia_ghz: number;
   factor_k: number;
   samples_per_hop: number;
@@ -386,6 +389,7 @@ export async function downloadChainInstallationReportPdf(params: {
 }): Promise<Blob> {
   const res = await api.post('/report/chain-pdf', params, {
     responseType: 'blob',
+    timeout: 180000,
   });
   return res.data;
 }
@@ -402,6 +406,7 @@ export async function downloadChainKmz3D(params: {
 }): Promise<Blob> {
   const res = await api.post('/report/chain-kmz', params, {
     responseType: 'blob',
+    timeout: 180000,
   });
   return res.data;
 }

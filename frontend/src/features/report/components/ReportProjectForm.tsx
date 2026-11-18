@@ -8,6 +8,7 @@ interface ReportProjectFormProps {
   isPmp: boolean;
   validPmpCpes: PmpCpeNode[];
   sites: SiteConfig[];
+  totalHopsCount?: number;
   reportScope: 'single' | 'chain';
   setReportScope: (scope: 'single' | 'chain') => void;
   displaySiteAName: string;
@@ -37,6 +38,7 @@ export const ReportProjectForm: React.FC<ReportProjectFormProps> = ({
   isPmp,
   validPmpCpes,
   sites,
+  totalHopsCount,
   reportScope,
   setReportScope,
   displaySiteAName,
@@ -81,7 +83,7 @@ export const ReportProjectForm: React.FC<ReportProjectFormProps> = ({
               >
                 {isPmp
                   ? `Todo el Sector PMP (${validPmpCpes.length} CPEs)`
-                  : `Toda la Cadena (${sites.length - 1} Saltos)`}
+                  : `Toda la Cadena (${totalHopsCount ?? sites.length - 1} Saltos)`}
               </button>
               <button
                 type="button"

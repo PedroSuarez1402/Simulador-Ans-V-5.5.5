@@ -8,12 +8,14 @@ import {
   cpeToSiteConfig,
   createBlankCpeNode,
   createBlankSite,
+  getHopEndpoints,
   getRadioChannelOptions,
   getRadioDefaultFreq,
   getRadioRxSensitivity,
   hasValidCpeCoords,
   initialCpe1,
   initialCpe2,
+  normalizePtpGraph,
   recalculateProfileHeights,
 } from './helpers/linkStoreHelpers';
 import { createTopologySlice } from './slices/topologySlice';
@@ -43,6 +45,8 @@ export const useLinkStore = create<LinkStoreState>()(
         siteA: state.siteA,
         siteB: state.siteB,
         sites: state.sites,
+        nodes: state.nodes,
+        hops: state.hops,
         activeHopIndex: state.activeHopIndex,
         pmpAp: state.pmpAp,
         pmpCpes: state.pmpCpes,
@@ -84,16 +88,34 @@ export const useLinkStore = create<LinkStoreState>()(
           merged.pmpAp = { name: 'Estación Base (AP)', lat: null, lon: null, height_m: 30.0 };
         }
 
-        if (Array.isArray(merged.sites) && merged.sites.length >= 2) {
-          const hopIdx = Math.min(
-            Math.max(0, Number(merged.activeHopIndex) || 0),
-            merged.sites.length - 2
-          );
-          merged.activeHopIndex = hopIdx;
-          if (merged.topologyMode === 'PTP_MULTIHOP') {
-            merged.siteA = merged.sites[hopIdx];
-            merged.siteB = merged.sites[hopIdx + 1];
-          }
+        const normalizedGraph = normalizePtpGraph(
+          merged.sites,
+          merged.nodes,
+          merged.hops
+        );
+        merged.sites = normalizedGraph.sites;
+        merged.nodes = normalizedGraph.nodes;
+        merged.hops = normalizedGraph.hops;
+
+        const hopIdx = Math.min(
+          Math.max(0, Number(merged.activeHopIndex) || 0),
+          Math.max(0, merged.hops.length - 1)
+        );
+        merged.activeHopIndex = hopIdx;
+        if (merged.topologyMode === 'PTP_MULTIHOP') {
+          const { fromNode, toNode } = getHopEndpoints(merged.nodes, merged.hops, hopIdx);
+          merged.siteA = {
+            name: fromNode.name,
+            lat: fromNode.lat,
+            lon: fromNode.lon,
+            height_m: fromNode.height_m,
+          };
+          merged.siteB = {
+            name: toNode.name,
+            lat: toNode.lat,
+            lon: toNode.lon,
+            height_m: toNode.height_m,
+          };
         }
 
         if (merged.topologyMode === 'PMP') {

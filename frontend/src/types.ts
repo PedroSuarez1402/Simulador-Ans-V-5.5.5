@@ -49,6 +49,16 @@ export interface SiteConfig {
   height_m: number;
 }
 
+export interface PtpSiteNode extends SiteConfig {
+  id: string;
+}
+
+export interface PtpHopEdge {
+  id: string;
+  fromNodeId: string;
+  toNodeId: string;
+}
+
 export interface ValidatedSiteConfig extends SiteConfig {
   lat: number;
   lon: number;
@@ -74,6 +84,18 @@ export function areAllSitesValid(
   sites: SiteConfig[]
 ): sites is ValidatedSiteConfig[] {
   return Array.isArray(sites) && sites.length >= 2 && sites.every(hasValidSiteCoords);
+}
+
+export function areAllHopsValid(
+  nodes: PtpSiteNode[],
+  hops: PtpHopEdge[]
+): boolean {
+  if (!Array.isArray(nodes) || !Array.isArray(hops) || hops.length === 0) return false;
+  return hops.every((h) => {
+    const fromN = nodes.find((n) => n.id === h.fromNodeId);
+    const toN = nodes.find((n) => n.id === h.toNodeId);
+    return hasValidSiteCoords(fromN) && hasValidSiteCoords(toN);
+  });
 }
 
 export interface AuthUser {
@@ -434,6 +456,8 @@ export interface AnsProjectFile {
     siteA: SiteConfig;
     siteB: SiteConfig;
     sites: SiteConfig[];
+    nodes?: PtpSiteNode[];
+    hops?: PtpHopEdge[];
     activeHopIndex: number;
     pmpAp: SiteConfig;
     pmpCpes: PmpCpeNode[];

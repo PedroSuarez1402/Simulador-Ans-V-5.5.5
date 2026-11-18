@@ -17,6 +17,7 @@ from app.api.v1.schemas.report import ChainInstallationReportRequest, Installati
 from app.api.v1.schemas.rf import RFBudgetRequest
 from app.domain.entities import TopologyKind
 from app.domain.interfaces import ReportStrategy
+from app.domain.topology_rules import classify_chain_topology
 from app.domain.rf_math import (
     default_rx_sensitivity_for_bw,
     evaluate_rf_budget,
@@ -152,14 +153,10 @@ def resolve_report_strategy(
     if isinstance(request, InstallationReportRequest):
         return PTPReportStrategy(session=session)
 
-    is_pmp = (
-        any(h.site_from_name == request.hops[0].site_from_name for h in request.hops[1:])
-        if len(request.hops) > 1
-        else False
+    is_pmp, _, _ = classify_chain_topology(
+        request.project_name,
+        [(h.site_from_name, h.site_to_name) for h in request.hops],
     )
-    proj_lower = (request.project_name or "").lower()
-    if "pmp" in proj_lower or "sector" in proj_lower or "multipunto" in proj_lower:
-        is_pmp = True
 
     if is_pmp:
         return PMPReportStrategy(session=session)

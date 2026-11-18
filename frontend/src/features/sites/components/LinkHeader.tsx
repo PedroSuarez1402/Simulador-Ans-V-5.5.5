@@ -14,10 +14,12 @@ export const LinkHeader: React.FC = () => {
     siteB,
     setSiteA,
     setSiteB,
-    sites,
+    nodes,
+    hops,
     activeHopIndex,
     addSite,
-    removeSite,
+    addBranchedHop,
+    removeHop,
     setActiveHopIndex,
     chainBudget,
     chainProfile,
@@ -85,10 +87,12 @@ export const LinkHeader: React.FC = () => {
           siteB={siteB}
           setSiteA={setSiteA}
           setSiteB={setSiteB}
-          sites={sites}
+          nodes={nodes}
+          hops={hops}
           activeHopIndex={activeHopIndex}
           addSite={addSite}
-          removeSite={removeSite}
+          addBranchedHop={addBranchedHop}
+          removeHop={removeHop}
           setActiveHopIndex={setActiveHopIndex}
           chainBudget={chainBudget}
           chainProfile={chainProfile}

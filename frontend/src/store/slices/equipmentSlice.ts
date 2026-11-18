@@ -132,9 +132,9 @@ export const createEquipmentSlice = (set: StoreSet, get: StoreGet): EquipmentSli
       }
 
       let nextHopEquipmentByIndex = state.hopEquipmentByIndex;
-      if (state.topologyMode !== 'PMP' && state.sites.length > 2) {
+      if (state.topologyMode !== 'PMP' && state.hops.length > 1) {
         const updatedMap = { ...state.hopEquipmentByIndex };
-        const hopCount = state.sites.length - 1;
+        const hopCount = state.hops.length;
         // Congela en el mapa los saltos aún no editados con la configuración previa antes de alterar el salto activo
         for (let i = 0; i < hopCount; i++) {
           if (!updatedMap[i]) {
@@ -182,7 +182,7 @@ export const createEquipmentSlice = (set: StoreSet, get: StoreGet): EquipmentSli
       get().recalculatePmp();
     } else {
       get().recalculateBudget();
-      if (get().sites.length > 2) {
+      if (get().hops.length > 1) {
         get().recalculateChain();
       }
     }

@@ -1,85 +1,63 @@
 import React from 'react';
 import { Marker, Polyline, Popup } from 'react-leaflet';
 import L from 'leaflet';
-import { hasValidSiteCoords, SiteConfig } from '../../../types';
-import { ValidIndexedSite } from '../hooks/useSiteMap';
-import {
-  createPinIcon,
-  getLinkPathOptions,
-  getSiteColor,
-  getSiteRoleLabel,
-} from '../utils/mapStyles';
+import { ResolvedPtpHopLine, ResolvedPtpMarker } from '../utils/mapGraphUtils';
+import { createPinIcon, getLinkPathOptions } from '../utils/mapStyles';
 import { NodePopupContent } from './NodePopupContent';
 
 interface PtpMapLayerProps {
-  sites: SiteConfig[];
-  validIndexedSites: ValidIndexedSite[];
-  activeHopIndex: number;
+  markers: ResolvedPtpMarker[];
+  hopLines: ResolvedPtpHopLine[];
   setActiveHopIndex: (idx: number) => void;
   onSiteDragEnd: (idx: number, latlng: L.LatLng) => void;
   onRemoveSite: (idx: number) => void;
 }
 
-// Capa PTP / Multi-Salto: pines arrastrables por sitio y líneas entre saltos
+// Capa presentacional PTP / Multi-Salto en Grafo: pines únicos y polilíneas pre-resueltas en useSiteMap
 export const PtpMapLayer: React.FC<PtpMapLayerProps> = ({
-  sites,
-  validIndexedSites,
-  activeHopIndex,
+  markers,
+  hopLines,
   setActiveHopIndex,
   onSiteDragEnd,
   onRemoveSite,
-}) => (
-  <>
-    {validIndexedSites.map(({ site, idx }) => {
-      const letter = String.fromCharCode(65 + idx);
-      const color = getSiteColor(idx, sites.length);
-      const canRemove = sites.length > 2;
-
-      return (
+}) => {
+  return (
+    <>
+      {markers.map((marker) => (
         <Marker
-          key={`ptp_${idx}_${letter}`}
-          position={[site.lat, site.lon]}
-          icon={createPinIcon(letter, color)}
+          key={marker.key}
+          position={[marker.lat, marker.lon]}
+          icon={createPinIcon(marker.letter, marker.color)}
           draggable
           eventHandlers={{
-            dragend: (e) => onSiteDragEnd(idx, (e.target as L.Marker).getLatLng()),
+            dragend: (e) => onSiteDragEnd(marker.idx, (e.target as L.Marker).getLatLng()),
           }}
         >
           <Popup>
             <NodePopupContent
-              title={`${letter}: ${site.name.trim() || `Sitio ${letter}`}`}
-              titleColor={color}
-              subtitle={getSiteRoleLabel(idx, sites.length, letter)}
-              lat={site.lat}
-              lon={site.lon}
+              title={marker.title}
+              titleColor={marker.color}
+              subtitle={marker.roleSubtitle}
+              lat={marker.lat}
+              lon={marker.lon}
               heightLabel="Altura Torre"
-              heightM={site.height_m}
+              heightM={marker.heightM}
               footnote="* Arrastra este pin para ajustar ubicación en el mapa"
-              removeLabel={canRemove ? `Eliminar nodo (${letter})` : undefined}
-              onRemove={canRemove ? () => onRemoveSite(idx) : undefined}
+              removeLabel={marker.canRemove ? `Eliminar nodo (${marker.letter})` : undefined}
+              onRemove={marker.canRemove ? () => onRemoveSite(marker.idx) : undefined}
             />
           </Popup>
         </Marker>
-      );
-    })}
+      ))}
 
-    {sites.slice(0, -1).map((fromSite, hopIdx) => {
-      const toSite = sites[hopIdx + 1];
-      if (!hasValidSiteCoords(fromSite) || !hasValidSiteCoords(toSite)) return null;
-      const isActive = hopIdx === activeHopIndex;
-
-      return (
+      {hopLines.map((line) => (
         <Polyline
-          key={`hop_line_${hopIdx}`}
-          positions={[
-            [fromSite.lat, fromSite.lon],
-            [toSite.lat, toSite.lon],
-          ]}
-          pathOptions={getLinkPathOptions(isActive, isActive ? '#0284c7' : '#10b981')}
-          eventHandlers={{ click: () => setActiveHopIndex(hopIdx) }}
+          key={line.key}
+          positions={line.positions}
+          pathOptions={getLinkPathOptions(line.isActive, line.isActive ? '#0284c7' : '#10b981')}
+          eventHandlers={{ click: () => setActiveHopIndex(line.hopIdx) }}
         />
-      );
-    })}
-  </>
-);
-
+      ))}
+    </>
+  );
+};

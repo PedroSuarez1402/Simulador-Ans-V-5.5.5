@@ -248,11 +248,11 @@ export const EquipmentBudgetSummary: React.FC<EquipmentBudgetSummaryProps> = ({
             </div>
           </div>
 
-          {!isPmp && sites.length > 2 && chainBudget && (
+          {!isPmp && chainBudget && chainBudget.total_hops > 1 && (
             <div className="bg-slate-50 dark:bg-slate-950/90 border border-slate-200 dark:border-sky-900/60 rounded-xl p-3 flex flex-col gap-2 shadow-sm">
               <div className="flex items-center justify-between pb-1.5 border-b border-slate-200 dark:border-slate-800">
                 <span className="text-xs font-bold text-blue-700 dark:text-sky-300">
-                  ⛓️ Rendimiento Extremo a Extremo de la Cadena ({sites.length - 1} Saltos)
+                  ⛓️ Rendimiento Extremo a Extremo de la Red ({chainBudget.total_hops} Saltos)
                 </span>
                 <Badge
                   variant={chainBudget.cumple_99_99_global ? 'success' : 'warning'}

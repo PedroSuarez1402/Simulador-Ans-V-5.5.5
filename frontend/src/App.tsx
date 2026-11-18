@@ -18,7 +18,7 @@ import { KmzImportModal } from './components/KmzImportModal';
 import { LoginPage } from './components/LoginPage';
 import { SetPasswordModal } from './components/SetPasswordModal';
 import { AppViewMode, useProjectIO } from './features/project/hooks/useProjectIO';
-import { areAllSitesValid, hasValidSiteCoords } from './types';
+import { areAllHopsValid, hasValidSiteCoords } from './types';
 import ansLogo from './assets/ans-logo.png';
 
 // Componente raíz que coordina autenticación, vistas de simulación y modales globales
@@ -70,7 +70,7 @@ export const App: React.FC = () => {
         if (hasValidSiteCoords(st.siteA) && hasValidSiteCoords(st.siteB)) {
           st.recalculateProfile();
         }
-        if (st.sites.length > 2 && areAllSitesValid(st.sites)) {
+        if (st.hops.length > 1 && areAllHopsValid(st.nodes, st.hops)) {
           st.recalculateChain();
         }
       }
