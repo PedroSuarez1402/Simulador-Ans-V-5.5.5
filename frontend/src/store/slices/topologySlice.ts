@@ -18,8 +18,6 @@ import { resolveAntennaGainDbi } from '../../utils/rfUtils';
 import {
   cpeToSiteConfig,
   createBlankCpeNode,
-  createBlankSite,
-  getHopEndpoints,
   getRadioRxSensitivity,
   hasValidCpeCoords,
   initialCpe1,
@@ -27,6 +25,10 @@ import {
   pushMapHistorySnapshot,
   recalculateProfileHeights,
 } from '../helpers/linkStoreHelpers';
+import {
+  buildHopSelectionPatch,
+  snapshotActiveHopState,
+} from '../helpers/ptpGraphMutations';
 
 // Crea el slice de topología y multipunto PMP con aislamiento de estado.
 export const createTopologySlice = (set: StoreSet, get: StoreGet): TopologySlice => ({
@@ -71,11 +73,13 @@ export const createTopologySlice = (set: StoreSet, get: StoreGet): TopologySlice
         }
       }
 
+      const snapped = snapshotActiveHopState(state);
       const targetCpe =
         nextCpes.find((c) => c.id === state.activeCpeId) || nextCpes[0];
       const cachedRes = state.pmpResults?.results.find((r) => r.cpe_id === targetCpe.id);
 
       set({
+        ...snapped,
         topologyMode: 'PMP',
         pmpAp: nextAp,
         pmpCpes: nextCpes,
@@ -96,32 +100,21 @@ export const createTopologySlice = (set: StoreSet, get: StoreGet): TopologySlice
         Math.max(0, state.activeHopIndex),
         Math.max(0, state.hops.length - 1)
       );
-      const { fromNode, toNode } = getHopEndpoints(state.nodes, state.hops, hopIdx);
-      const restoredA = {
-        name: fromNode.name,
-        lat: fromNode.lat,
-        lon: fromNode.lon,
-        height_m: fromNode.height_m,
-      };
-      const restoredB = {
-        name: toNode.name,
-        lat: toNode.lat,
-        lon: toNode.lon,
-        height_m: toNode.height_m,
-      };
+      const { fromNode, toNode, ...selectionPatch } = buildHopSelectionPatch(
+        state,
+        state.nodes,
+        state.hops,
+        hopIdx
+      );
 
       set({
         topologyMode: 'PTP_MULTIHOP',
-        activeHopIndex: hopIdx,
-        siteA: restoredA,
-        siteB: restoredB,
-        profile: null,
-        budget: null,
+        ...selectionPatch,
         profileError: null,
         budgetError: null,
       });
 
-      if (hasValidSiteCoords(restoredA) && hasValidSiteCoords(restoredB)) {
+      if (!selectionPatch.profile && hasValidSiteCoords(fromNode) && hasValidSiteCoords(toNode)) {
         get().recalculateProfile();
       }
       if (state.hops.length > 1 && areAllHopsValid(state.nodes, state.hops)) {

@@ -110,6 +110,8 @@ export function useReportModal(isOpen: boolean) {
     pmpResults,
     profile,
     budget,
+    hopProfilesByIndex,
+    hopBudgetsByIndex,
     chainProfile,
     chainBudget,
     radios,
@@ -244,19 +246,31 @@ export function useReportModal(isOpen: boolean) {
         const hopEq = resolveHopEquipment(
           {
             hopEquipmentByIndex,
+            radios,
+            antennas,
             selectedRadioAId,
             selectedRadioBId,
             selectedAntennaAId,
             selectedAntennaBId,
             symmetricEquipment,
+            freqGhz,
+            factorK,
+            txPowerDbm,
+            channelMhz,
+            requiredCapacityMbps,
+            additionalLossesDb,
+            minFadeMarginDb,
           },
           i
         );
+        const cachedHopPts = hopProfilesByIndex?.[i]?.puntos;
         const chainHopPts =
           chainProfile?.hops?.find((ch) => ch.hop_index === i)?.profile?.puntos || [];
         const hopPts =
           i === activeHopIndex && profile?.puntos && profile.puntos.length > 0
             ? profile.puntos
+            : cachedHopPts && cachedHopPts.length > 0
+            ? cachedHopPts
             : chainHopPts;
         return {
           hop_index: i,
@@ -273,13 +287,13 @@ export function useReportModal(isOpen: boolean) {
           antenna_a_id: hopEq.antennaAId,
           antenna_b_id: hopEq.symmetric ? hopEq.antennaAId : hopEq.antennaBId,
           symmetric: hopEq.symmetric,
-          frecuencia_ghz: freqGhz,
-          ancho_canal_mhz: channelMhz,
-          potencia_tx_dbm: txPowerDbm,
-          perdidas_adicionales_db: additionalLossesDb,
-          factor_k: factorK,
-          capacidad_requerida_mbps: requiredCapacityMbps,
-          margen_disponibilidad_min_db: minFadeMarginDb,
+          frecuencia_ghz: hopEq.freqGhz,
+          ancho_canal_mhz: hopEq.channelMhz,
+          potencia_tx_dbm: hopEq.txPowerDbm,
+          perdidas_adicionales_db: hopEq.additionalLossesDb,
+          factor_k: hopEq.factorK,
+          capacidad_requerida_mbps: hopEq.requiredCapacityMbps,
+          margen_disponibilidad_min_db: hopEq.minFadeMarginDb,
           puntos: hopPts,
         };
       });
@@ -355,10 +369,36 @@ export function useReportModal(isOpen: boolean) {
         hops,
         i
       );
-      const chProfile = chainProfile?.hops?.find((h) => h.hop_index === i)?.profile;
-      const chBudget = chainBudget?.hops?.find((h) => h.hop_index === i)?.budget;
+      const hopEq = resolveHopEquipment(
+        {
+          hopEquipmentByIndex,
+          radios,
+          antennas,
+          selectedRadioAId,
+          selectedRadioBId,
+          selectedAntennaAId,
+          selectedAntennaBId,
+          symmetricEquipment,
+          freqGhz,
+          factorK,
+          txPowerDbm,
+          channelMhz,
+          requiredCapacityMbps,
+          additionalLossesDb,
+          minFadeMarginDb,
+        },
+        i
+      );
+      const chProfile =
+        (i === activeHopIndex && profile ? profile : null) ||
+        hopProfilesByIndex?.[i] ||
+        chainProfile?.hops?.find((h) => h.hop_index === i)?.profile;
+      const chBudget =
+        (i === activeHopIndex && budget ? budget : null) ||
+        hopBudgetsByIndex?.[i] ||
+        chainBudget?.hops?.find((h) => h.hop_index === i)?.budget;
 
-      const pts = chProfile?.puntos || (i === activeHopIndex ? profile?.puntos : []) || [];
+      const pts = chProfile?.puntos || [];
       const elevFrom = pts.length > 0 ? pts[0].elevacion_terreno_m : 0;
       const elevTo = pts.length > 0 ? pts[pts.length - 1].elevacion_terreno_m : 0;
 
@@ -387,7 +427,7 @@ export function useReportModal(isOpen: boolean) {
         elevTo,
         sTo.height_m,
         distKm,
-        factorK
+        hopEq.factorK
       );
       const tiltBA = computeTiltDeg(
         elevTo,
@@ -395,21 +435,10 @@ export function useReportModal(isOpen: boolean) {
         elevFrom,
         sFrom.height_m,
         distKm,
-        factorK
+        hopEq.factorK
       );
 
-      const bg = chBudget || (i === activeHopIndex ? budget : null);
-      const hopEq = resolveHopEquipment(
-        {
-          hopEquipmentByIndex,
-          selectedRadioAId,
-          selectedRadioBId,
-          selectedAntennaAId,
-          selectedAntennaBId,
-          symmetricEquipment,
-        },
-        i
-      );
+      const bg = chBudget || null;
 
       const rAObj = radios.find((r) => r.id === hopEq.radioAId);
       const rBObj = radios.find(
@@ -427,10 +456,10 @@ export function useReportModal(isOpen: boolean) {
         ? `${rBObj.fabricante} ${rBObj.modelo}`
         : radioFrom;
       const antennaFrom = aAObj
-        ? `${aAObj.fabricante} ${aAObj.modelo} (${resolveAntennaGainDbi(aAObj, freqGhz, aAObj.ganancia_dbi).toFixed(1)} dBi)`
+        ? `${aAObj.fabricante} ${aAObj.modelo} (${resolveAntennaGainDbi(aAObj, hopEq.freqGhz, aAObj.ganancia_dbi).toFixed(1)} dBi)`
         : 'Antena Parabólica';
       const antennaTo = aBObj
-        ? `${aBObj.fabricante} ${aBObj.modelo} (${resolveAntennaGainDbi(aBObj, freqGhz, aBObj.ganancia_dbi).toFixed(1)} dBi)`
+        ? `${aBObj.fabricante} ${aBObj.modelo} (${resolveAntennaGainDbi(aBObj, hopEq.freqGhz, aBObj.ganancia_dbi).toFixed(1)} dBi)`
         : antennaFrom;
 
       hopCards.push({
@@ -481,6 +510,8 @@ export function useReportModal(isOpen: boolean) {
     chainBudget,
     profile,
     budget,
+    hopProfilesByIndex,
+    hopBudgetsByIndex,
     activeHopIndex,
     factorK,
     radios,

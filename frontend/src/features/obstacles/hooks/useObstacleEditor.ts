@@ -3,6 +3,12 @@ import { useLinkStore } from '../../../store/useLinkStore';
 
 export function useObstacleEditor() {
   const {
+    topologyMode,
+    hops,
+    activeHopIndex,
+    activeCpeId,
+    siteA,
+    siteB,
     profile,
     obstacles,
     exclusionZones,
@@ -63,19 +69,30 @@ export function useObstacleEditor() {
     setTimeout(() => setToastMessage(null), 3500);
   };
 
+  // Limpia borradores y selección local al cambiar de salto o suscriptor activo.
+  useEffect(() => {
+    setDraftHeights({});
+    setDraftBuildingHeights({});
+    setSelectedIndices(new Set());
+    setLastClickedIndex(null);
+  }, [activeHopIndex, activeCpeId]);
+
   const handleClearAllTrees = () => {
+    setDraftHeights({});
     clearAllTrees();
-    showToast('Toda la arborización fue eliminada (puesta en 0 m).');
+    showToast('Toda la arborización de este salto fue eliminada (puesta en 0 m).');
   };
 
   const handleClearAllBuildings = () => {
+    setDraftBuildingHeights({});
     clearAllBuildings();
-    showToast('Todas las edificaciones fueron eliminadas (puestas en 0 m).');
+    showToast('Todas las edificaciones de este salto fueron eliminadas (puestas en 0 m).');
   };
 
   const handleApplyBulkHeightToTrees = (hVal: number) => {
+    setDraftHeights({});
     setAllTreesHeight(hVal);
-    showToast(`Se asignó ${hVal} m a todos los árboles.`);
+    showToast(`Se asignó ${hVal} m a todos los árboles de este salto.`);
   };
 
   const handleApplyHeightToSelected = (target: 'trees' | 'buildings') => {
@@ -85,8 +102,9 @@ export function useObstacleEditor() {
       if (target === 'trees') {
         handleApplyBulkHeightToTrees(h);
       } else {
+        setDraftBuildingHeights({});
         setAllBuildingsHeight(h);
-        showToast(`Se asignó ${h} m a todos los edificios.`);
+        showToast(`Se asignó ${h} m a todos los edificios de este salto.`);
       }
       return;
     }
@@ -95,9 +113,11 @@ export function useObstacleEditor() {
       edits[idx] = h;
     });
     if (target === 'trees') {
+      setDraftHeights({});
       applyBulkPointTreeHeights(edits);
       showToast(`Se asignó ${h} m a ${selectedIndices.size} punto(s) de árboles seleccionados.`);
     } else {
+      setDraftBuildingHeights({});
       applyBulkPointBuildingHeights(edits);
       showToast(`Se asignó ${h} m a ${selectedIndices.size} punto(s) de edificios seleccionados.`);
     }
@@ -334,6 +354,11 @@ export function useObstacleEditor() {
   ).length;
 
   return {
+    topologyMode,
+    hops,
+    activeHopIndex,
+    siteA,
+    siteB,
     eeProject,
     setEeProject,
     analyzingCanopy,

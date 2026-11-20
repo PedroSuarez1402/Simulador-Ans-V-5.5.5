@@ -1,6 +1,10 @@
 import {
   areAllHopsValid,
   hasValidSiteCoords,
+  HopEquipmentConfig,
+  HopObstacleConfig,
+  ProfileResponse,
+  RFBudgetResponse,
   SiteConfig,
   TopologyMode,
 } from '../../types';
@@ -10,19 +14,26 @@ import {
   StoreSet,
 } from '../types/linkStoreTypes';
 import {
+  buildDefaultHopEquipment,
   cpeToSiteConfig,
   createBlankCpeNode,
   createBlankSite,
+  createEmptyHopObstacles,
   getHopEndpoints,
   hasValidCpeCoords,
   normalizePtpGraph,
 } from '../helpers/linkStoreHelpers';
+import {
+  buildHopSelectionPatch,
+  snapshotActiveHopState,
+} from '../helpers/ptpGraphMutations';
 
-// Crea el slice de persistencia, exportación/carga nativa (.ansp) e ingesta KMZ.
+// Crea el slice de persistencia, exportación/carga nativa (.ansp) e ingesta KMZ con aislamiento por salto.
 export const createProjectSlice = (set: StoreSet, get: StoreGet): ProjectSlice => ({
   // Exporta el estado íntegro del enlace o red a un archivo estructurado .ansp.
   exportProjectAnsp: (customProjectName) => {
     const st = get();
+    const snapped = snapshotActiveHopState(st);
     const rA = st.radios.find((r) => r.id === st.selectedRadioAId);
     const rB = st.radios.find((r) => r.id === st.selectedRadioBId);
     const aA = st.antennas.find((a) => a.id === st.selectedAntennaAId);
@@ -44,7 +55,7 @@ export const createProjectSlice = (set: StoreSet, get: StoreGet): ProjectSlice =
 
     return {
       format: 'ANSLINKS_PROJECT',
-      version: '2.0',
+      version: '2.1',
       saved_at: new Date().toISOString(),
       project_name: (customProjectName || defaultName).trim(),
       state: {
@@ -73,7 +84,10 @@ export const createProjectSlice = (set: StoreSet, get: StoreGet): ProjectSlice =
           antennaB: aB ? { fabricante: aB.fabricante, modelo: aB.modelo } : null,
         },
         symmetricEquipment: st.symmetricEquipment,
-        hopEquipmentByIndex: st.hopEquipmentByIndex,
+        hopEquipmentByIndex: snapped.hopEquipmentByIndex,
+        hopObstaclesByIndex: snapped.hopObstaclesByIndex,
+        hopProfilesByIndex: snapped.hopProfilesByIndex,
+        hopBudgetsByIndex: snapped.hopBudgetsByIndex,
         txPowerDbm: st.txPowerDbm,
         channelMhz: st.channelMhz,
         requiredCapacityMbps: st.requiredCapacityMbps,
@@ -94,7 +108,7 @@ export const createProjectSlice = (set: StoreSet, get: StoreGet): ProjectSlice =
     };
   },
 
-  // Carga e hidrata un archivo de proyecto .ansp restaurando equipos y geometrías.
+  // Carga e hidrata un archivo de proyecto .ansp restaurando equipos, alturas y obstáculos por salto.
   loadProjectAnsp: (rawPayload) => {
     if (!rawPayload || typeof rawPayload !== 'object') {
       return { ok: false, projectName: '', error: 'El archivo .ansp no contiene un JSON válido.' };
@@ -188,6 +202,84 @@ export const createProjectSlice = (set: StoreSet, get: StoreGet): ProjectSlice =
     const restoredActiveCpe =
       restoredPmpCpes.find((c: any) => c.id === incoming.activeCpeId) || restoredPmpCpes[0];
 
+    const snaps = incoming.equipmentSnapshots || {};
+    const rAId = resolveRadioId(incoming.selectedRadioAId, snaps.radioA);
+    const rBId = resolveRadioId(incoming.selectedRadioBId, snaps.radioB);
+    const aAId = resolveAntennaId(incoming.selectedAntennaAId, snaps.antennaA);
+    const aBId = resolveAntennaId(incoming.selectedAntennaBId, snaps.antennaB);
+    const incomingSym =
+      incoming.symmetricEquipment !== undefined ? Boolean(incoming.symmetricEquipment) : true;
+    const incomingFreq = Number(incoming.freqGhz) || 6.14;
+    const incomingK = Number(incoming.factorK) || 1.333;
+    const incomingSamples = Number(incoming.samples) || 256;
+    const incomingSmoothing = incoming.smoothing !== undefined ? Boolean(incoming.smoothing) : true;
+    const incomingTxPower = Number.isFinite(Number(incoming.txPowerDbm))
+      ? Number(incoming.txPowerDbm)
+      : 24.0;
+    const incomingChannel = Number(incoming.channelMhz) || 80;
+    const incomingReqCap = Number(incoming.requiredCapacityMbps) || 500.0;
+    const incomingLosses = Number.isFinite(Number(incoming.additionalLossesDb))
+      ? Number(incoming.additionalLossesDb)
+      : 2.0;
+    const incomingSens = Number(incoming.rxSensitivityDbm) || -86.0;
+    const incomingMinMargin = Number(incoming.minFadeMarginDb) || 28.0;
+
+    const restoredHopEquipment: Record<number, HopEquipmentConfig> =
+      incoming.hopEquipmentByIndex && typeof incoming.hopEquipmentByIndex === 'object'
+        ? { ...incoming.hopEquipmentByIndex }
+        : {};
+    if (!restoredHopEquipment[hopIdx]) {
+      restoredHopEquipment[hopIdx] = {
+        radioAId: rAId,
+        radioBId: rBId,
+        antennaAId: aAId,
+        antennaBId: aBId,
+        symmetric: incomingSym,
+        freqGhz: incomingFreq,
+        factorK: incomingK,
+        samples: incomingSamples,
+        smoothing: incomingSmoothing,
+        txPowerDbm: incomingTxPower,
+        channelMhz: incomingChannel,
+        requiredCapacityMbps: incomingReqCap,
+        additionalLossesDb: incomingLosses,
+        rxSensitivityDbm: incomingSens,
+        minFadeMarginDb: incomingMinMargin,
+      };
+    }
+
+    const restoredHopObstacles: Record<number, HopObstacleConfig> =
+      incoming.hopObstaclesByIndex && typeof incoming.hopObstaclesByIndex === 'object'
+        ? { ...incoming.hopObstaclesByIndex }
+        : {
+            [hopIdx]: {
+              obstacles: Array.isArray(incoming.obstacles) ? incoming.obstacles : [],
+              exclusionZones: Array.isArray(incoming.exclusionZones) ? incoming.exclusionZones : [],
+              pointTreeOverrides:
+                incoming.pointTreeOverrides && typeof incoming.pointTreeOverrides === 'object'
+                  ? incoming.pointTreeOverrides
+                  : {},
+              pointBuildingOverrides:
+                incoming.pointBuildingOverrides && typeof incoming.pointBuildingOverrides === 'object'
+                  ? incoming.pointBuildingOverrides
+                  : {},
+            },
+          };
+
+    const restoredHopProfiles: Record<number, ProfileResponse | null> =
+      incoming.hopProfilesByIndex && typeof incoming.hopProfilesByIndex === 'object'
+        ? { ...incoming.hopProfilesByIndex }
+        : incoming.profile
+        ? { [hopIdx]: incoming.profile }
+        : {};
+
+    const restoredHopBudgets: Record<number, RFBudgetResponse | null> =
+      incoming.hopBudgetsByIndex && typeof incoming.hopBudgetsByIndex === 'object'
+        ? { ...incoming.hopBudgetsByIndex }
+        : incoming.budget
+        ? { [hopIdx]: incoming.budget }
+        : {};
+
     const hopEnd = getHopEndpoints(restoredGraph.nodes, restoredGraph.hops, hopIdx);
     const activeSiteA =
       mode === 'PMP'
@@ -208,11 +300,15 @@ export const createProjectSlice = (set: StoreSet, get: StoreGet): ProjectSlice =
             height_m: hopEnd.toNode.height_m,
           };
 
-    const snaps = incoming.equipmentSnapshots || {};
-    const rAId = resolveRadioId(incoming.selectedRadioAId, snaps.radioA);
-    const rBId = resolveRadioId(incoming.selectedRadioBId, snaps.radioB);
-    const aAId = resolveAntennaId(incoming.selectedAntennaAId, snaps.antennaA);
-    const aBId = resolveAntennaId(incoming.selectedAntennaBId, snaps.antennaB);
+    const ptpSelectionPatch =
+      mode === 'PTP_MULTIHOP'
+        ? buildHopSelectionPatch(current, restoredGraph.nodes, restoredGraph.hops, hopIdx, {
+            hopEquipmentByIndex: restoredHopEquipment,
+            hopObstaclesByIndex: restoredHopObstacles,
+            hopProfilesByIndex: restoredHopProfiles,
+            hopBudgetsByIndex: restoredHopBudgets,
+          })
+        : {};
 
     set({
       topologyMode: mode,
@@ -225,30 +321,25 @@ export const createProjectSlice = (set: StoreSet, get: StoreGet): ProjectSlice =
       pmpAp: restoredPmpAp,
       pmpCpes: restoredPmpCpes,
       activeCpeId: restoredActiveCpe.id,
-      freqGhz: Number(incoming.freqGhz) || 6.14,
-      factorK: Number(incoming.factorK) || 1.333,
-      samples: Number(incoming.samples) || 256,
-      smoothing: incoming.smoothing !== undefined ? Boolean(incoming.smoothing) : true,
+      freqGhz: incomingFreq,
+      factorK: incomingK,
+      samples: incomingSamples,
+      smoothing: incomingSmoothing,
       selectedRadioAId: rAId,
       selectedRadioBId: rBId,
       selectedAntennaAId: aAId,
       selectedAntennaBId: aBId,
-      symmetricEquipment:
-        incoming.symmetricEquipment !== undefined ? Boolean(incoming.symmetricEquipment) : true,
-      hopEquipmentByIndex:
-        incoming.hopEquipmentByIndex && typeof incoming.hopEquipmentByIndex === 'object'
-          ? incoming.hopEquipmentByIndex
-          : {},
-      txPowerDbm: Number.isFinite(Number(incoming.txPowerDbm))
-        ? Number(incoming.txPowerDbm)
-        : 24.0,
-      channelMhz: Number(incoming.channelMhz) || 80,
-      requiredCapacityMbps: Number(incoming.requiredCapacityMbps) || 500.0,
-      additionalLossesDb: Number.isFinite(Number(incoming.additionalLossesDb))
-        ? Number(incoming.additionalLossesDb)
-        : 2.0,
-      rxSensitivityDbm: Number(incoming.rxSensitivityDbm) || -86.0,
-      minFadeMarginDb: Number(incoming.minFadeMarginDb) || 28.0,
+      symmetricEquipment: incomingSym,
+      hopEquipmentByIndex: restoredHopEquipment,
+      hopObstaclesByIndex: restoredHopObstacles,
+      hopProfilesByIndex: restoredHopProfiles,
+      hopBudgetsByIndex: restoredHopBudgets,
+      txPowerDbm: incomingTxPower,
+      channelMhz: incomingChannel,
+      requiredCapacityMbps: incomingReqCap,
+      additionalLossesDb: incomingLosses,
+      rxSensitivityDbm: incomingSens,
+      minFadeMarginDb: incomingMinMargin,
       obstacles: Array.isArray(incoming.obstacles) ? incoming.obstacles : [],
       exclusionZones: Array.isArray(incoming.exclusionZones) ? incoming.exclusionZones : [],
       pointTreeOverrides:
@@ -262,6 +353,7 @@ export const createProjectSlice = (set: StoreSet, get: StoreGet): ProjectSlice =
       eeProject: incoming.eeProject || 'proyecto-radio-enlace',
       profile: incoming.profile || null,
       budget: incoming.budget || null,
+      ...ptpSelectionPatch,
       chainProfile: incoming.chainProfile || null,
       chainBudget: incoming.chainBudget || null,
       pmpResults: incoming.pmpResults || null,
@@ -280,7 +372,8 @@ export const createProjectSlice = (set: StoreSet, get: StoreGet): ProjectSlice =
         get().recalculatePmp();
       }
     } else {
-      if (!incoming.profile && hasValidSiteCoords(activeSiteA) && hasValidSiteCoords(activeSiteB)) {
+      const latest = get();
+      if (!latest.profile && hasValidSiteCoords(latest.siteA) && hasValidSiteCoords(latest.siteB)) {
         get().recalculateProfile();
       }
       if (
@@ -298,33 +391,50 @@ export const createProjectSlice = (set: StoreSet, get: StoreGet): ProjectSlice =
     };
   },
 
-  // Aplica sitios importados desde archivo KMZ/KML a la cadena PTP Multi-Salto.
+  // Aplica sitios importados desde archivo KMZ/KML a la cadena PTP Multi-Salto inicializando cada salto de forma independiente.
   applyKmzToPtpSites: (assignedSites) => {
     if (!assignedSites || assignedSites.length === 0) return;
     const state = get();
-    let nextSites = [...assignedSites];
+    const nextSites = [...assignedSites];
     if (nextSites.length === 1) {
       nextSites.push(state.sites[1] || createBlankSite(30.0));
     }
 
     const kmzGraph = normalizePtpGraph(nextSites);
+    const defaultEq = buildDefaultHopEquipment(state.radios, state.antennas);
+    const freshEquipmentMap: Record<number, HopEquipmentConfig> = {};
+    const freshObstaclesMap: Record<number, HopObstacleConfig> = {};
+    kmzGraph.hops.forEach((_, idx) => {
+      freshEquipmentMap[idx] = { ...defaultEq };
+      freshObstaclesMap[idx] = createEmptyHopObstacles();
+    });
+
+    const { fromNode, toNode, ...selectionPatch } = buildHopSelectionPatch(
+      state,
+      kmzGraph.nodes,
+      kmzGraph.hops,
+      0,
+      {
+        hopEquipmentByIndex: freshEquipmentMap,
+        hopObstaclesByIndex: freshObstaclesMap,
+        hopProfilesByIndex: {},
+        hopBudgetsByIndex: {},
+      }
+    );
+
     set({
       topologyMode: 'PTP_MULTIHOP',
       sites: kmzGraph.sites,
       nodes: kmzGraph.nodes,
       hops: kmzGraph.hops,
-      activeHopIndex: 0,
-      siteA: kmzGraph.sites[0],
-      siteB: kmzGraph.sites[1],
-      profile: null,
-      budget: null,
+      ...selectionPatch,
       chainProfile: null,
       chainBudget: null,
       profileError: null,
       budgetError: null,
     });
 
-    if (hasValidSiteCoords(kmzGraph.sites[0]) && hasValidSiteCoords(kmzGraph.sites[1])) {
+    if (hasValidSiteCoords(fromNode) && hasValidSiteCoords(toNode)) {
       get().recalculateProfile();
     }
     if (kmzGraph.hops.length > 1 && areAllHopsValid(kmzGraph.nodes, kmzGraph.hops)) {
@@ -363,4 +473,3 @@ export const createProjectSlice = (set: StoreSet, get: StoreGet): ProjectSlice =
     }
   },
 });
-

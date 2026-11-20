@@ -330,3 +330,97 @@ def test_kmz_fresnel_and_tower_altitude_sync(sqlite_session):
     assert "-74.040000,4.650000,618.00" in chain_kml
     assert "9999.00" not in chain_kml
 
+
+def test_multihop_independent_heights_and_rf_params(sqlite_session):
+    """Verifica que cada salto conserve alturas, potencia TX, frecuencia y factor K independientes en repetidores."""
+    from app.api.v1.endpoints.elevation import compute_chain_profile
+    from app.api.v1.endpoints.rf import compute_chain_rf_budget
+    from app.api.v1.schemas.profile import ChainHopPairSchema, ChainProfileRequest, SiteNodeSchema
+    from app.api.v1.schemas.rf import ChainRFBudgetRequest, HopRFBudgetInput
+
+    site_a = SiteNodeSchema(name="Sitio A", lat=4.60, lon=-74.08, height_m=15.0)
+    site_b_hop0 = SiteNodeSchema(name="Sitio B", lat=4.65, lon=-74.04, height_m=15.0)
+    site_b_hop1 = SiteNodeSchema(name="Sitio B", lat=4.65, lon=-74.04, height_m=20.0)
+    site_c = SiteNodeSchema(name="Sitio C", lat=4.70, lon=-74.00, height_m=20.0)
+
+    with patch(
+        "app.infrastructure.elevation.flyweight_cache.FlyweightElevationAdapter.fetch_profile",
+        side_effect=_mock_elevation_profile,
+    ):
+        chain_prof = compute_chain_profile(
+            ChainProfileRequest(
+                sites=[site_a, site_b_hop1, site_c],
+                hops=[
+                    ChainHopPairSchema(
+                        hop_index=0,
+                        site_from=site_a,
+                        site_to=site_b_hop0,
+                        frecuencia_ghz=5.8,
+                        factor_k=1.333,
+                    ),
+                    ChainHopPairSchema(
+                        hop_index=1,
+                        site_from=site_b_hop1,
+                        site_to=site_c,
+                        frecuencia_ghz=6.2,
+                        factor_k=1.0,
+                    ),
+                ],
+                frecuencia_ghz=5.8,
+                factor_k=1.333,
+                samples_per_hop=16,
+            )
+        )
+
+    assert chain_prof.total_hops == 2
+    assert chain_prof.hops[0].site_to.height_m == 15.0
+    assert chain_prof.hops[1].site_from.height_m == 20.0
+    # Cota LOS en B al final del Salto 0 (elev 340 + 15 = 355) vs inicio del Salto 1 (elev 620 + 20 = 640)
+    assert chain_prof.hops[0].profile.puntos[-1].cota_los_m == pytest.approx(340.0 + 15.0, abs=0.1)
+    assert chain_prof.hops[1].profile.puntos[0].cota_los_m == pytest.approx(620.0 + 20.0, abs=0.1)
+
+    chain_budget = compute_chain_rf_budget(
+        ChainRFBudgetRequest(
+            hops=[
+                HopRFBudgetInput(
+                    hop_index=0,
+                    site_from_name="Sitio A",
+                    site_to_name="Sitio B",
+                    distancia_km=chain_prof.hops[0].profile.distancia_total_km,
+                    frecuencia_ghz=5.8,
+                    potencia_tx_dbm=25.0,
+                    ganancia_antena_a_dbi=30.0,
+                    ganancia_antena_b_dbi=30.0,
+                    perdidas_adicionales_db=2.0,
+                    sensibilidad_rx_dbm=-86.0,
+                    margen_disponibilidad_min_db=28.0,
+                    ancho_canal_mhz=80,
+                    factor_k=1.333,
+                ),
+                HopRFBudgetInput(
+                    hop_index=1,
+                    site_from_name="Sitio B",
+                    site_to_name="Sitio C",
+                    distancia_km=chain_prof.hops[1].profile.distancia_total_km,
+                    frecuencia_ghz=6.2,
+                    potencia_tx_dbm=28.0,
+                    ganancia_antena_a_dbi=34.0,
+                    ganancia_antena_b_dbi=34.0,
+                    perdidas_adicionales_db=1.0,
+                    sensibilidad_rx_dbm=-86.0,
+                    margen_disponibilidad_min_db=28.0,
+                    ancho_canal_mhz=40,
+                    factor_k=1.0,
+                ),
+            ]
+        ),
+        session=sqlite_session,
+    )
+
+    assert chain_budget.total_hops == 2
+    assert chain_budget.hops[0].budget.eirp_a_dbm == pytest.approx(25.0 + 30.0, abs=0.1)
+    assert chain_budget.hops[1].budget.eirp_a_dbm == pytest.approx(28.0 + 34.0, abs=0.1)
+    assert chain_budget.hops[0].budget.ancho_canal_mhz == 80
+    assert chain_budget.hops[1].budget.ancho_canal_mhz == 40
+
+

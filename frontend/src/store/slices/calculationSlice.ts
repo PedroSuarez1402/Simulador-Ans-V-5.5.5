@@ -15,10 +15,11 @@ import {
 import {
   getRadioRxSensitivity,
   radioBObjFallback,
+  syncActiveHopProfileToChain,
 } from '../helpers/linkStoreHelpers';
 import { resolveAntennaGainDbi } from '../../utils/rfUtils';
 
-// Crea el slice de ejecución y almacenamiento de perfiles de terreno y balances RF.
+// Crea el slice de ejecución y almacenamiento de perfiles de terreno y balances RF aislados por salto.
 export const createCalculationSlice = (set: StoreSet, get: StoreGet): CalculationSlice => ({
   profile: null,
   loadingProfile: false,
@@ -28,13 +29,18 @@ export const createCalculationSlice = (set: StoreSet, get: StoreGet): Calculatio
   loadingBudget: false,
   budgetError: null,
 
-  // Consulta el perfil topográfico SRTM y aplica vegetación y obstáculos.
+  hopProfilesByIndex: {},
+  hopBudgetsByIndex: {},
+
+  // Consulta el perfil topográfico SRTM y aplica vegetación y obstáculos del salto activo.
   recalculateProfile: async () => {
     if (get().topologyMode === 'PMP') {
       return get().recalculatePmp();
     }
 
     const {
+      activeHopIndex: targetHopIdx,
+      topologyMode: targetMode,
       siteA,
       siteB,
       freqGhz,
@@ -49,11 +55,19 @@ export const createCalculationSlice = (set: StoreSet, get: StoreGet): Calculatio
     } = get();
 
     if (!hasValidSiteCoords(siteA) || !hasValidSiteCoords(siteB)) {
-      set({
-        profile: null,
-        budget: null,
-        loadingProfile: false,
-        profileError: null,
+      set((state) => {
+        const nextProfiles = { ...(state.hopProfilesByIndex || {}) };
+        const nextBudgets = { ...(state.hopBudgetsByIndex || {}) };
+        delete nextProfiles[targetHopIdx];
+        delete nextBudgets[targetHopIdx];
+        return {
+          profile: null,
+          budget: null,
+          hopProfilesByIndex: nextProfiles,
+          hopBudgetsByIndex: nextBudgets,
+          loadingProfile: false,
+          profileError: null,
+        };
       });
       return;
     }
@@ -99,26 +113,50 @@ export const createCalculationSlice = (set: StoreSet, get: StoreGet): Calculatio
         },
       };
 
-      set({
-        profile: fullProfile,
-        loadingProfile: false,
+      set((state) => {
+        const isStillActiveHop =
+          state.activeHopIndex === targetHopIdx && state.topologyMode === targetMode;
+        const nextHopProfiles = {
+          ...(state.hopProfilesByIndex || {}),
+          [targetHopIdx]: fullProfile,
+        };
+        const nextChainProfile = syncActiveHopProfileToChain(
+          state.chainProfile,
+          targetHopIdx,
+          fullProfile,
+          siteA,
+          siteB
+        );
+        return {
+          hopProfilesByIndex: nextHopProfiles,
+          chainProfile: nextChainProfile,
+          ...(isStillActiveHop ? { profile: fullProfile, loadingProfile: false } : {}),
+        };
       });
 
-      get().recalculateBudget();
+      if (get().activeHopIndex === targetHopIdx && get().topologyMode === targetMode) {
+        get().recalculateBudget();
+      }
     } catch (err: any) {
       console.error('Error calculando perfil:', err);
-      set({
-        loadingProfile: false,
-        profileError:
-          err?.response?.data?.detail ||
-          'Error consultando perfil de elevación. Verifica las coordenadas e intenta nuevamente.',
-      });
+      if (get().activeHopIndex === targetHopIdx) {
+        set({
+          loadingProfile: false,
+          profileError:
+            err?.response?.data?.detail ||
+            'Error consultando perfil de elevación. Verifica las coordenadas e intenta nuevamente.',
+        });
+      }
     }
   },
 
-  // Re-aplica sobreescrituras de dosel y obstáculos sobre el perfil topográfico en memoria.
+  // Re-aplica sobreescrituras de dosel y obstáculos sobre el perfil topográfico en memoria del salto activo.
   reapplyCanopyAndObstacles: async () => {
     const {
+      activeHopIndex: targetHopIdx,
+      topologyMode: targetMode,
+      siteA,
+      siteB,
       profile,
       exclusionZones,
       obstacles,
@@ -147,26 +185,53 @@ export const createCalculationSlice = (set: StoreSet, get: StoreGet): Calculatio
         ee_project: eeProject,
       });
 
-      set({
-        profile: {
-          ...profile,
-          puntos: canopyResult.puntos,
-          resumen_despeje: {
-            ...profile.resumen_despeje,
-            puntos_con_obstruccion: canopyResult.total_obstrucciones_los,
-            estado_linea_vista: canopyResult.estado_general,
-          },
+      const updatedProfile: ProfileResponse = {
+        ...profile,
+        puntos: canopyResult.puntos,
+        resumen_despeje: {
+          ...profile.resumen_despeje,
+          puntos_con_obstruccion: canopyResult.total_obstrucciones_los,
+          estado_linea_vista: canopyResult.estado_general,
         },
+      };
+
+      set((state) => {
+        const isStillActiveHop =
+          state.activeHopIndex === targetHopIdx && state.topologyMode === targetMode;
+        const nextHopProfiles =
+          targetMode !== 'PMP'
+            ? { ...(state.hopProfilesByIndex || {}), [targetHopIdx]: updatedProfile }
+            : state.hopProfilesByIndex;
+        const nextChainProfile =
+          targetMode !== 'PMP'
+            ? syncActiveHopProfileToChain(
+                state.chainProfile,
+                targetHopIdx,
+                updatedProfile,
+                siteA,
+                siteB
+              )
+            : state.chainProfile;
+        return {
+          hopProfilesByIndex: nextHopProfiles,
+          chainProfile: nextChainProfile,
+          ...(isStillActiveHop ? { profile: updatedProfile } : {}),
+        };
       });
-      get().recalculateBudget();
+
+      if (get().activeHopIndex === targetHopIdx && get().topologyMode === targetMode) {
+        get().recalculateBudget();
+      }
     } catch (err) {
       console.error('Error actualizando canopia:', err);
     }
   },
 
-  // Calcula el presupuesto de enlace RF (FSPL, EIRP, RSSI, Margen y Throughput).
+  // Calcula el presupuesto de enlace RF (FSPL, EIRP, RSSI, Margen y Throughput) del salto activo.
   recalculateBudget: async () => {
     const {
+      activeHopIndex: targetHopIdx,
+      topologyMode: targetMode,
       profile,
       freqGhz,
       factorK,
@@ -235,17 +300,26 @@ export const createCalculationSlice = (set: StoreSet, get: StoreGet): Calculatio
         throughput_radio_gbps: effectiveTpGbps,
       });
 
-      set({
-        budget: budgetRes,
-        loadingBudget: false,
+      set((state) => {
+        const isStillActiveHop =
+          state.activeHopIndex === targetHopIdx && state.topologyMode === targetMode;
+        const nextHopBudgets =
+          targetMode !== 'PMP'
+            ? { ...(state.hopBudgetsByIndex || {}), [targetHopIdx]: budgetRes }
+            : state.hopBudgetsByIndex;
+        return {
+          hopBudgetsByIndex: nextHopBudgets,
+          ...(isStillActiveHop ? { budget: budgetRes, loadingBudget: false } : {}),
+        };
       });
     } catch (err: any) {
       console.error('Error calculando presupuesto RF:', err);
-      set({
-        loadingBudget: false,
-        budgetError: err?.response?.data?.detail || 'Error en cálculo de balance RF.',
-      });
+      if (get().activeHopIndex === targetHopIdx) {
+        set({
+          loadingBudget: false,
+          budgetError: err?.response?.data?.detail || 'Error en cálculo de balance RF.',
+        });
+      }
     }
   },
 });
-

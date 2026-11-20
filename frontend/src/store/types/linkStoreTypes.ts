@@ -6,6 +6,7 @@ import {
   ChainRFBudgetResponse,
   ExclusionZone,
   HopEquipmentConfig,
+  HopObstacleConfig,
   ManualObstacle,
   PmpBudgetResponse,
   PmpCpeNode,
@@ -120,6 +121,8 @@ export interface CalculationSlice {
   budget: RFBudgetResponse | null;
   loadingBudget: boolean;
   budgetError: string | null;
+  hopProfilesByIndex: Record<number, ProfileResponse | null>;
+  hopBudgetsByIndex: Record<number, RFBudgetResponse | null>;
   recalculateProfile: () => Promise<void>;
   reapplyCanopyAndObstacles: () => Promise<void>;
   recalculateBudget: () => Promise<void>;
@@ -131,6 +134,7 @@ export interface ObstacleSlice {
   exclusionZones: ExclusionZone[];
   pointTreeOverrides: Record<number, number>;
   pointBuildingOverrides: Record<number, number>;
+  hopObstaclesByIndex: Record<number, HopObstacleConfig>;
   selectedSampleIndex: number | null;
   eeProject: string;
   setEeProject: (project: string) => void;

@@ -2,16 +2,26 @@ import {
   areAllHopsValid,
   hasValidSiteCoords,
   HopEquipmentConfig,
+  HopObstacleConfig,
+  ProfileResponse,
   PtpHopEdge,
   PtpSiteNode,
+  RFBudgetResponse,
   SiteConfig,
 } from '../../types';
 import { LinkStoreState } from '../types/linkStoreTypes';
 import {
-  getRadioRxSensitivity,
+  buildDefaultHopEquipment,
+  createEmptyHopObstacles,
+  extractCurrentHopEquipment,
+  extractCurrentHopObstacles,
+  invalidateHopCachesForNode,
   pushMapHistorySnapshot,
   recalculateProfileHeights,
+  reindexHopMapsByHopIds,
   resolveHopEquipment,
+  resolveHopObstacles,
+  syncActiveHopProfileToChain,
 } from './linkStoreHelpers';
 import {
   createPtpHopEdge,
@@ -20,43 +30,115 @@ import {
   nodesToSites,
 } from './ptpGraphHelpers';
 
-// Resuelve el parche de estado activo (siteA, siteB y equipamiento) para un salto del grafo.
+export interface HopStateMapOverrides {
+  hopEquipmentByIndex?: Record<number, HopEquipmentConfig>;
+  hopObstaclesByIndex?: Record<number, HopObstacleConfig>;
+  hopProfilesByIndex?: Record<number, ProfileResponse | null>;
+  hopBudgetsByIndex?: Record<number, RFBudgetResponse | null>;
+}
+
+// Captura y congela el estado completo del salto activo actual en los diccionarios indexados por salto.
+export function snapshotActiveHopState(state: LinkStoreState): Required<HopStateMapOverrides> {
+  const idx = state.activeHopIndex;
+  return {
+    hopEquipmentByIndex: {
+      ...(state.hopEquipmentByIndex || {}),
+      [idx]: extractCurrentHopEquipment(state),
+    },
+    hopObstaclesByIndex: {
+      ...(state.hopObstaclesByIndex || {}),
+      [idx]: extractCurrentHopObstacles(state),
+    },
+    hopProfilesByIndex: {
+      ...(state.hopProfilesByIndex || {}),
+      [idx]: state.profile,
+    },
+    hopBudgetsByIndex: {
+      ...(state.hopBudgetsByIndex || {}),
+      [idx]: state.budget,
+    },
+  };
+}
+
+// Resuelve el parche de estado activo (siteA, siteB, alturas, equipos, obstáculos y cachés) para un salto del grafo.
 export function buildHopSelectionPatch(
   state: LinkStoreState,
   nodes: PtpSiteNode[],
   hops: PtpHopEdge[],
   hopIndex: number,
-  hopEquipmentOverride?: Record<number, HopEquipmentConfig>
+  overrides?: HopStateMapOverrides
 ): Partial<LinkStoreState> & { fromNode: PtpSiteNode; toNode: PtpSiteNode } {
   const { fromNode, toNode } = getHopEndpoints(nodes, hops, hopIndex);
+
+  const equipmentMap = overrides?.hopEquipmentByIndex ?? state.hopEquipmentByIndex ?? {};
+  const obstaclesMap = overrides?.hopObstaclesByIndex ?? state.hopObstaclesByIndex ?? {};
+  const profilesMap = overrides?.hopProfilesByIndex ?? state.hopProfilesByIndex ?? {};
+  const budgetsMap = overrides?.hopBudgetsByIndex ?? state.hopBudgetsByIndex ?? {};
+
   const hopEq = resolveHopEquipment(
-    hopEquipmentOverride ? { ...state, hopEquipmentByIndex: hopEquipmentOverride } : state,
+    { ...state, hopEquipmentByIndex: equipmentMap },
+    hopIndex
+  );
+  const hopObs = resolveHopObstacles(
+    { hopObstaclesByIndex: obstaclesMap },
     hopIndex
   );
 
-  const radioAObj = state.radios.find((r) => r.id === hopEq.radioAId);
-  const radioBObj = state.radios.find(
-    (r) => r.id === (hopEq.symmetric ? hopEq.radioAId : hopEq.radioBId)
-  );
-  const sensA = getRadioRxSensitivity(radioAObj, state.channelMhz);
-  const sensB = radioBObj ? getRadioRxSensitivity(radioBObj, state.channelMhz) : sensA;
+  const cachedProfile = profilesMap[hopIndex] ?? null;
+  const cachedBudget = budgetsMap[hopIndex] ?? null;
 
   return {
     fromNode,
     toNode,
     activeHopIndex: hopIndex,
-    siteA: { name: fromNode.name, lat: fromNode.lat, lon: fromNode.lon, height_m: fromNode.height_m },
-    siteB: { name: toNode.name, lat: toNode.lat, lon: toNode.lon, height_m: toNode.height_m },
+    siteA: {
+      name: fromNode.name,
+      lat: fromNode.lat,
+      lon: fromNode.lon,
+      height_m: fromNode.height_m,
+    },
+    siteB: {
+      name: toNode.name,
+      lat: toNode.lat,
+      lon: toNode.lon,
+      height_m: toNode.height_m,
+    },
     selectedRadioAId: hopEq.radioAId,
     selectedRadioBId: hopEq.symmetric ? hopEq.radioAId : hopEq.radioBId,
     selectedAntennaAId: hopEq.antennaAId,
     selectedAntennaBId: hopEq.symmetric ? hopEq.antennaAId : hopEq.antennaBId,
     symmetricEquipment: hopEq.symmetric,
-    rxSensitivityDbm: Math.max(sensA, sensB),
+    freqGhz: hopEq.freqGhz,
+    factorK: hopEq.factorK,
+    samples: hopEq.samples,
+    smoothing: hopEq.smoothing,
+    txPowerDbm: hopEq.txPowerDbm,
+    channelMhz: hopEq.channelMhz,
+    requiredCapacityMbps: hopEq.requiredCapacityMbps,
+    additionalLossesDb: hopEq.additionalLossesDb,
+    rxSensitivityDbm: hopEq.rxSensitivityDbm,
+    minFadeMarginDb: hopEq.minFadeMarginDb,
+    obstacles: hopObs.obstacles,
+    exclusionZones: hopObs.exclusionZones,
+    pointTreeOverrides: hopObs.pointTreeOverrides,
+    pointBuildingOverrides: hopObs.pointBuildingOverrides,
+    selectedSampleIndex: null,
+    hopEquipmentByIndex: {
+      ...equipmentMap,
+      [hopIndex]: hopEq,
+    },
+    hopObstaclesByIndex: {
+      ...obstaclesMap,
+      [hopIndex]: hopObs,
+    },
+    hopProfilesByIndex: profilesMap,
+    hopBudgetsByIndex: budgetsMap,
+    profile: cachedProfile,
+    budget: cachedBudget,
   };
 }
 
-// Aplica actualizaciones sobre el extremo Origen ('A') o Destino ('B') del salto activo.
+// Aplica actualizaciones sobre el extremo Origen ('A') o Destino ('B') del salto activo manteniendo alturas independientes por salto.
 export function mutateActiveEndpointInGraph(
   state: LinkStoreState,
   side: 'A' | 'B',
@@ -69,22 +151,57 @@ export function mutateActiveEndpointInGraph(
 
   const { fromIdx, toIdx } = getHopEndpoints(state.nodes, state.hops, state.activeHopIndex);
   const targetIdx = side === 'A' ? fromIdx : toIdx;
+  const targetNode = state.nodes[targetIdx];
   const currentSide = side === 'A' ? state.siteA : state.siteB;
   const nextEndpoint = { ...currentSide, ...updates };
 
+  // Nombre y coordenadas pertenecen al nodo geográfico; la altura de montaje pertenece exclusivamente al salto activo.
   const nextNodes = state.nodes.map((n, idx) =>
-    idx === targetIdx ? { ...n, ...nextEndpoint } : n
+    idx === targetIdx
+      ? {
+          ...n,
+          name: nextEndpoint.name,
+          lat: nextEndpoint.lat,
+          lon: nextEndpoint.lon,
+        }
+      : n
   );
 
   const nextSiteA = side === 'A' ? nextEndpoint : state.siteA;
   const nextSiteB = side === 'B' ? nextEndpoint : state.siteB;
 
+  const nextHops = state.hops.map((h, idx) =>
+    idx === state.activeHopIndex
+      ? {
+          ...h,
+          fromHeightM: nextSiteA.height_m,
+          toHeightM: nextSiteB.height_m,
+        }
+      : h
+  );
+
   let nextProfile = state.profile;
   let nextBudget = state.budget;
+  let nextHopProfiles = { ...(state.hopProfilesByIndex || {}) };
+  let nextHopBudgets = { ...(state.hopBudgetsByIndex || {}) };
+  let nextChainProfile = state.chainProfile;
+
+  if (isCoordChange && targetNode) {
+    const invalidated = invalidateHopCachesForNode(
+      nextHops,
+      targetNode.id,
+      nextHopProfiles,
+      nextHopBudgets
+    );
+    nextHopProfiles = invalidated.hopProfilesByIndex;
+    nextHopBudgets = invalidated.hopBudgetsByIndex;
+  }
 
   if (!hasValidSiteCoords(nextSiteA) || !hasValidSiteCoords(nextSiteB)) {
     nextProfile = null;
     nextBudget = null;
+    delete nextHopProfiles[state.activeHopIndex];
+    delete nextHopBudgets[state.activeHopIndex];
   } else if (updates.height_m !== undefined && state.profile?.puntos?.length) {
     nextProfile = recalculateProfileHeights(
       state.profile,
@@ -94,35 +211,53 @@ export function mutateActiveEndpointInGraph(
       state.freqGhz,
       state.obstacles
     );
+    nextHopProfiles[state.activeHopIndex] = nextProfile;
+    nextChainProfile = syncActiveHopProfileToChain(
+      state.chainProfile,
+      state.activeHopIndex,
+      nextProfile,
+      nextSiteA,
+      nextSiteB
+    );
   }
 
   return {
     siteA: nextSiteA,
     siteB: nextSiteB,
     nodes: nextNodes,
+    hops: nextHops,
     sites: nodesToSites(nextNodes),
     profile: nextProfile,
     budget: nextBudget,
+    hopProfilesByIndex: nextHopProfiles,
+    hopBudgetsByIndex: nextHopBudgets,
+    chainProfile: nextChainProfile,
     history: nextHistory,
   };
 }
 
-// Inserta un salto explícito en el grafo conectando nodos existentes o creando nodos nuevos.
+// Inserta un salto explícito en el grafo conectando nodos existentes o nuevos con configuración RF y obstáculos limpios.
 export function computeBranchedHopTransition(
   state: LinkStoreState,
   fromNodeId: string | 'NEW',
   toNodeId: string | 'NEW',
   customNewSite?: Partial<SiteConfig>
-): { existingHopIdx?: number; patch?: Partial<LinkStoreState>; shouldRecalcProfile?: boolean; shouldRecalcChain?: boolean } {
+): {
+  existingHopIdx?: number;
+  patch?: Partial<LinkStoreState>;
+  shouldRecalcProfile?: boolean;
+  shouldRecalcChain?: boolean;
+} {
   const nextNodes = [...state.nodes];
   let resolvedFromId = fromNodeId;
+  const defaultNewHeight = customNewSite?.height_m ?? 25.0;
 
   if (fromNodeId === 'NEW' || !nextNodes.some((n) => n.id === fromNodeId)) {
     const createdFrom = createPtpSiteNode(nextNodes.length, {
       name: customNewSite?.name ?? '',
       lat: customNewSite?.lat ?? null,
       lon: customNewSite?.lon ?? null,
-      height_m: customNewSite?.height_m ?? 25.0,
+      height_m: defaultNewHeight,
     });
     nextNodes.push(createdFrom);
     resolvedFromId = createdFrom.id;
@@ -134,7 +269,7 @@ export function computeBranchedHopTransition(
       name: fromNodeId === 'NEW' ? '' : (customNewSite?.name ?? ''),
       lat: fromNodeId === 'NEW' ? null : (customNewSite?.lat ?? null),
       lon: fromNodeId === 'NEW' ? null : (customNewSite?.lon ?? null),
-      height_m: customNewSite?.height_m ?? 25.0,
+      height_m: defaultNewHeight,
     });
     nextNodes.push(createdTo);
     resolvedToId = createdTo.id;
@@ -147,9 +282,44 @@ export function computeBranchedHopTransition(
   );
   if (existingHopIdx >= 0) return { existingHopIdx };
 
-  const nextHops = [...state.hops, createPtpHopEdge(state.hops.length, resolvedFromId, resolvedToId)];
+  const snapped = snapshotActiveHopState(state);
+  const newHopEdge = createPtpHopEdge(
+    state.hops.length,
+    resolvedFromId,
+    resolvedToId,
+    undefined,
+    25.0,
+    defaultNewHeight
+  );
+  const nextHops = [...state.hops, newHopEdge];
   const newHopIdx = nextHops.length - 1;
-  const { fromNode, toNode, ...selectionPatch } = buildHopSelectionPatch(state, nextNodes, nextHops, newHopIdx);
+
+  const nextOverrides: HopStateMapOverrides = {
+    hopEquipmentByIndex: {
+      ...snapped.hopEquipmentByIndex,
+      [newHopIdx]: buildDefaultHopEquipment(state.radios, state.antennas),
+    },
+    hopObstaclesByIndex: {
+      ...snapped.hopObstaclesByIndex,
+      [newHopIdx]: createEmptyHopObstacles(),
+    },
+    hopProfilesByIndex: {
+      ...snapped.hopProfilesByIndex,
+      [newHopIdx]: null,
+    },
+    hopBudgetsByIndex: {
+      ...snapped.hopBudgetsByIndex,
+      [newHopIdx]: null,
+    },
+  };
+
+  const { fromNode, toNode, ...selectionPatch } = buildHopSelectionPatch(
+    state,
+    nextNodes,
+    nextHops,
+    newHopIdx,
+    nextOverrides
+  );
 
   return {
     patch: {
@@ -157,8 +327,6 @@ export function computeBranchedHopTransition(
       hops: nextHops,
       sites: nodesToSites(nextNodes),
       ...selectionPatch,
-      profile: null,
-      budget: null,
       profileError: null,
       history: pushMapHistorySnapshot(state.history, state),
     },
@@ -167,11 +335,15 @@ export function computeBranchedHopTransition(
   };
 }
 
-// Elimina un salto del grafo preservando otras ramas, limpiando nodos huérfanos y reindexando equipos.
+// Elimina un salto del grafo preservando otras ramas, limpiando nodos huérfanos y reindexando configuraciones por salto.
 export function computeRemoveHopTransition(
   state: LinkStoreState,
   hopIdOrIndex: string | number
-): { patch?: Partial<LinkStoreState>; shouldRecalcProfile?: boolean; shouldRecalcChain?: boolean } {
+): {
+  patch?: Partial<LinkStoreState>;
+  shouldRecalcProfile?: boolean;
+  shouldRecalcChain?: boolean;
+} {
   if (state.hops.length <= 1) return {};
   const targetHopIdx =
     typeof hopIdOrIndex === 'number'
@@ -179,6 +351,7 @@ export function computeRemoveHopTransition(
       : state.hops.findIndex((h) => h.id === hopIdOrIndex);
   if (targetHopIdx < 0 || targetHopIdx >= state.hops.length) return {};
 
+  const snapped = snapshotActiveHopState(state);
   const remainingHops = state.hops.filter((_, idx) => idx !== targetHopIdx);
   const usedNodeIds = new Set<string>();
   remainingHops.forEach((h) => {
@@ -189,12 +362,14 @@ export function computeRemoveHopTransition(
   let nextNodes = state.nodes.filter((n) => usedNodeIds.has(n.id));
   if (nextNodes.length < 2) nextNodes = state.nodes.slice(0, 2);
 
-  const nextHopEquipment: Record<number, HopEquipmentConfig> = {};
-  Object.entries(state.hopEquipmentByIndex || {}).forEach(([k, val]) => {
-    const idx = Number(k);
-    if (idx < targetHopIdx) nextHopEquipment[idx] = val;
-    else if (idx > targetHopIdx) nextHopEquipment[idx - 1] = val;
-  });
+  const reindexed = reindexHopMapsByHopIds(
+    state.hops,
+    remainingHops,
+    snapped.hopEquipmentByIndex,
+    snapped.hopObstaclesByIndex,
+    snapped.hopProfilesByIndex,
+    snapped.hopBudgetsByIndex
+  );
 
   const nextHopIdx = Math.min(state.activeHopIndex, remainingHops.length - 1);
   const { fromNode, toNode, ...selectionPatch } = buildHopSelectionPatch(
@@ -202,7 +377,7 @@ export function computeRemoveHopTransition(
     nextNodes,
     remainingHops,
     nextHopIdx,
-    nextHopEquipment
+    reindexed
   );
 
   return {
@@ -210,24 +385,27 @@ export function computeRemoveHopTransition(
       nodes: nextNodes,
       hops: remainingHops,
       sites: nodesToSites(nextNodes),
-      hopEquipmentByIndex: nextHopEquipment,
       ...selectionPatch,
-      profile: null,
-      budget: null,
       chainProfile: remainingHops.length > 1 ? state.chainProfile : null,
       chainBudget: remainingHops.length > 1 ? state.chainBudget : null,
       history: pushMapHistorySnapshot(state.history, state),
     },
-    shouldRecalcProfile: hasValidSiteCoords(fromNode) && hasValidSiteCoords(toNode),
+    shouldRecalcProfile:
+      !selectionPatch.profile && hasValidSiteCoords(fromNode) && hasValidSiteCoords(toNode),
     shouldRecalcChain: remainingHops.length > 1 && areAllHopsValid(nextNodes, remainingHops),
   };
 }
 
-// Elimina un nodo del grafo (reconectando si es repetidor lineal) garantizando >= 2 nodos.
+// Elimina un nodo del grafo (reconectando si es repetidor lineal) garantizando >= 2 nodos y reindexando saltos.
 export function computeRemoveSiteTransition(
   state: LinkStoreState,
   index: number
-): { delegateHopId?: string; patch?: Partial<LinkStoreState>; shouldRecalcProfile?: boolean; shouldRecalcChain?: boolean } {
+): {
+  delegateHopId?: string;
+  patch?: Partial<LinkStoreState>;
+  shouldRecalcProfile?: boolean;
+  shouldRecalcChain?: boolean;
+} {
   if (state.nodes.length <= 2 || !state.nodes[index]) return {};
   const targetNode = state.nodes[index];
 
@@ -238,6 +416,7 @@ export function computeRemoveSiteTransition(
     return { delegateHopId: incidentHops[0].id };
   }
 
+  const snapped = snapshotActiveHopState(state);
   const incoming = state.hops.filter((h) => h.toNodeId === targetNode.id);
   const outgoing = state.hops.filter((h) => h.fromNodeId === targetNode.id);
   let nextHops = state.hops.filter(
@@ -248,17 +427,50 @@ export function computeRemoveSiteTransition(
     const u = incoming[0].fromNodeId;
     const v = outgoing[0].toNodeId;
     if (u !== v && !nextHops.some((h) => h.fromNodeId === u && h.toNodeId === v)) {
-      nextHops.push(createPtpHopEdge(nextHops.length, u, v));
+      nextHops.push(
+        createPtpHopEdge(
+          nextHops.length,
+          u,
+          v,
+          undefined,
+          incoming[0].fromHeightM ?? 25.0,
+          outgoing[0].toHeightM ?? 25.0
+        )
+      );
     }
   }
 
   const nextNodes = state.nodes.filter((_, idx) => idx !== index);
   if (nextHops.length === 0 && nextNodes.length >= 2) {
-    nextHops = [createPtpHopEdge(0, nextNodes[0].id, nextNodes[1].id)];
+    nextHops = [
+      createPtpHopEdge(
+        0,
+        nextNodes[0].id,
+        nextNodes[1].id,
+        undefined,
+        nextNodes[0].height_m ?? 24.0,
+        nextNodes[1].height_m ?? 30.0
+      ),
+    ];
   }
 
+  const reindexed = reindexHopMapsByHopIds(
+    state.hops,
+    nextHops,
+    snapped.hopEquipmentByIndex,
+    snapped.hopObstaclesByIndex,
+    snapped.hopProfilesByIndex,
+    snapped.hopBudgetsByIndex
+  );
+
   const nextHopIdx = Math.min(state.activeHopIndex, nextHops.length - 1);
-  const { fromNode, toNode, ...selectionPatch } = buildHopSelectionPatch(state, nextNodes, nextHops, nextHopIdx);
+  const { fromNode, toNode, ...selectionPatch } = buildHopSelectionPatch(
+    state,
+    nextNodes,
+    nextHops,
+    nextHopIdx,
+    reindexed
+  );
 
   return {
     patch: {
@@ -266,13 +478,12 @@ export function computeRemoveSiteTransition(
       hops: nextHops,
       sites: nodesToSites(nextNodes),
       ...selectionPatch,
-      profile: null,
-      budget: null,
       chainProfile: nextHops.length > 1 ? state.chainProfile : null,
       chainBudget: nextHops.length > 1 ? state.chainBudget : null,
       history: pushMapHistorySnapshot(state.history, state),
     },
-    shouldRecalcProfile: hasValidSiteCoords(fromNode) && hasValidSiteCoords(toNode),
+    shouldRecalcProfile:
+      !selectionPatch.profile && hasValidSiteCoords(fromNode) && hasValidSiteCoords(toNode),
     shouldRecalcChain: nextHops.length > 1 && areAllHopsValid(nextNodes, nextHops),
   };
 }

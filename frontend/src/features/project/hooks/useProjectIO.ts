@@ -24,7 +24,10 @@ export const useProjectIO = (
     siteA,
     siteB,
     profile,
+    hopProfilesByIndex,
     chainProfile,
+    radios,
+    antennas,
     selectedRadioAId,
     selectedRadioBId,
     selectedAntennaAId,
@@ -228,14 +231,24 @@ export const useProjectIO = (
           const hopEq = resolveHopEquipment(
             {
               hopEquipmentByIndex,
+              radios,
+              antennas,
               selectedRadioAId,
               selectedRadioBId,
               selectedAntennaAId,
               selectedAntennaBId,
               symmetricEquipment,
+              freqGhz,
+              factorK,
+              txPowerDbm,
+              channelMhz,
+              requiredCapacityMbps,
+              additionalLossesDb,
+              minFadeMarginDb,
             },
             i
           );
+          const cachedHopPts = hopProfilesByIndex?.[i]?.puntos;
           return {
             hop_index: i,
             site_from_name: (fromNode.name || '').trim() || `Sitio ${fromLetter}`,
@@ -251,16 +264,18 @@ export const useProjectIO = (
             antenna_a_id: hopEq.antennaAId,
             antenna_b_id: hopEq.symmetric ? hopEq.antennaAId : hopEq.antennaBId,
             symmetric: hopEq.symmetric,
-            frecuencia_ghz: freqGhz,
-            ancho_canal_mhz: channelMhz,
-            potencia_tx_dbm: txPowerDbm,
-            perdidas_adicionales_db: additionalLossesDb,
-            factor_k: factorK,
-            capacidad_requerida_mbps: requiredCapacityMbps,
-            margen_disponibilidad_min_db: minFadeMarginDb,
+            frecuencia_ghz: hopEq.freqGhz,
+            ancho_canal_mhz: hopEq.channelMhz,
+            potencia_tx_dbm: hopEq.txPowerDbm,
+            perdidas_adicionales_db: hopEq.additionalLossesDb,
+            factor_k: hopEq.factorK,
+            capacidad_requerida_mbps: hopEq.requiredCapacityMbps,
+            margen_disponibilidad_min_db: hopEq.minFadeMarginDb,
             puntos:
               i === activeHopIndex && profile?.puntos?.length
                 ? profile.puntos
+                : cachedHopPts?.length
+                ? cachedHopPts
                 : chainProfile?.hops?.find((h) => h.hop_index === i)?.profile?.puntos || [],
           };
         });

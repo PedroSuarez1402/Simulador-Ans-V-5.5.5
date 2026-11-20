@@ -61,6 +61,7 @@ export const useLinkStore = create<LinkStoreState>()(
         selectedAntennaBId: state.selectedAntennaBId,
         symmetricEquipment: state.symmetricEquipment,
         hopEquipmentByIndex: state.hopEquipmentByIndex,
+        hopObstaclesByIndex: state.hopObstaclesByIndex,
         txPowerDbm: state.txPowerDbm,
         channelMhz: state.channelMhz,
         requiredCapacityMbps: state.requiredCapacityMbps,
@@ -102,6 +103,27 @@ export const useLinkStore = create<LinkStoreState>()(
           Math.max(0, merged.hops.length - 1)
         );
         merged.activeHopIndex = hopIdx;
+
+        if (!merged.hopEquipmentByIndex || typeof merged.hopEquipmentByIndex !== 'object') {
+          merged.hopEquipmentByIndex = {};
+        }
+        if (!merged.hopObstaclesByIndex || typeof merged.hopObstaclesByIndex !== 'object') {
+          merged.hopObstaclesByIndex = {
+            [hopIdx]: {
+              obstacles: Array.isArray(merged.obstacles) ? merged.obstacles : [],
+              exclusionZones: Array.isArray(merged.exclusionZones) ? merged.exclusionZones : [],
+              pointTreeOverrides:
+                merged.pointTreeOverrides && typeof merged.pointTreeOverrides === 'object'
+                  ? merged.pointTreeOverrides
+                  : {},
+              pointBuildingOverrides:
+                merged.pointBuildingOverrides && typeof merged.pointBuildingOverrides === 'object'
+                  ? merged.pointBuildingOverrides
+                  : {},
+            },
+          };
+        }
+
         if (merged.topologyMode === 'PTP_MULTIHOP') {
           const { fromNode, toNode } = getHopEndpoints(merged.nodes, merged.hops, hopIdx);
           merged.siteA = {
@@ -116,6 +138,15 @@ export const useLinkStore = create<LinkStoreState>()(
             lon: toNode.lon,
             height_m: toNode.height_m,
           };
+          const activeObs = merged.hopObstaclesByIndex[hopIdx];
+          if (activeObs) {
+            merged.obstacles = Array.isArray(activeObs.obstacles) ? activeObs.obstacles : [];
+            merged.exclusionZones = Array.isArray(activeObs.exclusionZones)
+              ? activeObs.exclusionZones
+              : [];
+            merged.pointTreeOverrides = activeObs.pointTreeOverrides || {};
+            merged.pointBuildingOverrides = activeObs.pointBuildingOverrides || {};
+          }
         }
 
         if (merged.topologyMode === 'PMP') {

@@ -1,5 +1,4 @@
 import {
-  HopEquipmentConfig,
   PmpCpeNode,
   PtpHopEdge,
   PtpSiteNode,
@@ -17,6 +16,21 @@ export {
   normalizePtpGraph,
 } from './ptpGraphHelpers';
 export { recalculateProfileHeights } from './profileGeometryHelpers';
+export {
+  buildDefaultHopEquipment,
+  createEmptyHopObstacles,
+  extractCurrentHopEquipment,
+  extractCurrentHopObstacles,
+  extractRxThresholdValue,
+  getRadioChannelOptions,
+  getRadioDefaultFreq,
+  getRadioRxSensitivity,
+  invalidateHopCachesForNode,
+  reindexHopMapsByHopIds,
+  resolveHopEquipment,
+  resolveHopObstacles,
+  syncActiveHopProfileToChain,
+} from './hopStateHelpers';
 
 // Crea un nodo CPE para sectores multipunto con identificador único y nombre alfabético.
 export function createBlankCpeNode(
@@ -61,73 +75,6 @@ export function cpeToSiteConfig(cpe?: PmpCpeNode | null): SiteConfig {
     lon: cpe.lon,
     height_m: cpe.height_m,
   };
-}
-
-// Retorna la frecuencia central en GHz según el rango de operación del radio.
-export function getRadioDefaultFreq(radio?: Radio): number {
-  const lo = radio?.frec_min_ghz;
-  const hi = radio?.frec_max_ghz;
-  if (lo !== undefined && lo !== null && hi !== undefined && hi !== null) {
-    return Math.round(((Number(lo) + Number(hi)) / 2) * 100) / 100;
-  }
-  return 5.8;
-}
-
-// Devuelve los anchos de canal en MHz soportados por el equipo de radio.
-export function getRadioChannelOptions(radio?: Radio): number[] {
-  const raw = radio?.anchos_banda_mhz;
-  if (Array.isArray(raw) && raw.length > 0) {
-    const valid = Array.from(
-      new Set(raw.map((x) => Math.round(Number(x))).filter((x) => Number.isFinite(x) && x > 0))
-    ).sort((a, b) => a - b);
-    if (valid.length > 0) return valid;
-  }
-  return [20, 40, 80, 160];
-}
-
-// Extrae el valor numérico de umbral de sensibilidad para una entrada de modulación.
-export function extractRxThresholdValue(
-  entry: any,
-  field: 'mcs_min' | 'mcs_max' = 'mcs_min'
-): number | null {
-  if (entry === undefined || entry === null) return null;
-  if (typeof entry === 'number' && Number.isFinite(entry)) {
-    return field === 'mcs_min' ? entry : Math.round((entry + 39.0) * 10) / 10;
-  }
-  if (typeof entry === 'object') {
-    const val = Number(entry[field] ?? (field === 'mcs_min' ? entry.mcs?.MCS0 : entry.mcs?.MCS13));
-    if (Number.isFinite(val)) return val;
-  }
-  const num = Number(entry);
-  return Number.isFinite(num) ? num : null;
-}
-
-// Determina la sensibilidad umbral en dBm para un radio y canal determinado.
-export function getRadioRxSensitivity(radio?: Radio, channelMhz: number = 80): number {
-  const sensMap = radio?.sensibilidad_rx_dbm;
-  if (sensMap && typeof sensMap === 'object') {
-    const direct = extractRxThresholdValue(sensMap[String(Math.round(channelMhz))], 'mcs_min');
-    if (direct !== null) return direct;
-
-    const keys = Object.keys(sensMap)
-      .map((k) => Number(k))
-      .filter((k) => Number.isFinite(k) && k > 0)
-      .sort((a, b) => a - b);
-    if (keys.length > 0) {
-      let closestKey = keys[0];
-      let minDiff = Math.abs(keys[0] - channelMhz);
-      for (const k of keys) {
-        const diff = Math.abs(k - channelMhz);
-        if (diff < minDiff) {
-          minDiff = diff;
-          closestKey = k;
-        }
-      }
-      const val = extractRxThresholdValue(sensMap[String(closestKey)], 'mcs_min');
-      if (val !== null) return val;
-    }
-  }
-  return channelMhz >= 160 ? -83.0 : -86.0;
 }
 
 // Provee objeto de radio secundario con fallback automático al primario.
@@ -178,27 +125,4 @@ export function pushMapHistorySnapshot(
     activeCpeId: state.activeCpeId,
   };
   return [...currentHistory.slice(-9), snapshot];
-}
-
-// Resuelve la configuración de radio, antenas y simetría vigente para un salto específico.
-export function resolveHopEquipment(
-  state: {
-    hopEquipmentByIndex?: Record<number, HopEquipmentConfig>;
-    selectedRadioAId: number | null;
-    selectedRadioBId: number | null;
-    selectedAntennaAId: number | null;
-    selectedAntennaBId: number | null;
-    symmetricEquipment: boolean;
-  },
-  hopIndex: number
-): HopEquipmentConfig {
-  const custom = state.hopEquipmentByIndex?.[hopIndex];
-  if (custom) return custom;
-  return {
-    radioAId: state.selectedRadioAId,
-    radioBId: state.selectedRadioBId,
-    antennaAId: state.selectedAntennaAId,
-    antennaBId: state.selectedAntennaBId,
-    symmetric: state.symmetricEquipment,
-  };
 }

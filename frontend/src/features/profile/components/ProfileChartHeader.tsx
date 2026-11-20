@@ -64,6 +64,7 @@ export const ProfileChartHeader: React.FC<ProfileChartHeaderProps> = ({
   setActiveCpeId,
   stats,
 }: ProfileChartHeaderProps) => {
+  const hopsCount = useLinkStore((s) => s.hops?.length || Math.max(1, sites.length - 1));
   const [optimizationToast, setOptimizationToast] = useState<string | null>(null);
   const [isFullscreen, setIsFullscreen] = useState<boolean>(
     typeof document !== 'undefined' ? Boolean(document.fullscreenElement) : false
@@ -136,11 +137,11 @@ export const ProfileChartHeader: React.FC<ProfileChartHeaderProps> = ({
             <div className="flex items-center gap-2 flex-wrap">
               <h3 className="font-semibold text-gray-800 dark:text-slate-100 text-xs tracking-wider uppercase">
                 Perfil Topográfico{' '}
-                {!isPmp && sites.length > 2
-                  ? `— Salto ${activeHopIndex + 1} de ${sites.length - 1}`
+                {!isPmp && hopsCount > 1
+                  ? `— Salto ${activeHopIndex + 1} de ${hopsCount}`
                   : ''}
               </h3>
-              {(isPmp || sites.length > 2) && (
+              {(isPmp || hopsCount > 1) && (
                 <span className="text-[11px] font-mono text-slate-700 dark:text-slate-100 bg-slate-200 dark:bg-slate-700 px-2 py-0.5 rounded border border-transparent font-medium">
                   {isPmp
                     ? `Sector PMP: ${siteALabel} ➔ ${siteBLabel}`
@@ -160,7 +161,7 @@ export const ProfileChartHeader: React.FC<ProfileChartHeaderProps> = ({
         </div>
 
         {/* Botones de navegación rápida entre saltos PTP */}
-        {!isPmp && sites.length > 2 && (
+        {!isPmp && hopsCount > 1 && (
           <div className="flex items-center gap-1 bg-gray-100 dark:bg-slate-950 p-0.5 rounded border border-gray-300 dark:border-slate-800">
             <button
               type="button"
@@ -172,11 +173,11 @@ export const ProfileChartHeader: React.FC<ProfileChartHeaderProps> = ({
               <ChevronLeft className="w-4 h-4" />
             </button>
             <span className="text-[10px] font-bold text-gray-700 dark:text-slate-400 px-1 font-mono">
-              {activeHopIndex + 1}/{sites.length - 1}
+              {activeHopIndex + 1}/{hopsCount}
             </span>
             <button
               type="button"
-              disabled={activeHopIndex >= sites.length - 2}
+              disabled={activeHopIndex >= hopsCount - 1}
               onClick={() => setActiveHopIndex(activeHopIndex + 1)}
               className="p-1 rounded text-gray-600 dark:text-slate-400 hover:text-gray-900 dark:hover:text-white hover:bg-gray-200 dark:hover:bg-slate-800 disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer"
               title="Salto Siguiente"

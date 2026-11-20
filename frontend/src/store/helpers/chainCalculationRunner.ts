@@ -10,10 +10,15 @@ import {
 } from '../../services/api';
 import { resolveAntennaGainDbi } from '../../utils/rfUtils';
 import { StoreGet, StoreSet } from '../types/linkStoreTypes';
-import { resolveHopEquipment } from './linkStoreHelpers';
+import {
+  recalculateProfileHeights,
+  resolveHopEquipment,
+  resolveHopObstacles,
+} from './linkStoreHelpers';
 import { getHopEndpoints } from './ptpGraphHelpers';
+import { snapshotActiveHopState } from './ptpGraphMutations';
 
-// Orquestador asíncrono para recalcular perfil topográfico, dosel/edificios y presupuesto RF multi-salto.
+// Orquestador asíncrono para recalcular perfil topográfico, dosel/edificios y presupuesto RF multi-salto usando la configuración propia de cada salto.
 export async function executeChainRecalculation(
   set: StoreSet,
   get: StoreGet
@@ -29,10 +34,16 @@ export async function executeChainRecalculation(
     return;
   }
 
+  const snapped = snapshotActiveHopState(state);
+
   const explicitHopsPayload = state.hops.map((_, idx) => {
     const { fromNode, toNode, fromLetter, toLetter } = getHopEndpoints(
       state.nodes,
       state.hops,
+      idx
+    );
+    const hopEq = resolveHopEquipment(
+      { ...state, hopEquipmentByIndex: snapped.hopEquipmentByIndex },
       idx
     );
     return {
@@ -49,6 +60,8 @@ export async function executeChainRecalculation(
         lon: toNode.lon as number,
         height_m: toNode.height_m,
       },
+      frecuencia_ghz: hopEq.freqGhz,
+      factor_k: hopEq.factorK,
     };
   });
 
@@ -76,15 +89,50 @@ export async function executeChainRecalculation(
 
     const enrichedHops = await Promise.all(
       chainProf.hops.map(async (h) => {
+        const hopEq = resolveHopEquipment(
+          { ...state, hopEquipmentByIndex: snapped.hopEquipmentByIndex },
+          h.hop_index
+        );
+        const hopObs = resolveHopObstacles(
+          { hopObstaclesByIndex: snapped.hopObstaclesByIndex },
+          h.hop_index
+        );
+        const cachedProf = snapped.hopProfilesByIndex[h.hop_index];
+
+        if (cachedProf && cachedProf.puntos && cachedProf.puntos.length > 0) {
+          const recalculatedCached = recalculateProfileHeights(
+            cachedProf,
+            h.site_from.height_m,
+            h.site_to.height_m,
+            hopEq.factorK,
+            hopEq.freqGhz,
+            hopObs.obstacles
+          );
+          return {
+            ...h,
+            profile: recalculatedCached,
+          };
+        }
+
         const pts = h.profile?.puntos || [];
         if (pts.length === 0) return h;
         try {
           const canopyRes = await computeCanopyProfile({
             puntos: pts,
-            exclusiones: [],
-            sobreescrituras_puntuales: {},
-            sobreescrituras_edificios_puntuales: {},
-            obstaculos_manuales: [],
+            exclusiones: hopObs.exclusionZones.map((z) => ({
+              inicio_km: z.inicio_km,
+              fin_km: z.fin_km,
+            })),
+            sobreescrituras_puntuales: hopObs.pointTreeOverrides,
+            sobreescrituras_edificios_puntuales: hopObs.pointBuildingOverrides,
+            obstaculos_manuales: hopObs.obstacles
+              .filter((o) => o.activo)
+              .map((o) => ({
+                distancia_km: o.distancia_km,
+                altura_m: o.altura_m,
+                ancho_m: o.ancho_m,
+                nombre: o.nombre,
+              })),
             ee_project: state.eeProject,
           });
           return {
@@ -107,10 +155,28 @@ export async function executeChainRecalculation(
     chainProf.hops = enrichedHops;
 
     const hopInputs = chainProf.hops.map((h) => {
-      const hopEq = resolveHopEquipment(state, h.hop_index);
+      const hopEq = resolveHopEquipment(
+        { ...state, hopEquipmentByIndex: snapped.hopEquipmentByIndex },
+        h.hop_index
+      );
+      const rA = state.radios.find((r) => r.id === hopEq.radioAId);
+      const effRadioBId = hopEq.symmetric ? hopEq.radioAId : hopEq.radioBId;
+      const rB = state.radios.find((r) => r.id === effRadioBId) || rA;
+
       const aA = state.antennas.find((a) => a.id === hopEq.antennaAId);
       const effAntBId = hopEq.symmetric ? hopEq.antennaAId : hopEq.antennaBId;
       const aB = state.antennas.find((a) => a.id === effAntBId) || aA;
+
+      const gainA = aA
+        ? resolveAntennaGainDbi(aA, hopEq.freqGhz, rA?.ganancia_integrada_dbi ?? 0)
+        : (rA?.ganancia_integrada_dbi ?? 0);
+      const gainB = aB
+        ? resolveAntennaGainDbi(aB, hopEq.freqGhz, rB?.ganancia_integrada_dbi ?? 0)
+        : (rB?.ganancia_integrada_dbi ?? 0);
+
+      const tpA = rA?.throughput_gbps ?? null;
+      const tpB = rB?.throughput_gbps ?? tpA;
+      const effectiveTpGbps = tpA && tpB ? Math.min(tpA, tpB) : tpA || tpB || null;
 
       const pts = h.profile.puntos || [];
       const elevFrom = pts.length > 0 ? Number(pts[0].elevacion_terreno_m || 0) : 0;
@@ -120,18 +186,20 @@ export async function executeChainRecalculation(
         site_from_name: h.site_from.name,
         site_to_name: h.site_to.name,
         distancia_km: h.profile.distancia_total_km,
-        frecuencia_ghz: state.freqGhz,
-        potencia_tx_dbm: state.txPowerDbm,
-        ganancia_antena_a_dbi: resolveAntennaGainDbi(aA, state.freqGhz, 30.0),
-        ganancia_antena_b_dbi: resolveAntennaGainDbi(aB, state.freqGhz, 30.0),
-        perdidas_adicionales_db: state.additionalLossesDb,
+        frecuencia_ghz: hopEq.freqGhz,
+        potencia_tx_dbm: hopEq.txPowerDbm,
+        ganancia_antena_a_dbi: gainA,
+        ganancia_antena_b_dbi: gainB,
+        perdidas_adicionales_db: hopEq.additionalLossesDb,
         altitud_a_m: elevFrom + Number(h.site_from.height_m || 25),
         altitud_b_m: elevTo + Number(h.site_to.height_m || 25),
-        sensibilidad_rx_dbm: state.rxSensitivityDbm,
-        margen_disponibilidad_min_db: state.minFadeMarginDb,
-        ancho_canal_mhz: state.channelMhz,
-        factor_k: state.factorK,
+        sensibilidad_rx_dbm: hopEq.rxSensitivityDbm,
+        margen_disponibilidad_min_db: hopEq.minFadeMarginDb,
+        ancho_canal_mhz: hopEq.channelMhz,
+        factor_k: hopEq.factorK,
         radio_id: hopEq.radioAId,
+        sensibilidad_rx_map: rA?.sensibilidad_rx_dbm ?? null,
+        throughput_radio_gbps: effectiveTpGbps,
       };
     });
 

@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useLinkStore } from '../../../store/useLinkStore';
+import { getHopEndpoints } from '../../../store/helpers/linkStoreHelpers';
 import { useThemeStore } from '../../../store/useThemeStore';
 import { fetchTerrainExtension } from '../../../services/api';
 import { TerrainExtensionPoint } from '../../../types';
@@ -30,6 +31,8 @@ export function useProfileChart(onPointClick?: (pointIndex: number, km: number, 
     siteA,
     siteB,
     sites,
+    nodes,
+    hops,
     activeHopIndex,
     setActiveHopIndex,
     pmpCpes,
@@ -52,16 +55,15 @@ export function useProfileChart(onPointClick?: (pointIndex: number, km: number, 
 
   const points = profile?.puntos || [];
   const distanceKm = profile?.distancia_total_km || 0;
+  const activeEndpoints = getHopEndpoints(nodes, hops, activeHopIndex);
   const siteALabel =
     (siteA.name || '').trim() ||
-    (isPmp ? 'Estación Base (AP)' : sites.length > 2 ? `Sitio ${activeHopIndex + 1}` : 'Nodo A');
+    (isPmp ? 'Estación Base (AP)' : `Sitio ${activeEndpoints.fromLetter}`);
   const siteBLabel =
     (siteB.name || '').trim() ||
     (isPmp
       ? `CPE ${String.fromCharCode(66 + activeCpeIndex)}`
-      : sites.length > 2
-      ? `Sitio ${activeHopIndex + 2}`
-      : 'Nodo B');
+      : `Sitio ${activeEndpoints.toLetter}`);
 
   const isBusy = loadingProfile || (isPmp && loadingPmp);
   const effectiveError = profileError || (isPmp ? pmpError : null);
@@ -534,6 +536,8 @@ export function useProfileChart(onPointClick?: (pointIndex: number, km: number, 
     siteA,
     siteB,
     sites,
+    nodes,
+    hops,
     activeHopIndex,
     setActiveHopIndex,
     pmpCpes,

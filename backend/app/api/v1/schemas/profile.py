@@ -112,6 +112,16 @@ class ChainHopPairSchema(BaseModel):
     hop_index: int = Field(..., ge=0, description="Índice del salto dentro de la red")
     site_from: SiteNodeSchema
     site_to: SiteNodeSchema
+    frecuencia_ghz: Optional[float] = Field(
+        default=None,
+        gt=0.1,
+        description="Frecuencia central específica del salto en GHz (independiente de otros saltos)",
+    )
+    factor_k: Optional[float] = Field(
+        default=None,
+        gt=0.1,
+        description="Factor de refracción atmosférica K específico del salto",
+    )
 
 
 class ChainHopProfileResponse(BaseModel):

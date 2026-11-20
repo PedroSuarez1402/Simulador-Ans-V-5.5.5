@@ -57,6 +57,8 @@ export interface PtpHopEdge {
   id: string;
   fromNodeId: string;
   toNodeId: string;
+  fromHeightM?: number;
+  toHeightM?: number;
 }
 
 export interface ValidatedSiteConfig extends SiteConfig {
@@ -444,6 +446,41 @@ export interface HopEquipmentConfig {
   antennaAId: number | null;
   antennaBId: number | null;
   symmetric: boolean;
+  freqGhz?: number;
+  factorK?: number;
+  samples?: number;
+  smoothing?: boolean;
+  txPowerDbm?: number;
+  channelMhz?: number;
+  requiredCapacityMbps?: number;
+  additionalLossesDb?: number;
+  rxSensitivityDbm?: number;
+  minFadeMarginDb?: number;
+}
+
+export interface ResolvedHopEquipmentConfig {
+  radioAId: number | null;
+  radioBId: number | null;
+  antennaAId: number | null;
+  antennaBId: number | null;
+  symmetric: boolean;
+  freqGhz: number;
+  factorK: number;
+  samples: number;
+  smoothing: boolean;
+  txPowerDbm: number;
+  channelMhz: number;
+  requiredCapacityMbps: number;
+  additionalLossesDb: number;
+  rxSensitivityDbm: number;
+  minFadeMarginDb: number;
+}
+
+export interface HopObstacleConfig {
+  obstacles: ManualObstacle[];
+  exclusionZones: ExclusionZone[];
+  pointTreeOverrides: Record<number, number>;
+  pointBuildingOverrides: Record<number, number>;
 }
 
 export interface AnsProjectFile {
@@ -471,6 +508,9 @@ export interface AnsProjectFile {
     selectedAntennaAId: number | null;
     selectedAntennaBId: number | null;
     hopEquipmentByIndex?: Record<number, HopEquipmentConfig>;
+    hopObstaclesByIndex?: Record<number, HopObstacleConfig>;
+    hopProfilesByIndex?: Record<number, ProfileResponse | null>;
+    hopBudgetsByIndex?: Record<number, RFBudgetResponse | null>;
     equipmentSnapshots?: {
       radioA?: EquipmentIdentitySnapshot | null;
       radioB?: EquipmentIdentitySnapshot | null;

@@ -36,12 +36,15 @@ class ElevationProfileFacade:
         hop_responses: List[ChainHopProfileResponse] = []
 
         hop_pairs = (
-            [(h.hop_index, h.site_from, h.site_to) for h in request.hops]
+            [
+                (h.hop_index, h.site_from, h.site_to, h.frecuencia_ghz, h.factor_k)
+                for h in request.hops
+            ]
             if (request.hops and len(request.hops) > 0)
-            else [(i, sites[i], sites[i + 1]) for i in range(len(sites) - 1)]
+            else [(i, sites[i], sites[i + 1], None, None) for i in range(len(sites) - 1)]
         )
 
-        for hop_idx, site_from, site_to in hop_pairs:
+        for hop_idx, site_from, site_to, hop_freq, hop_k in hop_pairs:
             hop_req = ProfileRequest(
                 lat_a=site_from.lat,
                 lon_a=site_from.lon,
@@ -49,8 +52,8 @@ class ElevationProfileFacade:
                 lat_b=site_to.lat,
                 lon_b=site_to.lon,
                 altura_b_m=site_to.height_m,
-                frecuencia_ghz=request.frecuencia_ghz,
-                factor_k=request.factor_k,
+                frecuencia_ghz=hop_freq if hop_freq is not None else request.frecuencia_ghz,
+                factor_k=hop_k if hop_k is not None else request.factor_k,
                 samples=request.samples_per_hop,
                 provider=request.provider,
                 suavizado=request.suavizado,

@@ -113,7 +113,7 @@ export const EquipmentPanel: React.FC = () => {
         {!isPmp && hops.length > 1 && (
           <div className="text-[11px] text-slate-600 dark:text-slate-300 bg-blue-50/70 dark:bg-sky-950/30 border border-blue-200/80 dark:border-sky-900/60 rounded-lg px-3 py-1.5 flex items-center justify-between gap-2 flex-wrap">
             <span>
-              Configuración independiente del <strong>Salto {activeHopIndex + 1}</strong>: los cambios de radio, antena o simetría no alteran otros saltos.
+              Configuración independiente del <strong>Salto {activeHopIndex + 1}</strong>: radio, antena, potencia TX, frecuencia, canal, pérdidas, factor K y simetría son exclusivos de este salto.
             </span>
           </div>
         )}

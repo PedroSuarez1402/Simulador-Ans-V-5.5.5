@@ -34,17 +34,21 @@ export function createPtpSiteNode(
   };
 }
 
-// Crea un salto explícito entre dos nodos PTP por sus identificadores.
+// Crea un salto explícito entre dos nodos PTP con alturas independientes de montaje por salto.
 export function createPtpHopEdge(
   index: number,
   fromNodeId: string,
   toNodeId: string,
-  customId?: string
+  customId?: string,
+  fromHeightM: number = 25.0,
+  toHeightM: number = 25.0
 ): PtpHopEdge {
   return {
     id: customId || `hop_${Date.now()}_${index}_${Math.random().toString(36).slice(2, 6)}`,
     fromNodeId,
     toNodeId,
+    fromHeightM,
+    toHeightM,
   };
 }
 
@@ -79,7 +83,7 @@ export function normalizePtpGraph(
     ];
   }
 
-  const nodeIds = new Set(nodes.map((n) => n.id));
+  const nodeMap = new Map(nodes.map((n) => [n.id, n]));
   let hops: PtpHopEdge[] = [];
 
   if (Array.isArray(rawHops) && rawHops.length >= 1) {
@@ -90,28 +94,45 @@ export function normalizePtpGraph(
           typeof h.fromNodeId === 'string' &&
           typeof h.toNodeId === 'string' &&
           h.fromNodeId !== h.toNodeId &&
-          nodeIds.has(h.fromNodeId) &&
-          nodeIds.has(h.toNodeId)
+          nodeMap.has(h.fromNodeId) &&
+          nodeMap.has(h.toNodeId)
       )
-      .map((h, idx) => ({
-        id: h.id ? String(h.id) : `hop_init_${idx}`,
-        fromNodeId: h.fromNodeId,
-        toNodeId: h.toNodeId,
-      }));
+      .map((h, idx) => {
+        const fromN = nodeMap.get(h.fromNodeId);
+        const toN = nodeMap.get(h.toNodeId);
+        return {
+          id: h.id ? String(h.id) : `hop_init_${idx}`,
+          fromNodeId: h.fromNodeId,
+          toNodeId: h.toNodeId,
+          fromHeightM:
+            typeof h.fromHeightM === 'number' && Number.isFinite(h.fromHeightM)
+              ? h.fromHeightM
+              : (fromN?.height_m ?? 25.0),
+          toHeightM:
+            typeof h.toHeightM === 'number' && Number.isFinite(h.toHeightM)
+              ? h.toHeightM
+              : (toN?.height_m ?? 25.0),
+        };
+      });
   }
 
   if (hops.length === 0) {
-    hops = nodes.slice(0, -1).map((fromN, idx) => ({
-      id: `hop_init_${idx}`,
-      fromNodeId: fromN.id,
-      toNodeId: nodes[idx + 1].id,
-    }));
+    hops = nodes.slice(0, -1).map((fromN, idx) => {
+      const toN = nodes[idx + 1];
+      return {
+        id: `hop_init_${idx}`,
+        fromNodeId: fromN.id,
+        toNodeId: toN.id,
+        fromHeightM: fromN.height_m ?? 25.0,
+        toHeightM: toN.height_m ?? 25.0,
+      };
+    });
   }
 
   return { nodes, hops, sites: nodesToSites(nodes) };
 }
 
-// Resuelve los nodos origen y destino, índices y etiquetas alfabéticas para un salto dado.
+// Resuelve los nodos origen y destino, alturas propias del salto, índices y etiquetas alfabéticas.
 export function getHopEndpoints(
   nodes: PtpSiteNode[],
   hops: PtpHopEdge[],
@@ -133,8 +154,20 @@ export function getHopEndpoints(
   if (fromIdx < 0) fromIdx = 0;
   if (toIdx < 0 || toIdx === fromIdx) toIdx = fromIdx === 0 ? Math.min(1, nodes.length - 1) : 0;
 
-  const fromNode = nodes[fromIdx] || { id: 'node_fallback_a', ...createBlankSite(24.0) };
-  const toNode = nodes[toIdx] || { id: 'node_fallback_b', ...createBlankSite(30.0) };
+  const rawFromNode = nodes[fromIdx] || { id: 'node_fallback_a', ...createBlankSite(24.0) };
+  const rawToNode = nodes[toIdx] || { id: 'node_fallback_b', ...createBlankSite(30.0) };
+
+  const fromHeightM =
+    typeof hop?.fromHeightM === 'number' && Number.isFinite(hop.fromHeightM)
+      ? hop.fromHeightM
+      : rawFromNode.height_m;
+  const toHeightM =
+    typeof hop?.toHeightM === 'number' && Number.isFinite(hop.toHeightM)
+      ? hop.toHeightM
+      : rawToNode.height_m;
+
+  const fromNode: PtpSiteNode = { ...rawFromNode, height_m: fromHeightM };
+  const toNode: PtpSiteNode = { ...rawToNode, height_m: toHeightM };
 
   const fromLetter = fromIdx < 26 ? String.fromCharCode(65 + fromIdx) : `N${fromIdx + 1}`;
   const toLetter = toIdx < 26 ? String.fromCharCode(65 + toIdx) : `N${toIdx + 1}`;

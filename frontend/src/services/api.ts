@@ -349,7 +349,13 @@ export async function downloadLinkKmz3D(params: {
 
 export async function computeChainProfile(params: {
   sites: ValidatedSiteConfig[];
-  hops?: { hop_index: number; site_from: ValidatedSiteConfig; site_to: ValidatedSiteConfig }[];
+  hops?: {
+    hop_index: number;
+    site_from: ValidatedSiteConfig;
+    site_to: ValidatedSiteConfig;
+    frecuencia_ghz?: number;
+    factor_k?: number;
+  }[];
   frecuencia_ghz: number;
   factor_k: number;
   samples_per_hop: number;

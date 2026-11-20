@@ -49,6 +49,14 @@ export function buildPtpSiteMarkers(
         ? `Nodo Concentrador / Repetidor (${incidentCount} enlaces)`
         : getSiteRoleLabel(idx, nodes.length, letter);
 
+    const resolvedHeightM = isActiveFrom
+      ? activeEndpoints.fromNode.height_m
+      : isActiveTo
+      ? activeEndpoints.toNode.height_m
+      : (hops.find((h) => h.fromNodeId === site.id)?.fromHeightM ??
+        hops.find((h) => h.toNodeId === site.id)?.toHeightM ??
+        site.height_m);
+
     return {
       key: site.id || `ptp_${idx}_${letter}`,
       idx,
@@ -58,7 +66,7 @@ export function buildPtpSiteMarkers(
       color,
       lat: site.lat,
       lon: site.lon,
-      heightM: site.height_m,
+      heightM: resolvedHeightM,
       canRemove: nodes.length > 2,
     };
   });

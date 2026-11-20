@@ -6,10 +6,15 @@ import { ObstacleCriticalCards } from './ObstacleCriticalCards';
 import { ObstacleManualList } from './ObstacleManualList';
 import { ObstacleExclusionList } from './ObstacleExclusionList';
 import { ObstacleTableModal } from './ObstacleTableModal';
-import { Button } from '../../../components/ui';
+import { Badge, Button } from '../../../components/ui';
 
 export const ObstacleEditor: React.FC = () => {
   const {
+    topologyMode,
+    hops,
+    activeHopIndex,
+    siteA,
+    siteB,
     eeProject,
     setEeProject,
     analyzingCanopy,
@@ -86,12 +91,19 @@ export const ObstacleEditor: React.FC = () => {
       <div className="flex flex-col gap-3.5">
         {/* Encabezado */}
         <div className="flex flex-wrap items-center justify-between pb-2 border-b border-gray-200 dark:border-slate-800 gap-2">
-          <div className="flex items-center gap-2">
-            <Trees className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-            <Building2 className="w-4 h-4 text-rose-600 dark:text-rose-400" />
-            <h3 className="font-semibold text-gray-800 dark:text-slate-100 text-xs tracking-wider uppercase">
-              Arborización 10m y Edificaciones 2.5D
-            </h3>
+          <div className="flex items-center gap-2 flex-wrap">
+            <div className="flex items-center gap-2">
+              <Trees className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+              <Building2 className="w-4 h-4 text-rose-600 dark:text-rose-400" />
+              <h3 className="font-semibold text-gray-800 dark:text-slate-100 text-xs tracking-wider uppercase">
+                Arborización 10m y Edificaciones 2.5D
+              </h3>
+            </div>
+            {topologyMode !== 'PMP' && hops.length > 1 && (
+              <Badge variant="info" size="xs" className="font-bold">
+                Salto {activeHopIndex + 1} de {hops.length}: {siteA.name || 'Origen'} ➔ {siteB.name || 'Destino'}
+              </Badge>
+            )}
           </div>
           <span className="text-[10px] text-gray-400 dark:text-slate-400 font-mono">
             ETH 10m (Verde) + Google Open Buildings 2.5D / OSM (Rojo)
