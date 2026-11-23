@@ -243,6 +243,7 @@ export async function computeRFBudget(params: {
   radio_id?: number | null;
   sensibilidad_rx_map?: Record<string, any> | null;
   throughput_radio_gbps?: number | null;
+  modo_mcs_manual?: string | null;
 }): Promise<RFBudgetResponse> {
   const res = await api.post<RFBudgetResponse>('/rf/budget', params);
   return res.data;

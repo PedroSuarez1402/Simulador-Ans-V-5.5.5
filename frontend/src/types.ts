@@ -297,6 +297,7 @@ export interface HopRFBudgetInput {
   radio_id?: number | null;
   sensibilidad_rx_map?: Record<string, any> | null;
   throughput_radio_gbps?: number | null;
+  modo_mcs_manual?: string | null;
 }
 
 export interface HopRFBudgetResult {
@@ -456,6 +457,7 @@ export interface HopEquipmentConfig {
   additionalLossesDb?: number;
   rxSensitivityDbm?: number;
   minFadeMarginDb?: number;
+  selectedMcsMode?: string | null;
 }
 
 export interface ResolvedHopEquipmentConfig {
@@ -474,6 +476,7 @@ export interface ResolvedHopEquipmentConfig {
   additionalLossesDb: number;
   rxSensitivityDbm: number;
   minFadeMarginDb: number;
+  selectedMcsMode: string | null;
 }
 
 export interface HopObstacleConfig {

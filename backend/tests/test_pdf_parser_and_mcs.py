@@ -125,9 +125,116 @@ def test_rf_budget_with_structured_mcs_sensitivity():
         )
         res = compute_rf_budget(req, session=session)
 
-        assert res.sensibilidad_rx_dbm == -83.0
         assert len(res.tabla_mcs) == 14
         assert res.tabla_mcs[0].umbral_rx_dbm == -83.0
         assert res.tabla_mcs[-1].umbral_rx_dbm == -44.0
-        assert res.modo_mcs_alcanzable == "256-QAM 5/6"
-        assert res.modulacion_alcanzable == "256-QAM"
+        assert res.sensibilidad_rx_dbm == -67.0
+        assert res.modo_mcs_alcanzable == "64-QAM 2/3"
+        assert res.modulacion_alcanzable == "64-QAM"
+        assert res.disponibilidad_estimada_pct >= 99.99
+        highest_reachable = [r for r in res.tabla_mcs if r.alcanzable][-1]
+        assert highest_reachable.modo == "256-QAM 5/6"
+
+
+def test_availability_uses_closest_mcs_above_99_99():
+    """Verifica que la disponibilidad ITU-R del enlace tome el escalón MCS más próximo >= 99.99%."""
+    sqlite_engine = create_engine("sqlite:///:memory:")
+    SQLModel.metadata.create_all(sqlite_engine)
+
+    with Session(sqlite_engine) as session:
+        req = RFBudgetRequest(
+            distancia_km=12.0,
+            frecuencia_ghz=5.8,
+            ancho_canal_mhz=80,
+            potencia_tx_dbm=25.0,
+            ganancia_antena_a_dbi=34.0,
+            ganancia_antena_b_dbi=34.0,
+            perdidas_adicionales_db=2.0,
+            altitud_a_m=150.0,
+            altitud_b_m=52.0,
+            sensibilidad_rx_dbm=-86.0,
+            sensibilidad_rx_map={
+                "80": {"mcs_min": -86.0, "mcs_max": -47.0},
+            },
+        )
+        res = compute_rf_budget(req, session=session)
+
+        qualifying = [
+            row for row in res.tabla_mcs
+            if row.alcanzable and row.disponibilidad_pct >= 99.99
+        ]
+        assert len(qualifying) >= 2
+        expected_ref = min(reversed(qualifying), key=lambda r: r.disponibilidad_pct)
+
+        assert res.disponibilidad_estimada_pct == expected_ref.disponibilidad_pct
+        assert res.disponibilidad_estimada_pct < res.tabla_mcs[0].disponibilidad_pct
+        assert res.modo_mcs_alcanzable == expected_ref.modo
+        assert res.modulacion_alcanzable == expected_ref.modulacion
+        assert res.capacidad_util_mbps == expected_ref.capacidad_neta_mbps
+        assert res.fade_margin_db == expected_ref.fade_margin_db
+        assert res.sensibilidad_rx_dbm == expected_ref.umbral_rx_dbm
+        expected_outage = round((1.0 - (res.disponibilidad_estimada_pct / 100.0)) * 525600.0, 2)
+        assert res.tiempo_fuera_servicio_min_anual == expected_outage
+        assert res.cumple_99_99 is True
+
+
+def test_availability_falls_back_when_no_mcs_reaches_99_99():
+    """Verifica que si ningún escalón MCS alcanza 99.99%, se conserve la disponibilidad base del enlace."""
+    sqlite_engine = create_engine("sqlite:///:memory:")
+    SQLModel.metadata.create_all(sqlite_engine)
+
+    with Session(sqlite_engine) as session:
+        req = RFBudgetRequest(
+            distancia_km=45.0,
+            frecuencia_ghz=5.8,
+            ancho_canal_mhz=80,
+            potencia_tx_dbm=18.0,
+            ganancia_antena_a_dbi=23.0,
+            ganancia_antena_b_dbi=23.0,
+            perdidas_adicionales_db=4.0,
+            altitud_a_m=60.0,
+            altitud_b_m=55.0,
+            sensibilidad_rx_dbm=-86.0,
+        )
+        res = compute_rf_budget(req, session=session)
+
+        assert all(row.disponibilidad_pct < 99.99 for row in res.tabla_mcs)
+        assert res.disponibilidad_estimada_pct == res.tabla_mcs[0].disponibilidad_pct
+        assert res.cumple_99_99 is False
+
+
+def test_manual_mcs_mode_overrides_active_modulation_and_metrics():
+    """Verifica que seleccionar una modulación manual recalcule capacidad, fade margin, disponibilidad y outage."""
+    sqlite_engine = create_engine("sqlite:///:memory:")
+    SQLModel.metadata.create_all(sqlite_engine)
+
+    with Session(sqlite_engine) as session:
+        base_kwargs = dict(
+            distancia_km=12.0,
+            frecuencia_ghz=5.8,
+            ancho_canal_mhz=80,
+            potencia_tx_dbm=25.0,
+            ganancia_antena_a_dbi=34.0,
+            ganancia_antena_b_dbi=34.0,
+            perdidas_adicionales_db=2.0,
+            altitud_a_m=150.0,
+            altitud_b_m=52.0,
+            sensibilidad_rx_dbm=-86.0,
+            sensibilidad_rx_map={
+                "80": {"mcs_min": -86.0, "mcs_max": -47.0},
+            },
+        )
+        auto_res = compute_rf_budget(RFBudgetRequest(**base_kwargs), session=session)
+        manual_res = compute_rf_budget(
+            RFBudgetRequest(**base_kwargs, modo_mcs_manual="64-QAM 2/3"),
+            session=session,
+        )
+
+        target_row = next(r for r in auto_res.tabla_mcs if r.modo == "64-QAM 2/3")
+        assert manual_res.modo_mcs_alcanzable == "64-QAM 2/3"
+        assert manual_res.modulacion_alcanzable == "64-QAM"
+        assert manual_res.capacidad_util_mbps == target_row.capacidad_neta_mbps
+        assert manual_res.fade_margin_db == target_row.fade_margin_db
+        assert manual_res.sensibilidad_rx_dbm == target_row.umbral_rx_dbm
+        assert manual_res.disponibilidad_estimada_pct == target_row.disponibilidad_pct
+        assert len(manual_res.tabla_mcs) == len(auto_res.tabla_mcs)

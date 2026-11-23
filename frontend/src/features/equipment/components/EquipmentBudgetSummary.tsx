@@ -1,6 +1,6 @@
 import React from 'react';
-import { AlertTriangle, Lock, Network, ShieldCheck, Wifi, XCircle } from 'lucide-react';
-import { Badge } from '../../../components/ui';
+import { AlertTriangle, Lock, Network, RotateCcw, ShieldCheck, Wifi, XCircle } from 'lucide-react';
+import { Badge, Button } from '../../../components/ui';
 import { getDualFadeMargin, getRxViabilitySemaphore } from '../../../utils/rfUtils';
 import {
   ChainRFBudgetResponse,
@@ -20,6 +20,8 @@ interface EquipmentBudgetSummaryProps {
   pmpResults: PmpBudgetResponse | null;
   activeCpeId: string;
   setActiveCpeId: (id: string) => void;
+  selectedMcsMode?: string | null;
+  onResetMcsAuto?: () => void;
 }
 
 // Resumen de métricas calculadas, disponibilidad ITU-R, cadena E2E y sector PMP
@@ -34,6 +36,8 @@ export const EquipmentBudgetSummary: React.FC<EquipmentBudgetSummaryProps> = ({
   pmpResults,
   activeCpeId,
   setActiveCpeId,
+  selectedMcsMode = null,
+  onResetMcsAuto,
 }) => {
   const dualFm = budget ? getDualFadeMargin(budget) : null;
   const rxSemaphore = budget ? getRxViabilitySemaphore(budget.nivel_rx_dbm) : null;
@@ -166,15 +170,26 @@ export const EquipmentBudgetSummary: React.FC<EquipmentBudgetSummaryProps> = ({
 
           <div className="bg-gray-50 dark:bg-slate-950 p-3 rounded-xl border border-gray-200 dark:border-slate-800 flex flex-col gap-2 shadow-sm">
             <div className="flex flex-wrap justify-between items-center gap-2 text-[11px]">
-              <span className="text-gray-800 dark:text-slate-300 flex items-center gap-1.5 font-medium">
+              <span className="text-gray-800 dark:text-slate-300 flex items-center gap-1.5 font-medium flex-wrap">
                 <Wifi className="w-3.5 h-3.5 text-blue-600 dark:text-sky-400" />
-                <span>Modulación Auto:</span>
-                <Badge variant="success" size="sm" className="font-mono font-bold">
+                <span>{selectedMcsMode ? 'Modulación Manual:' : 'Modulación Auto:'}</span>
+                <Badge variant={selectedMcsMode ? 'info' : 'success'} size="sm" className="font-mono font-bold">
                   {budget.modo_mcs_alcanzable}
                 </Badge>
                 <span className="text-gray-500 dark:text-slate-400 font-normal">
                   ({budget.capacidad_util_mbps.toFixed(1)} Mbps netos)
                 </span>
+                {selectedMcsMode && onResetMcsAuto && (
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    onClick={onResetMcsAuto}
+                    leftIcon={<RotateCcw className="w-3 h-3" />}
+                    title="Volver al cálculo automático de modulación"
+                  >
+                    Auto
+                  </Button>
+                )}
               </span>
               <span className="font-mono text-[11px] text-gray-600 dark:text-slate-400 flex items-center gap-2">
                 <span title="Fórmula ITU-R: P0 = K_geo * d^3 * f * 10^(-A/10)">

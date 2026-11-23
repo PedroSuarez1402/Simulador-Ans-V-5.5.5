@@ -1,6 +1,6 @@
 import React from 'react';
-import { Activity } from 'lucide-react';
-import { Badge, Modal } from '../../../components/ui';
+import { Activity, RotateCcw } from 'lucide-react';
+import { Badge, Button, Modal } from '../../../components/ui';
 import { MCSModeResult, Radio, RFBudgetResponse } from '../../../types';
 
 interface EquipmentMcsModalProps {
@@ -10,6 +10,8 @@ interface EquipmentMcsModalProps {
   channelMhz: number;
   budget: RFBudgetResponse | null;
   mcsRows: MCSModeResult[];
+  selectedMcsMode: string | null;
+  onSelectMcsMode: (mode: string | null) => void;
 }
 
 // Modal con tabla comparativa de escalones MCS, fade margin y disponibilidad ITU-R
@@ -20,7 +22,17 @@ export const EquipmentMcsModal: React.FC<EquipmentMcsModalProps> = ({
   channelMhz,
   budget,
   mcsRows,
+  selectedMcsMode,
+  onSelectMcsMode,
 }) => {
+  const reference9999Modo = React.useMemo(() => {
+    const qualifying = mcsRows.filter((r) => r.alcanzable && r.disponibilidad_pct >= 99.99);
+    if (qualifying.length === 0) return null;
+    return [...qualifying].reverse().reduce((best, cur) =>
+      cur.disponibilidad_pct < best.disponibilidad_pct ? cur : best
+    ).modo;
+  }, [mcsRows]);
+
   return (
     <Modal
       isOpen={isOpen}
@@ -49,7 +61,7 @@ export const EquipmentMcsModal: React.FC<EquipmentMcsModalProps> = ({
 
         <div className="bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl p-3 shadow-sm">
           <span className="text-[11px] text-slate-600 dark:text-slate-400 block font-medium">
-            Modulación Alcanzable
+            {selectedMcsMode ? 'Modulación Seleccionada' : 'Modulación Alcanzable'}
           </span>
           <strong className="text-base font-mono text-emerald-700 dark:text-emerald-400 font-bold">
             {budget?.modo_mcs_alcanzable ?? 'N/A'}
@@ -75,6 +87,22 @@ export const EquipmentMcsModal: React.FC<EquipmentMcsModalProps> = ({
         </div>
       </div>
 
+      <div className="flex items-center justify-between gap-2 flex-wrap text-xs text-slate-600 dark:text-slate-400">
+        <span>
+          Haz clic en cualquier fila alcanzable para evaluar el enlace con esa modulación.
+        </span>
+        {selectedMcsMode && (
+          <Button
+            variant="secondary"
+            size="xs"
+            onClick={() => onSelectMcsMode(null)}
+            leftIcon={<RotateCcw className="w-3.5 h-3.5" />}
+          >
+            Restaurar Automático
+          </Button>
+        )}
+      </div>
+
       <div className="bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl overflow-y-auto overflow-x-auto max-h-[60vh] shadow-sm">
         <table className="w-full text-left text-xs border-collapse">
           <thead className="sticky top-0 z-10 bg-slate-100 dark:bg-slate-900 text-[11px] text-slate-700 dark:text-slate-300 uppercase font-semibold border-b border-slate-200 dark:border-slate-800 shadow-2xs">
@@ -92,22 +120,35 @@ export const EquipmentMcsModal: React.FC<EquipmentMcsModalProps> = ({
           <tbody className="divide-y divide-slate-200 dark:divide-slate-800/60 font-mono text-slate-700 dark:text-slate-200">
             {mcsRows.map((r) => {
               const isActive = r.modo === budget?.modo_mcs_alcanzable;
+              const isRef9999 = r.modo === reference9999Modo;
               return (
                 <tr
                   key={r.modo}
+                  onClick={() => {
+                    if (r.alcanzable) {
+                      onSelectMcsMode(r.modo);
+                    }
+                  }}
+                  title={
+                    r.alcanzable
+                      ? `Clic para activar ${r.modo} y recalcular el enlace`
+                      : 'Modulación por debajo del umbral RX'
+                  }
                   className={
                     r.alcanzable
                       ? isActive
-                        ? 'bg-blue-50/70 dark:bg-sky-950/40 font-semibold'
-                        : 'hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors'
-                      : 'opacity-40 bg-slate-100/50 dark:bg-slate-950/40 text-slate-400 dark:text-slate-500'
+                        ? 'bg-blue-50/70 dark:bg-sky-950/40 font-semibold cursor-pointer'
+                        : isRef9999
+                        ? 'bg-emerald-50/60 dark:bg-emerald-950/30 font-semibold cursor-pointer hover:bg-emerald-100/70 dark:hover:bg-emerald-900/40 transition-colors'
+                        : 'cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors'
+                      : 'opacity-40 bg-slate-100/50 dark:bg-slate-950/40 text-slate-400 dark:text-slate-500 cursor-not-allowed'
                   }
                 >
                   <td className="py-2 px-3 font-bold text-slate-900 dark:text-slate-100">
                     {r.modo}
                     {isActive && (
                       <Badge variant="info" size="xs" className="ml-2 font-sans font-bold">
-                        ACTIVO
+                        {selectedMcsMode === r.modo ? 'MANUAL' : 'ACTIVO'}
                       </Badge>
                     )}
                   </td>
@@ -131,7 +172,13 @@ export const EquipmentMcsModal: React.FC<EquipmentMcsModalProps> = ({
                   >
                     {r.fade_margin_db.toFixed(1)}
                   </td>
-                  <td className="py-2 px-2 text-right text-slate-700 dark:text-slate-300">
+                  <td
+                    className={`py-2 px-2 text-right ${
+                      isRef9999
+                        ? 'text-emerald-700 dark:text-emerald-400 font-bold'
+                        : 'text-slate-700 dark:text-slate-300'
+                    }`}
+                  >
                     {r.disponibilidad_pct.toFixed(4)}%
                   </td>
                   <td className="py-2 px-2 text-right font-bold text-amber-800 dark:text-amber-300">

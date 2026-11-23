@@ -94,6 +94,7 @@ class LinkBudgetFacade:
                 sensibilidad_rx_map=hop.sensibilidad_rx_map,
                 throughput_radio_gbps=hop.throughput_radio_gbps,
                 noise_figure_db=hop.noise_figure_db,
+                modo_mcs_manual=hop.modo_mcs_manual,
             )
             hop_budget = self.execute(rf_req)
             hop_results.append(

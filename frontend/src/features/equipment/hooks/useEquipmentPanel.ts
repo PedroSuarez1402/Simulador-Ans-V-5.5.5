@@ -19,6 +19,7 @@ export const useEquipmentPanel = () => {
     channelMhz,
     additionalLossesDb,
     minFadeMarginDb,
+    selectedMcsMode,
     setEquipment,
     setLinkParams,
     budget,
@@ -78,6 +79,10 @@ export const useEquipmentPanel = () => {
     setEquipment({ losses: next });
   };
 
+  const selectMcsMode = (mode: string | null) => {
+    setEquipment({ selectedMcsMode: mode });
+  };
+
   const mcsRows = budget?.tabla_mcs ?? [];
   const reqMargin = budget?.margen_requerido_99_99_db ?? minFadeMarginDb;
 
@@ -102,6 +107,8 @@ export const useEquipmentPanel = () => {
     channelMhz,
     additionalLossesDb,
     minFadeMarginDb,
+    selectedMcsMode,
+    selectMcsMode,
     setEquipment,
     setLinkParams,
     stepFreq,

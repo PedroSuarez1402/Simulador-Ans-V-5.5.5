@@ -67,6 +67,7 @@ export const useLinkStore = create<LinkStoreState>()(
         requiredCapacityMbps: state.requiredCapacityMbps,
         additionalLossesDb: state.additionalLossesDb,
         minFadeMarginDb: state.minFadeMarginDb,
+        selectedMcsMode: state.selectedMcsMode,
         obstacles: state.obstacles,
         exclusionZones: state.exclusionZones,
         pointTreeOverrides: state.pointTreeOverrides,

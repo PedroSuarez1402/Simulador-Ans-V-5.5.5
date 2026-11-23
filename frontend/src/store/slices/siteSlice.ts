@@ -178,6 +178,7 @@ export const createSiteSlice = (set: StoreSet, get: StoreGet): SiteSlice => ({
       additionalLossesDb: defaultEq.additionalLossesDb,
       rxSensitivityDbm: defaultEq.rxSensitivityDbm,
       minFadeMarginDb: defaultEq.minFadeMarginDb,
+      selectedMcsMode: defaultEq.selectedMcsMode,
       profile: null,
       profileError: null,
       budget: null,

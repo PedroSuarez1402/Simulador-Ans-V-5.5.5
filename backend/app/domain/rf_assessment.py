@@ -99,6 +99,25 @@ def build_mcs_results_table(
     return tabla_mcs, mejor_modo
 
 
+def select_reference_mcs_for_target(
+    tabla_mcs: List[Any],
+    target_availability_pct: float = 99.99,
+) -> Optional[Any]:
+    """Selecciona el escalón MCS más próximo por encima de la meta (p. ej. >= 99.99%).
+
+    En `tabla_mcs` (ordenada de menor a mayor modulación), toma el último modo alcanzable
+    que aún garantiza >= `target_availability_pct`, reflejando la disponibilidad más realista
+    para dimensionar proyectos sobre el objetivo 99.99%.
+    """
+    qualifying = [
+        row for row in tabla_mcs
+        if row.alcanzable and row.disponibilidad_pct >= target_availability_pct
+    ]
+    if not qualifying:
+        return None
+    return min(reversed(qualifying), key=lambda row: row.disponibilidad_pct)
+
+
 def build_viability_assessment(
     request: Any,
     nivel_rx_dbm: float,

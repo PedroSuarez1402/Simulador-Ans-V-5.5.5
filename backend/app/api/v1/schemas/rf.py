@@ -78,6 +78,9 @@ class RFBudgetRequest(BaseModel):
     noise_figure_db: Optional[float] = Field(
         default=None, ge=0.0, description="Figura de ruido del receptor (NF) en dB (por defecto 5.0 dB)"
     )
+    modo_mcs_manual: Optional[str] = Field(
+        default=None, description="Modo MCS seleccionado manualmente por el usuario (None = automático)"
+    )
 
 
 class RFBudgetResponse(BaseModel):
@@ -143,6 +146,7 @@ class HopRFBudgetInput(BaseModel):
     sensibilidad_rx_map: Optional[Dict[str, Any]] = None
     throughput_radio_gbps: Optional[float] = None
     noise_figure_db: Optional[float] = Field(default=None, ge=0.0)
+    modo_mcs_manual: Optional[str] = None
 
 
 class HopRFBudgetResult(BaseModel):

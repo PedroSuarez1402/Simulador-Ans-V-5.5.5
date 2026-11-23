@@ -29,6 +29,8 @@ export const EquipmentPanel: React.FC = () => {
     channelMhz,
     additionalLossesDb,
     minFadeMarginDb,
+    selectedMcsMode,
+    selectMcsMode,
     setEquipment,
     setLinkParams,
     stepFreq,
@@ -158,6 +160,8 @@ export const EquipmentPanel: React.FC = () => {
           pmpResults={pmpResults}
           activeCpeId={activeCpeId}
           setActiveCpeId={setActiveCpeId}
+          selectedMcsMode={selectedMcsMode}
+          onResetMcsAuto={() => selectMcsMode(null)}
         />
       </div>
 
@@ -168,6 +172,8 @@ export const EquipmentPanel: React.FC = () => {
         channelMhz={channelMhz}
         budget={budget}
         mcsRows={mcsRows}
+        selectedMcsMode={selectedMcsMode}
+        onSelectMcsMode={selectMcsMode}
       />
     </div>
   );

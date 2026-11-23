@@ -200,6 +200,7 @@ export async function executeChainRecalculation(
         radio_id: hopEq.radioAId,
         sensibilidad_rx_map: rA?.sensibilidad_rx_dbm ?? null,
         throughput_radio_gbps: effectiveTpGbps,
+        modo_mcs_manual: hopEq.selectedMcsMode ?? null,
       };
     });
 

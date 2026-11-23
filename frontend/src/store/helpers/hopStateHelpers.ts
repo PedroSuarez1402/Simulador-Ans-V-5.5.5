@@ -112,6 +112,7 @@ export function buildDefaultHopEquipment(
     additionalLossesDb: 2.0,
     rxSensitivityDbm,
     minFadeMarginDb: 28.0,
+    selectedMcsMode: null,
   };
 }
 
@@ -132,6 +133,7 @@ export function extractCurrentHopEquipment(state: {
   additionalLossesDb: number;
   rxSensitivityDbm: number;
   minFadeMarginDb: number;
+  selectedMcsMode?: string | null;
 }): ResolvedHopEquipmentConfig {
   return {
     radioAId: state.selectedRadioAId,
@@ -149,6 +151,7 @@ export function extractCurrentHopEquipment(state: {
     additionalLossesDb: state.additionalLossesDb,
     rxSensitivityDbm: state.rxSensitivityDbm,
     minFadeMarginDb: state.minFadeMarginDb,
+    selectedMcsMode: state.selectedMcsMode ?? null,
   };
 }
 
@@ -270,6 +273,7 @@ export function resolveHopEquipment(
     additionalLossesDb,
     rxSensitivityDbm,
     minFadeMarginDb,
+    selectedMcsMode: typeof custom.selectedMcsMode === 'string' ? custom.selectedMcsMode : null,
   };
 }
 

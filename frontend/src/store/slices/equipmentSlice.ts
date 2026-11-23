@@ -43,6 +43,7 @@ export const createEquipmentSlice = (set: StoreSet, get: StoreGet): EquipmentSli
   additionalLossesDb: 2.0,
   rxSensitivityDbm: -90.0,
   minFadeMarginDb: 28.0,
+  selectedMcsMode: null,
 
   // Actualiza parámetros de propagación (frecuencia, factor K, resolución) exclusivamente en el salto activo.
   setLinkParams: (params) => {
@@ -105,6 +106,7 @@ export const createEquipmentSlice = (set: StoreSet, get: StoreGet): EquipmentSli
             additionalLossesDb: state.additionalLossesDb,
             rxSensitivityDbm: state.rxSensitivityDbm,
             minFadeMarginDb: state.minFadeMarginDb,
+            selectedMcsMode: state.selectedMcsMode,
           },
         };
       }
@@ -170,6 +172,15 @@ export const createEquipmentSlice = (set: StoreSet, get: StoreGet): EquipmentSli
           : state.requiredCapacityMbps;
       const nextLosses = data.losses !== undefined ? data.losses : state.additionalLossesDb;
       const nextMinMargin = data.minMargin !== undefined ? data.minMargin : state.minFadeMarginDb;
+      const radioOrChannelChanged =
+        (data.radioAId !== undefined && data.radioAId !== state.selectedRadioAId) ||
+        (data.channelMhz !== undefined && data.channelMhz !== state.channelMhz);
+      const nextSelectedMcsMode =
+        data.selectedMcsMode !== undefined
+          ? data.selectedMcsMode
+          : radioOrChannelChanged
+          ? null
+          : state.selectedMcsMode;
 
       let nextProfile = state.profile;
       let nextHopProfiles = state.hopProfilesByIndex || {};
@@ -224,6 +235,7 @@ export const createEquipmentSlice = (set: StoreSet, get: StoreGet): EquipmentSli
             additionalLossesDb: nextLosses,
             rxSensitivityDbm: autoSensitivity,
             minFadeMarginDb: nextMinMargin,
+            selectedMcsMode: nextSelectedMcsMode,
           },
         };
       }
@@ -242,6 +254,7 @@ export const createEquipmentSlice = (set: StoreSet, get: StoreGet): EquipmentSli
         additionalLossesDb: nextLosses,
         rxSensitivityDbm: autoSensitivity,
         minFadeMarginDb: nextMinMargin,
+        selectedMcsMode: nextSelectedMcsMode,
         profile: nextProfile,
         hopProfilesByIndex: nextHopProfiles,
         chainProfile: nextChainProfile,

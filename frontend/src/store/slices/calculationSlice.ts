@@ -239,6 +239,7 @@ export const createCalculationSlice = (set: StoreSet, get: StoreGet): Calculatio
       channelMhz,
       additionalLossesDb,
       minFadeMarginDb,
+      selectedMcsMode,
       radios,
       antennas,
       selectedRadioAId,
@@ -298,6 +299,7 @@ export const createCalculationSlice = (set: StoreSet, get: StoreGet): Calculatio
         radio_id: selectedRadioAId,
         sensibilidad_rx_map: rA?.sensibilidad_rx_dbm ?? null,
         throughput_radio_gbps: effectiveTpGbps,
+        modo_mcs_manual: selectedMcsMode ?? null,
       });
 
       set((state) => {

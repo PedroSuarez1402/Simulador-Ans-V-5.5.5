@@ -118,6 +118,7 @@ export function buildHopSelectionPatch(
     additionalLossesDb: hopEq.additionalLossesDb,
     rxSensitivityDbm: hopEq.rxSensitivityDbm,
     minFadeMarginDb: hopEq.minFadeMarginDb,
+    selectedMcsMode: hopEq.selectedMcsMode ?? null,
     obstacles: hopObs.obstacles,
     exclusionZones: hopObs.exclusionZones,
     pointTreeOverrides: hopObs.pointTreeOverrides,

@@ -92,6 +92,7 @@ export interface EquipmentSlice {
   additionalLossesDb: number;
   rxSensitivityDbm: number;
   minFadeMarginDb: number;
+  selectedMcsMode: string | null;
   setLinkParams: (params: {
     freqGhz?: number;
     factorK?: number;
@@ -109,6 +110,7 @@ export interface EquipmentSlice {
     requiredCapacityMbps?: number;
     losses?: number;
     minMargin?: number;
+    selectedMcsMode?: string | null;
   }) => void;
   initCatalog: () => Promise<void>;
 }

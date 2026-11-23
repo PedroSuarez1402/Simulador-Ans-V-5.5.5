@@ -19,6 +19,7 @@ from app.domain.propagation import (
 from app.domain.rf_assessment import (
     build_mcs_results_table,
     build_viability_assessment,
+    select_reference_mcs_for_target,
 )
 
 
@@ -104,9 +105,6 @@ def evaluate_rf_budget(
         has_explicit_heights=has_explicit_heights,
     )
 
-    tiempo_fuera_min = round((1.0 - (disponibilidad_pct / 100.0)) * 525600.0, 2)
-    cumple_99_99 = (fade_margin_db >= margen_req_99_99) and (disponibilidad_pct >= 99.99)
-
     tabla_mcs, mejor_modo = build_mcs_results_table(
         request,
         nivel_rx_dbm,
@@ -120,7 +118,44 @@ def evaluate_rf_budget(
         has_explicit_heights,
     )
 
-    if mejor_modo is None:
+    modo_mcs_manual = getattr(request, "modo_mcs_manual", None)
+    selected_manual_mode = (
+        next((row for row in tabla_mcs if row.modo == modo_mcs_manual), None)
+        if modo_mcs_manual
+        else None
+    )
+    ref_mcs_99_99 = select_reference_mcs_for_target(tabla_mcs, target_availability_pct=99.99)
+    active_mode = selected_manual_mode if selected_manual_mode is not None else ref_mcs_99_99
+
+    sensibilidad_efectiva_dbm = sensibilidad_base_dbm
+    if active_mode is not None:
+        sensibilidad_efectiva_dbm = active_mode.umbral_rx_dbm
+        fade_margin_desfavorable_db = active_mode.fade_margin_db
+        fade_margin_favorable_db = round(
+            active_mode.fade_margin_db + (2.0 * total_perdidas_extra), 2
+        )
+        fade_margin_db = fade_margin_desfavorable_db
+        if active_mode.alcanzable:
+            mode_p0, mode_disp, _, _, _ = calculate_itu_p530_multipath(
+                fade_margin_db=active_mode.fade_margin_db,
+                distancia_km=request.distancia_km,
+                frecuencia_ghz=request.frecuencia_ghz,
+                altitud_a_m=alt_a_m,
+                altitud_b_m=alt_b_m,
+                k_geo=request.k_geo,
+                factor_k=request.factor_k,
+                min_req_margin_db=request.margen_disponibilidad_min_db,
+                has_explicit_heights=has_explicit_heights,
+            )
+            p0_fraction = mode_p0
+            disponibilidad_pct = mode_disp
+        else:
+            p0_fraction = 1.0
+            disponibilidad_pct = 0.0
+        modulacion_alcanzable = active_mode.modulacion
+        modo_mcs_alcanzable = active_mode.modo
+        capacidad_util_mbps = active_mode.capacidad_neta_mbps
+    elif mejor_modo is None:
         modulacion_alcanzable = "Sin Sincronismo"
         modo_mcs_alcanzable = "Ninguno (Por debajo de umbral RX)"
         capacidad_util_mbps = 0.0
@@ -128,6 +163,9 @@ def evaluate_rf_budget(
         modulacion_alcanzable = mejor_modo.modulacion
         modo_mcs_alcanzable = mejor_modo.modo
         capacidad_util_mbps = mejor_modo.capacidad_neta_mbps
+
+    tiempo_fuera_min = round((1.0 - (disponibilidad_pct / 100.0)) * 525600.0, 2)
+    cumple_99_99 = (fade_margin_db >= margen_req_99_99) and (disponibilidad_pct >= 99.99)
 
     evaluacion, recomendaciones = build_viability_assessment(
         request,
@@ -151,7 +189,7 @@ def evaluate_rf_budget(
         eirp_b_dbm=eirp_b_dbm,
         nivel_rx_dbm=nivel_rx_dbm,
         nivel_rx_target_dbm=nivel_rx_target_dbm,
-        sensibilidad_rx_dbm=sensibilidad_base_dbm,
+        sensibilidad_rx_dbm=sensibilidad_efectiva_dbm,
         ruido_piso_dbm=ruido_piso_dbm,
         figura_ruido_db=round(noise_figure_db, 2),
         fade_margin_db=fade_margin_db,
