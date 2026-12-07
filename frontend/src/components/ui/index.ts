@@ -5,4 +5,6 @@ export * from './Badge';
 export * from './Modal';
 export * from './NumberStepper';
 export * from './ResizableContainer';
+export * from './SegmentedControl';
+
 

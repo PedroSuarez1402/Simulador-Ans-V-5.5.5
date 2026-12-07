@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Radio as RadioIcon, Search, SatelliteDish, X } from 'lucide-react';
+import { Check, Lock, Radio as RadioIcon, Search, SatelliteDish, X } from 'lucide-react';
 import { Badge, Button, Input, Modal, Select } from '../../../components/ui';
+import { useAuthStore } from '../../../store/useAuthStore';
+import { RADIO_PERMISSIONS } from '../../../config/suiteConfig';
 import { Antenna, Radio } from '../../../types';
 import { resolveAntennaGainDbi } from '../../../utils/rfUtils';
 
@@ -32,6 +34,9 @@ export const EquipmentCatalogModal: React.FC<EquipmentCatalogModalProps> = ({
   freqGhz,
   onSelect,
 }) => {
+  const canManageCatalog = useAuthStore((s) =>
+    s.hasPermission(RADIO_PERMISSIONS.CATALOG_MANAGE)
+  );
   const [selectedBrand, setSelectedBrand] = useState<string>(ALL_BRANDS);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -150,6 +155,16 @@ export const EquipmentCatalogModal: React.FC<EquipmentCatalogModalProps> = ({
       }
       bodyClassName="p-4 sm:p-5 flex flex-col gap-3.5 bg-slate-100/50 dark:bg-slate-900 overflow-hidden"
     >
+      {!canManageCatalog && (
+        <div className="shrink-0 flex items-center gap-2 px-3 py-2 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/70 text-[11px] text-amber-800 dark:text-amber-200">
+          <Lock className="w-3.5 h-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+          <span>
+            Modo solo lectura — Catálogo gestionado por administración. Puedes consultar y elegir
+            equipos para tu simulación.
+          </span>
+        </div>
+      )}
+
       {/* Barra de filtros: Fabricante/Marca + Buscador Global en tiempo real */}
       <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 shrink-0 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl p-3 shadow-sm">
         <Select

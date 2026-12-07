@@ -66,10 +66,10 @@ export const SiteMap: React.FC<SiteMapProps> = ({
         : `${validPositions.length} nodo(s) ubicado(s)`;
   }
 
-  return (
+  const mapViewport = (
     <ResizableContainer
-      defaultHeight={440}
-      minHeight={280}
+      defaultHeight={480}
+      minHeight={300}
       maxHeight={850}
       fillParent={isDetached}
     >
@@ -124,5 +124,15 @@ export const SiteMap: React.FC<SiteMapProps> = ({
         )}
       </MapContainer>
     </ResizableContainer>
+  );
+
+  if (isDetached) {
+    return mapViewport;
+  }
+
+  return (
+    <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden shadow-2xs">
+      {mapViewport}
+    </div>
   );
 };

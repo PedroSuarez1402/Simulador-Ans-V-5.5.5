@@ -20,17 +20,23 @@ class Settings(BaseSettings):
     VERSION: str = "2.0.0"
     API_V1_STR: str = "/api/v1"
 
-    # Base de Datos (MySQL para producción y desarrollo en Laragon)
-    DATABASE_URL: str = "mysql+pymysql://root:Dios2024@localhost:3306/anslinks_v2"
+    # Base de Datos (MySQL para producción y desarrollo en Laragon - esquema aislado ans_radio)
+    DATABASE_URL: str = "mysql+pymysql://root:Dios2024@localhost:3306/ans_radio"
 
-    # Orígenes permitidos para CORS (Frontend en React / Vite / Vue)
+    # Orígenes permitidos para CORS (Frontend en React / Vite y Portal Suite ANS)
     CORS_ORIGINS: List[str] = [
-        "http://localhost:3000",
         "http://localhost:5173",
-        "http://127.0.0.1:3000",
+        "http://localhost:3100",
+        "http://localhost:3000",
         "http://127.0.0.1:5173",
-        "*",
+        "http://127.0.0.1:3100",
     ]
+
+    # Suite ANS — SSO Central (ans-core) y Cache RBAC
+    ANS_CORE_API_URL: str = "http://localhost:4100/api/core"
+    ANS_PORTAL_URL: str = "http://localhost:3100"
+    REDIS_URL: str = ""
+    JWT_ISSUER: str = "ans-core"
 
     # Autenticación Híbrida Corporativa (JWT + Google Workspace OIDC + Directorio ANS)
     JWT_SECRET_KEY: str = "anslinks-v2-corporate-jwt-secret-key-ans-2026"

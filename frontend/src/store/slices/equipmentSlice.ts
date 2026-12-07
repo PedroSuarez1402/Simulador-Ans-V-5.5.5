@@ -4,6 +4,8 @@ import {
   fetchRadios,
   seedCatalog,
 } from '../../services/api';
+import { RADIO_PERMISSIONS } from '../../config/suiteConfig';
+import { useAuthStore } from '../useAuthStore';
 import {
   EquipmentSlice,
   StoreGet,
@@ -278,10 +280,18 @@ export const createEquipmentSlice = (set: StoreSet, get: StoreGet): EquipmentSli
       let rads = await fetchRadios();
       let ants = await fetchAntennas();
 
-      if (rads.length === 0 && ants.length === 0) {
-        await seedCatalog();
-        rads = await fetchRadios();
-        ants = await fetchAntennas();
+      if (
+        rads.length === 0 &&
+        ants.length === 0 &&
+        useAuthStore.getState().hasPermission(RADIO_PERMISSIONS.CATALOG_MANAGE)
+      ) {
+        try {
+          await seedCatalog();
+          rads = await fetchRadios();
+          ants = await fetchAntennas();
+        } catch {
+          // Si falla la siembra automática, continuar con el catálogo disponible
+        }
       }
 
       const state = get();

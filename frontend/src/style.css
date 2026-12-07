@@ -41,6 +41,15 @@ html.dark ::-webkit-scrollbar-thumb:hover {
   background: #475569;
 }
 
+/* Utilidad para cintas horizontales sin barra visible */
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 /* REGLAS CRÍTICAS DE LEAFLET CON TAILWINDCSS */
 /* Evita que Tailwind sobreescriba max-width: 100% en las teselas de Leaflet */
 .leaflet-container {

@@ -101,7 +101,7 @@ export function areAllHopsValid(
 }
 
 export interface AuthUser {
-  id: number;
+  id: number | string;
   email: string;
   nombre: string;
   foto_url?: string | null;

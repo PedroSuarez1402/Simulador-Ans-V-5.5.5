@@ -1,12 +1,13 @@
 import React from 'react';
-import { MapPin } from 'lucide-react';
+import { MapPin, Network } from 'lucide-react';
 import { Button, Modal } from '../../../components/ui';
 import { useLinkHeader } from '../hooks/useLinkHeader';
 import { LinkMetricsBar } from './LinkMetricsBar';
-import { PtpSitesPanel } from './PtpSitesPanel';
+import { MultiHopBar } from './MultiHopBar';
 import { PmpSectorPanel } from './PmpSectorPanel';
+import { PtpSitesPanel } from './PtpSitesPanel';
 
-// Cabecera de gestión de coordenadas y topología (PTP Lineal, Multi-Salto y PMP Radial)
+// Deck superior CAD de topología, telemetría y coordenadas (PTP Lineal, Multi-Salto y PMP Radial)
 export const LinkHeader: React.FC = () => {
   const {
     isPmp,
@@ -62,24 +63,53 @@ export const LinkHeader: React.FC = () => {
     nextCpeLetter,
   } = useLinkHeader();
 
+  const metricsCluster = (
+    <LinkMetricsBar
+      isPmp={isPmp}
+      bothActiveValid={bothActiveValid}
+      canRecalculatePmp={canRecalculatePmp}
+      originLetter={originLetter}
+      destLetter={destLetter}
+      profile={profile}
+      pmpResults={pmpResults}
+      hasAnyPtpData={hasAnyPtpData}
+      hasAnyPmpData={hasAnyPmpData}
+      loadingProfile={loadingProfile}
+      loadingPmp={loadingPmp}
+      handleClearWorkspace={handleClearWorkspace}
+      recalculateProfile={recalculateProfile}
+      recalculatePmp={recalculatePmp}
+    />
+  );
+
   return (
-    <div className="w-full bg-white dark:bg-slate-900 border-b border-gray-200 dark:border-slate-800 shadow-sm transition-colors duration-150">
-      <LinkMetricsBar
-        isPmp={isPmp}
-        bothActiveValid={bothActiveValid}
-        canRecalculatePmp={canRecalculatePmp}
-        originLetter={originLetter}
-        destLetter={destLetter}
-        profile={profile}
-        pmpResults={pmpResults}
-        hasAnyPtpData={hasAnyPtpData}
-        hasAnyPmpData={hasAnyPmpData}
-        loadingProfile={loadingProfile}
-        loadingPmp={loadingPmp}
-        handleClearWorkspace={handleClearWorkspace}
-        recalculateProfile={recalculateProfile}
-        recalculatePmp={recalculatePmp}
-      />
+    <div className="w-full bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 transition-colors duration-150">
+      <div className="bg-slate-50/90 dark:bg-slate-950/70 border-b border-slate-200 dark:border-slate-800">
+        {!isPmp ? (
+          <MultiHopBar
+            nodes={nodes}
+            hops={hops}
+            activeHopIndex={activeHopIndex}
+            addSite={addSite}
+            addBranchedHop={addBranchedHop}
+            removeHop={removeHop}
+            setActiveHopIndex={setActiveHopIndex}
+            chainBudget={chainBudget}
+            chainProfile={chainProfile}
+            recalculateChain={recalculateChain}
+            loadingChain={loadingChain}
+            rightSlot={metricsCluster}
+          />
+        ) : (
+          <div className="max-w-[1920px] mx-auto px-3 py-1.5 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              <Network className="w-3.5 h-3.5 text-slate-500 dark:text-sky-400" />
+              <span>Sector Multipunto Radial (AP &rarr; CPE)</span>
+            </div>
+            {metricsCluster}
+          </div>
+        )}
+      </div>
 
       {!isPmp ? (
         <PtpSitesPanel
@@ -87,17 +117,6 @@ export const LinkHeader: React.FC = () => {
           siteB={siteB}
           setSiteA={setSiteA}
           setSiteB={setSiteB}
-          nodes={nodes}
-          hops={hops}
-          activeHopIndex={activeHopIndex}
-          addSite={addSite}
-          addBranchedHop={addBranchedHop}
-          removeHop={removeHop}
-          setActiveHopIndex={setActiveHopIndex}
-          chainBudget={chainBudget}
-          chainProfile={chainProfile}
-          recalculateChain={recalculateChain}
-          loadingChain={loadingChain}
           originLetter={originLetter}
           destLetter={destLetter}
           copiedTarget={copiedTarget}
@@ -165,4 +184,3 @@ export const LinkHeader: React.FC = () => {
     </div>
   );
 };
-

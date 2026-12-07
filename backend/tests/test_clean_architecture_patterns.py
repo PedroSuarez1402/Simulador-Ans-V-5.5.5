@@ -227,7 +227,7 @@ def test_rx_and_eirp_invariant_to_additional_losses():
     assert res_0.eirp_a_dbm == 64.5
     assert res_4.eirp_a_dbm == 64.5
     assert res_0.nivel_rx_dbm == res_4.nivel_rx_dbm
-    assert round(res_0.fade_margin_db - res_4.fade_margin_db, 2) == 4.0
+    assert round(res_0.tabla_mcs[0].fade_margin_db - res_4.tabla_mcs[0].fade_margin_db, 2) == 4.0
 
 
 def test_antenna_gain_interpolation_by_frequency():
@@ -281,8 +281,8 @@ def test_dual_fade_margin_favorable_and_unfavorable_with_worst_case_itur():
     base_fm = round(expected_rx - (-90.0), 2)
 
     assert res.nivel_rx_dbm == expected_rx
-    assert res.fade_margin_favorable_db == round(base_fm + 5.0, 2)
-    assert res.fade_margin_desfavorable_db == round(base_fm - 5.0, 2)
+    assert res.tabla_mcs[0].fade_margin_db == round(base_fm - 5.0, 2)
+    assert res.fade_margin_favorable_db == round(res.fade_margin_desfavorable_db + 10.0, 2)
     assert res.fade_margin_db == res.fade_margin_desfavorable_db
 
     # ITU-R debe evaluarse exactamente con el caso poco favorable (peor caso)

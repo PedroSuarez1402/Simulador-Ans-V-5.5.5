@@ -1,4 +1,7 @@
 import React from 'react';
+import { Lock } from 'lucide-react';
+import { useAuthStore } from '../../../store/useAuthStore';
+import { RADIO_PERMISSIONS } from '../../../config/suiteConfig';
 import { useCatalogManager } from '../hooks/useCatalogManager';
 import { CatalogHeader } from './CatalogHeader';
 import { CatalogStatusAlert } from './CatalogStatusAlert';
@@ -9,6 +12,9 @@ import { CatalogPagination } from './CatalogPagination';
 import { CatalogModal } from './CatalogModal';
 
 export const CatalogManager: React.FC = () => {
+  const canManageCatalog = useAuthStore((s) =>
+    s.hasPermission(RADIO_PERMISSIONS.CATALOG_MANAGE)
+  );
   const {
     radios,
     antennas,
@@ -72,7 +78,18 @@ export const CatalogManager: React.FC = () => {
         onSwitchTab={switchTab}
         onRestoreBase={handleRestoreBaseCatalog}
         busy={busy}
+        canManageCatalog={canManageCatalog}
       />
+
+      {!canManageCatalog && (
+        <div className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/70 text-xs text-amber-800 dark:text-amber-200">
+          <Lock className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />
+          <span>
+            <strong>Modo solo lectura — Catálogo gestionado por administración.</strong> Puedes
+            consultar las especificaciones técnicas de radios y antenas y seleccionarlos en tu enlace.
+          </span>
+        </div>
+      )}
 
       {/* 2. Alertas de estado */}
       <CatalogStatusAlert
@@ -81,35 +98,40 @@ export const CatalogManager: React.FC = () => {
       />
 
       {/* 3. Tarjetas de ingesta multiformato */}
-      <CatalogIngestionCards
-        activeTab={activeTab}
-        busy={busy}
-        onPdfUpload={handlePdfUpload}
-        onDownloadTemplate={handleDownloadTemplate}
-        onBulkSpreadsheetUpload={handleBulkSpreadsheetUpload}
-        onOpenNewManual={
-          activeTab === 'radios' ? handleOpenNewRadio : handleOpenNewAntenna
-        }
-      />
+      {canManageCatalog && (
+        <CatalogIngestionCards
+          activeTab={activeTab}
+          busy={busy}
+          canManageCatalog={canManageCatalog}
+          onPdfUpload={handlePdfUpload}
+          onDownloadTemplate={handleDownloadTemplate}
+          onBulkSpreadsheetUpload={handleBulkSpreadsheetUpload}
+          onOpenNewManual={
+            activeTab === 'radios' ? handleOpenNewRadio : handleOpenNewAntenna
+          }
+        />
+      )}
 
       {/* 4. Previsualización de variantes PDF */}
-      <CatalogPdfPreview
-        pdfPreviewItems={pdfPreviewItems}
-        selectedPdfIndices={selectedPdfIndices}
-        pdfFilename={pdfFilename}
-        pdfTextPreview={pdfTextPreview}
-        activeTab={activeTab}
-        busy={busy}
-        onToggleSelect={togglePdfSelection}
-        onToggleSelectAll={toggleAllPdfSelections}
-        onDiscard={() => {
-          setPdfPreviewItems([]);
-          setSelectedPdfIndices([]);
-        }}
-        onConfirmPdfItems={handleConfirmPdfItems}
-        onLoadPreviewItemIntoModal={handleLoadPreviewItemIntoModal}
-        onUpdateField={updatePdfItemField}
-      />
+      {canManageCatalog && (
+        <CatalogPdfPreview
+          pdfPreviewItems={pdfPreviewItems}
+          selectedPdfIndices={selectedPdfIndices}
+          pdfFilename={pdfFilename}
+          pdfTextPreview={pdfTextPreview}
+          activeTab={activeTab}
+          busy={busy}
+          onToggleSelect={togglePdfSelection}
+          onToggleSelectAll={toggleAllPdfSelections}
+          onDiscard={() => {
+            setPdfPreviewItems([]);
+            setSelectedPdfIndices([]);
+          }}
+          onConfirmPdfItems={handleConfirmPdfItems}
+          onLoadPreviewItemIntoModal={handleLoadPreviewItemIntoModal}
+          onUpdateField={updatePdfItemField}
+        />
+      )}
 
       {/* 5. Tabla de búsqueda y listado */}
       <CatalogTable
@@ -121,6 +143,7 @@ export const CatalogManager: React.FC = () => {
         endIndex={endIndex}
         paginatedRadios={paginatedRadios}
         paginatedAntennas={paginatedAntennas}
+        canManageCatalog={canManageCatalog}
         onEditRadio={handleOpenEditRadio}
         onDeleteRadio={handleDelete}
         onEditAntenna={handleOpenEditAntenna}
@@ -141,20 +164,22 @@ export const CatalogManager: React.FC = () => {
       />
 
       {/* 7. Modal de creación y edición */}
-      <CatalogModal
-        showModal={showModal}
-        editingId={editingId}
-        activeTab={activeTab}
-        busy={busy}
-        radioForm={radioForm}
-        setRadioForm={setRadioForm}
-        antennaForm={antennaForm}
-        setAntennaForm={setAntennaForm}
-        onSaveManual={handleSaveManual}
-        onClose={() => setShowModal(false)}
-        onApplyUhp6500Variant={handleApplyUhp6500Variant}
-        onRegisterAllUhp6500Variants={handleRegisterAllUhp6500Variants}
-      />
+      {canManageCatalog && (
+        <CatalogModal
+          showModal={showModal}
+          editingId={editingId}
+          activeTab={activeTab}
+          busy={busy}
+          radioForm={radioForm}
+          setRadioForm={setRadioForm}
+          antennaForm={antennaForm}
+          setAntennaForm={setAntennaForm}
+          onSaveManual={handleSaveManual}
+          onClose={() => setShowModal(false)}
+          onApplyUhp6500Variant={handleApplyUhp6500Variant}
+          onRegisterAllUhp6500Variants={handleRegisterAllUhp6500Variants}
+        />
+      )}
     </div>
   );
 };

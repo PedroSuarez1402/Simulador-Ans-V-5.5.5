@@ -6,7 +6,7 @@ import { ObstacleCriticalCards } from './ObstacleCriticalCards';
 import { ObstacleManualList } from './ObstacleManualList';
 import { ObstacleExclusionList } from './ObstacleExclusionList';
 import { ObstacleTableModal } from './ObstacleTableModal';
-import { Badge, Button } from '../../../components/ui';
+import { Badge, SegmentedControl } from '../../../components/ui';
 
 export const ObstacleEditor: React.FC = () => {
   const {
@@ -87,26 +87,26 @@ export const ObstacleEditor: React.FC = () => {
   } = useObstacleEditor();
 
   return (
-    <div className="w-full bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-800 rounded-xl p-4 shadow-md flex flex-col gap-3.5 justify-between transition-colors duration-150">
-      <div className="flex flex-col gap-3.5">
+    <div className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-3 shadow-2xs flex flex-col gap-3 justify-between transition-colors duration-150">
+      <div className="flex flex-col gap-3">
         {/* Encabezado */}
-        <div className="flex flex-wrap items-center justify-between pb-2 border-b border-gray-200 dark:border-slate-800 gap-2">
+        <div className="flex flex-wrap items-center justify-between pb-2 border-b border-slate-200 dark:border-slate-800 gap-2">
           <div className="flex items-center gap-2 flex-wrap">
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5">
               <Trees className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
               <Building2 className="w-4 h-4 text-rose-600 dark:text-rose-400" />
-              <h3 className="font-semibold text-gray-800 dark:text-slate-100 text-xs tracking-wider uppercase">
+              <h3 className="font-semibold text-slate-800 dark:text-slate-100 text-xs tracking-wider uppercase">
                 Arborización 10m y Edificaciones 2.5D
               </h3>
             </div>
             {topologyMode !== 'PMP' && hops.length > 1 && (
-              <Badge variant="info" size="xs" className="font-bold">
-                Salto {activeHopIndex + 1} de {hops.length}: {siteA.name || 'Origen'} ➔ {siteB.name || 'Destino'}
+              <Badge variant="neutral" size="xs" className="font-mono">
+                Salto {activeHopIndex + 1}/{hops.length}: {siteA.name || 'Origen'} ➔ {siteB.name || 'Destino'}
               </Badge>
             )}
           </div>
-          <span className="text-[10px] text-gray-400 dark:text-slate-400 font-mono">
-            ETH 10m (Verde) + Google Open Buildings 2.5D / OSM (Rojo)
+          <span className="text-[10px] text-slate-400 dark:text-slate-400 font-mono">
+            ETH 10m + Open Buildings 2.5D
           </span>
         </div>
 
@@ -133,28 +133,26 @@ export const ObstacleEditor: React.FC = () => {
         <ObstacleCriticalCards criticalMetrics={criticalMetrics} />
 
         {/* Pestañas Internas Compactas: Obstáculos Manuales vs Tramos de Exclusión */}
-        <div className="bg-white dark:bg-slate-950/80 border border-gray-200 dark:border-slate-800 rounded-xl p-3 flex flex-col gap-2.5 shadow-sm">
-          <div className="flex items-center justify-between border-b border-gray-200 dark:border-slate-800 pb-2">
-            <div className="flex gap-1.5">
-              <Button
-                variant={activeSubTab === 'obstacles' ? 'primary' : 'secondary'}
-                size="xs"
-                onClick={() => setActiveSubTab('obstacles')}
-                leftIcon={<Building2 className="w-3 h-3" />}
-                className={activeSubTab === 'obstacles' ? 'bg-amber-600 hover:bg-amber-700 dark:bg-amber-600 dark:hover:bg-amber-500' : ''}
-              >
-                Estructuras Manuales ({obstacles.length})
-              </Button>
-              <Button
-                variant={activeSubTab === 'exclusions' ? 'primary' : 'secondary'}
-                size="xs"
-                onClick={() => setActiveSubTab('exclusions')}
-                leftIcon={<Ban className="w-3 h-3" />}
-                className={activeSubTab === 'exclusions' ? 'bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-600 dark:hover:bg-emerald-500' : ''}
-              >
-                Exclusión por Tramo ({exclusionZones.length})
-              </Button>
-            </div>
+        <div className="bg-slate-50/60 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 rounded-xl p-2.5 flex flex-col gap-2.5">
+          <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-2">
+            <SegmentedControl<'obstacles' | 'exclusions'>
+              size="xs"
+              ariaLabel="Modo de edición manual de obstáculos"
+              value={activeSubTab}
+              onChange={setActiveSubTab}
+              options={[
+                {
+                  value: 'obstacles',
+                  label: `Estructuras Manuales (${obstacles.length})`,
+                  icon: <Building2 className="w-3 h-3" />,
+                },
+                {
+                  value: 'exclusions',
+                  label: `Exclusión por Tramo (${exclusionZones.length})`,
+                  icon: <Ban className="w-3 h-3" />,
+                },
+              ]}
+            />
           </div>
 
           {activeSubTab === 'obstacles' ? (

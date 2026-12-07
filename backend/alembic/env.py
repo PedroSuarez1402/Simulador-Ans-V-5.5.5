@@ -13,7 +13,7 @@ if str(BACKEND_DIR) not in sys.path:
 
 # Importar configuración y modelos para autogeneración de esquemas
 from app.core.config import settings
-import app.models  # Registra Radio, Antenna, Project en SQLModel.metadata
+import app.infrastructure.database.models  # noqa: F401 - Registra Radio, Antenna, Project, User en SQLModel.metadata
 
 # Configuración de logging de Alembic
 config = context.config

@@ -1,5 +1,7 @@
 import React from 'react';
-import { FileText, Download, Globe } from 'lucide-react';
+import { FileText, Download, Globe, Lock } from 'lucide-react';
+import { useAuthStore } from '../../../store/useAuthStore';
+import { RADIO_PERMISSIONS } from '../../../config/suiteConfig';
 import { useReportModal } from '../hooks/useReportModal';
 import { ReportProjectForm } from './ReportProjectForm';
 import { ReportSitePreviewCards } from './ReportSitePreviewCards';
@@ -12,6 +14,9 @@ export interface ReportModalProps {
 }
 
 export const ReportModal: React.FC<ReportModalProps> = ({ isOpen, onClose }) => {
+  const canExportReports = useAuthStore((s) =>
+    s.hasPermission(RADIO_PERMISSIONS.REPORTS_EXPORT)
+  );
   const {
     topologyMode,
     isPmp,
@@ -83,12 +88,16 @@ export const ReportModal: React.FC<ReportModalProps> = ({ isOpen, onClose }) => 
               variant="primary"
               size="md"
               onClick={handleDownloadKmz}
-              disabled={generatingPdf}
+              disabled={generatingPdf || !canExportReports}
               isLoading={generatingKmz}
               loadingText="Generando KMZ 3D..."
               leftIcon={<Globe className="w-4 h-4" />}
               className="bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-600 dark:hover:bg-emerald-500"
-              title="Descargar paquete de visualización 3D interactiva en Google Earth"
+              title={
+                canExportReports
+                  ? 'Descargar paquete de visualización 3D interactiva en Google Earth'
+                  : 'Tu perfil actual no cuenta con permiso de exportación (radio.reports.export)'
+              }
             >
               <span>Descargar KMZ 3D (Google Earth)</span>
             </Button>
@@ -97,11 +106,15 @@ export const ReportModal: React.FC<ReportModalProps> = ({ isOpen, onClose }) => 
               variant="primary"
               size="md"
               onClick={handleDownloadPdf}
-              disabled={generatingKmz}
+              disabled={generatingKmz || !canExportReports}
               isLoading={generatingPdf}
               loadingText="Compilando Reporte PDF (300 DPI)..."
               leftIcon={<Download className="w-4 h-4" />}
-              title="Descargar Reporte Ejecutivo de Ingeniería en PDF de alta resolución"
+              title={
+                canExportReports
+                  ? 'Descargar Reporte Ejecutivo de Ingeniería en PDF de alta resolución'
+                  : 'Tu perfil actual no cuenta con permiso de exportación (radio.reports.export)'
+              }
             >
               <span>Descargar Reporte de Instalación PDF + BOM</span>
             </Button>
@@ -109,6 +122,18 @@ export const ReportModal: React.FC<ReportModalProps> = ({ isOpen, onClose }) => 
         </div>
       }
     >
+      {!canExportReports && (
+        <div className="flex items-center gap-2.5 p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/70 text-xs text-amber-800 dark:text-amber-200">
+          <Lock className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />
+          <span>
+            El perfil actual no cuenta con permiso de exportación (
+            <code className="font-mono font-semibold">radio.reports.export</code>). Puedes revisar
+            la vista previa y la lista de materiales, pero la descarga de PDF y KMZ está
+            deshabilitada.
+          </span>
+        </div>
+      )}
+
       <ReportProjectForm
         hasMultipleLinks={hasMultipleLinks}
         isPmp={isPmp}

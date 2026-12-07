@@ -9,6 +9,8 @@ from sqlmodel import Session
 from app.api.v1.endpoints.rf import compute_rf_budget
 from app.core.config import settings
 from app.core.database import get_session
+from app.core.security import require_permission
+from app.domain.permissions import RADIO_MODULE_ACCESS, RADIO_REPORTS_EXPORT
 from app.infrastructure.database.models.antenna import Antenna
 from app.infrastructure.database.models.radio import Radio
 from app.api.v1.schemas.report import (
@@ -42,6 +44,7 @@ _REPORT_SEMAPHORE = threading.BoundedSemaphore(settings.MAX_CONCURRENT_REPORT_JO
     response_model=List[BOMItemSchema],
     status_code=status.HTTP_200_OK,
     summary="Generar Lista de Materiales (BOM) automática según equipos seleccionados",
+    dependencies=[Depends(require_permission(RADIO_MODULE_ACCESS))],
 )
 def get_default_bom(
     request: DefaultBOMRequest,
@@ -82,6 +85,7 @@ def get_default_bom(
             "description": "Documento PDF de alta resolución listo para descarga.",
         }
     },
+    dependencies=[Depends(require_permission(RADIO_REPORTS_EXPORT))],
 )
 def create_installation_report_pdf(
     request: InstallationReportRequest,
@@ -123,6 +127,7 @@ def create_installation_report_pdf(
             "description": "Archivo KMZ 3D con torres, LOS, elipsoide Fresnel 3D, árboles y edificaciones.",
         }
     },
+    dependencies=[Depends(require_permission(RADIO_REPORTS_EXPORT))],
 )
 def create_link_kmz_3d(
     request: InstallationReportRequest,
@@ -215,6 +220,7 @@ def create_link_kmz_3d(
     status_code=status.HTTP_200_OK,
     summary="Generar BOM consolidado para cadena multi-salto",
     description="Calcula la lista de materiales consolidada para toda la cadena, considerando repetidores intermedios.",
+    dependencies=[Depends(require_permission(RADIO_MODULE_ACCESS))],
 )
 def get_chain_bom(
     request: ChainDefaultBOMRequest,
@@ -229,6 +235,7 @@ def get_chain_bom(
     status_code=status.HTTP_200_OK,
     summary="Generar Reporte Ejecutivo de Instalación PDF para Cadena Multi-Salto",
     description="Construye un documento PDF corporativo multi-página con el resumen general, perfiles y BOM consolidado.",
+    dependencies=[Depends(require_permission(RADIO_REPORTS_EXPORT))],
 )
 def create_chain_installation_report_pdf(
     request: ChainInstallationReportRequest,
@@ -264,6 +271,7 @@ def create_chain_installation_report_pdf(
     status_code=status.HTTP_200_OK,
     summary="Exportar Cadena Multi-Salto Completa a KMZ 3D para Google Earth",
     description="Empaqueta todas las torres, líneas de vista y tubos de Fresnel 3D de la cadena completa.",
+    dependencies=[Depends(require_permission(RADIO_REPORTS_EXPORT))],
 )
 def export_chain_kmz(
     request: ChainInstallationReportRequest,

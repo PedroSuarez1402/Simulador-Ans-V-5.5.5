@@ -1,18 +1,20 @@
 import axios from 'axios';
 import { Antenna, AuthConfig, AuthTokenResponse, AuthUser, BOMItem, ChainHopReportConfig, ChainProfileResponse, ChainRFBudgetResponse, HopRFBudgetInput, KmzPlacemark, PmpApInput, PmpBudgetResponse, PmpCpeInput, ProfilePoint, ProfileResponse, Radio, TerrainExtensionPoint, TerrainExtensionResponse, RFBudgetResponse, ValidatedSiteConfig,
 } from '../types';
+import { getCoreApiUrl, getRadioApiBaseUrl } from '../config/suiteConfig';
 
 export const AUTH_TOKEN_STORAGE_KEY = 'anslinks_auth_token_v2';
 
 const api = axios.create({
-  baseURL: '/api/v1',
+  baseURL: getRadioApiBaseUrl(),
+  withCredentials: true,
   headers: {
     'Content-Type': 'application/json',
   },
   timeout: 45000,
 });
 
-// Adjuntar automáticamente el token JWT interno firmado por ANSLINKS en cada consulta
+// Adjuntar opcionalmente el token residual si existe (la cookie HttpOnly ans_access_token viaja vía withCredentials)
 api.interceptors.request.use((config) => {
   const token = localStorage.getItem(AUTH_TOKEN_STORAGE_KEY);
   if (token) {
@@ -37,6 +39,113 @@ api.interceptors.response.use(
     return Promise.reject(error);
   }
 );
+
+// =============================================================================
+// SERVICIOS DE SESIÓN SSO CENTRAL (ans-core)
+// =============================================================================
+
+interface CoreMePayload {
+  user?: {
+    id?: string;
+    email?: string;
+    fullName?: string;
+    avatarUrl?: string | null;
+    status?: boolean;
+    hasPassword?: boolean;
+    updatedAt?: string;
+    role?: {
+      id?: number;
+      name?: string;
+      description?: string | null;
+      status?: boolean;
+    };
+  };
+  permissions?: unknown;
+  authMethod?: string;
+  error?: string;
+  message?: string;
+  detail?: string;
+}
+
+export interface CoreSsoSession {
+  user: AuthUser;
+  permissions: string[];
+  authMethod: string;
+}
+
+function mapCoreMeResponse(data: CoreMePayload): CoreSsoSession {
+  if (!data.user || !data.user.email) {
+    throw new Error(data.error || data.message || data.detail || 'Sesión SSO inválida o expirada.');
+  }
+
+  const authMethod = data.authMethod === 'google' ? 'google' : 'password';
+  const userStatus = data.user.status !== false;
+  const permissions =
+    userStatus && Array.isArray(data.permissions)
+      ? data.permissions.filter((item): item is string => typeof item === 'string')
+      : [];
+
+  return {
+    user: {
+      id: data.user.id || data.user.email,
+      email: data.user.email,
+      nombre: data.user.fullName || data.user.email.split('@')[0],
+      foto_url: data.user.avatarUrl ?? null,
+      cargo: data.user.role?.description || data.user.role?.name || null,
+      has_password: Boolean(data.user.hasPassword),
+      auth_method: authMethod,
+      ultimo_acceso: data.user.updatedAt || null,
+    },
+    permissions,
+    authMethod,
+  };
+}
+
+export async function fetchCoreSsoSession(): Promise<CoreSsoSession> {
+  const res = await fetch(`${getCoreApiUrl()}/auth/me`, {
+    method: 'GET',
+    credentials: 'include',
+    cache: 'no-store',
+  });
+
+  const data = (await res.json().catch(() => ({}))) as CoreMePayload;
+  if (!res.ok) {
+    throw new Error(data.error || data.message || data.detail || 'Sesión SSO no autenticada.');
+  }
+  return mapCoreMeResponse(data);
+}
+
+export async function logoutCoreSsoSession(): Promise<void> {
+  await fetch(`${getCoreApiUrl()}/auth/logout`, {
+    method: 'POST',
+    credentials: 'include',
+  });
+}
+
+export async function setCoreAccountPassword(params: {
+  password: string;
+  confirm_password: string;
+  current_password?: string;
+}): Promise<CoreSsoSession> {
+  const res = await fetch(`${getCoreApiUrl()}/auth/set-password`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      newPassword: params.password,
+      confirmPassword: params.confirm_password,
+      currentPassword: params.current_password,
+    }),
+  });
+
+  const data = (await res.json().catch(() => ({}))) as CoreMePayload;
+  if (!res.ok) {
+    throw new Error(data.error || data.message || data.detail || 'No fue posible guardar la contraseña.');
+  }
+  return mapCoreMeResponse(data);
+}
 
 // =============================================================================
 // SERVICIOS DE AUTENTICACIÓN HÍBRIDA CORPORATIVA (GOOGLE OIDC + CONTRASEÑA)

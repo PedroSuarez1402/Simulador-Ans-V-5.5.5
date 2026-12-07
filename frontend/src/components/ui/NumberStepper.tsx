@@ -8,6 +8,8 @@ export interface NumberStepperProps {
   max?: number;
   step?: number;
   layout?: 'inline' | 'split';
+  compact?: boolean;
+  unit?: string;
   onChange: (value: number) => void;
   onStep?: (delta: number) => void;
   decrementTitle?: string;
@@ -24,6 +26,8 @@ export const NumberStepper: React.FC<NumberStepperProps> = ({
   max,
   step = 1,
   layout = 'inline',
+  compact = false,
+  unit,
   onChange,
   onStep,
   decrementTitle = 'Disminuir',
@@ -43,6 +47,50 @@ export const NumberStepper: React.FC<NumberStepperProps> = ({
     if (max !== undefined) next = Math.min(max, next);
     onChange(next);
   };
+
+  if (compact) {
+    return (
+      <div className={containerClassName}>
+        <div className="flex items-center h-7 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md overflow-hidden focus-within:ring-1 focus-within:ring-blue-600 dark:focus-within:ring-sky-500">
+          <button
+            type="button"
+            title={decrementTitle}
+            onClick={() => handleStep(-step)}
+            className="h-full px-1.5 text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer transition-colors border-r border-slate-200 dark:border-slate-800 shrink-0"
+          >
+            <Minus className="w-3 h-3" />
+          </button>
+          <input
+            type="number"
+            min={min}
+            max={max}
+            step={step}
+            value={value}
+            onChange={(e) => {
+              const parsed = parseFloat(e.target.value);
+              if (!Number.isNaN(parsed)) {
+                onChange(min !== undefined ? Math.max(min, parsed) : parsed);
+              }
+            }}
+            className="w-full min-w-0 bg-transparent px-1 text-[11px] text-slate-900 dark:text-slate-100 font-mono font-semibold text-center focus:outline-none"
+          />
+          {unit && (
+            <span className="text-[10px] font-mono text-slate-400 dark:text-slate-500 pr-1.5 select-none shrink-0">
+              {unit}
+            </span>
+          )}
+          <button
+            type="button"
+            title={incrementTitle}
+            onClick={() => handleStep(step)}
+            className="h-full px-1.5 text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer transition-colors border-l border-slate-200 dark:border-slate-800 shrink-0"
+          >
+            <Plus className="w-3 h-3" />
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className={containerClassName}>

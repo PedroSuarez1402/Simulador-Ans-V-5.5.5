@@ -14,13 +14,17 @@ import app.infrastructure.database.models  # noqa: F401 - Registra modelos SQLMo
 from app.api.v1.router import api_router
 from app.core.config import settings
 from app.core.database import init_db
+from app.core.security import close_sso_security_resources
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
     """Asegura que todas las tablas (incluyendo 'users') existan al arrancar el servicio."""
     init_db()
-    yield
+    try:
+        yield
+    finally:
+        close_sso_security_resources()
 
 
 # Inicialización de la aplicación FastAPI

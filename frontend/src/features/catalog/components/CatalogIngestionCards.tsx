@@ -5,6 +5,7 @@ import { Button } from '../../../components/ui';
 interface CatalogIngestionCardsProps {
   activeTab: 'radios' | 'antennas';
   busy: boolean;
+  canManageCatalog?: boolean;
   onPdfUpload: (e: React.ChangeEvent<HTMLInputElement>) => void;
   onDownloadTemplate: (format: 'xlsx' | 'csv') => void;
   onBulkSpreadsheetUpload: (e: React.ChangeEvent<HTMLInputElement>) => void;
@@ -14,11 +15,15 @@ interface CatalogIngestionCardsProps {
 export const CatalogIngestionCards: React.FC<CatalogIngestionCardsProps> = ({
   activeTab,
   busy,
+  canManageCatalog = true,
   onPdfUpload,
   onDownloadTemplate,
   onBulkSpreadsheetUpload,
   onOpenNewManual,
 }) => {
+  if (!canManageCatalog) {
+    return null;
+  }
   return (
     <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
       {/* 1. IMPORTADOR PDF (pdfplumber) */}

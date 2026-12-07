@@ -46,6 +46,7 @@ class UserPublic(BaseModel):
     has_password: bool
     auth_method: str = "password"
     ultimo_acceso: Optional[datetime] = None
+    permissions: List[str] = Field(default_factory=list)
 
 
 class TokenResponse(BaseModel):

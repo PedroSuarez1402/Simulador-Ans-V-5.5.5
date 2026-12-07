@@ -1,15 +1,8 @@
 import React from 'react';
 import { Check, ClipboardPaste, Copy } from 'lucide-react';
 import { Button, Input, NumberStepper } from '../../../components/ui';
-import {
-  ChainProfileResponse,
-  ChainRFBudgetResponse,
-  PtpHopEdge,
-  PtpSiteNode,
-  SiteConfig,
-} from '../../../types';
+import { SiteConfig } from '../../../types';
 import { PasteTarget } from '../hooks/useLinkHeader';
-import { MultiHopBar } from './MultiHopBar';
 import { UnifiedCoordinateInput } from './UnifiedCoordinateInput';
 
 interface PtpSitesPanelProps {
@@ -17,21 +10,6 @@ interface PtpSitesPanelProps {
   siteB: SiteConfig;
   setSiteA: (patch: Partial<SiteConfig>) => void;
   setSiteB: (patch: Partial<SiteConfig>) => void;
-  nodes: PtpSiteNode[];
-  hops: PtpHopEdge[];
-  activeHopIndex: number;
-  addSite: () => void;
-  addBranchedHop: (
-    fromNodeId: string | 'NEW',
-    toNodeId: string | 'NEW',
-    customNewSite?: Partial<SiteConfig>
-  ) => void;
-  removeHop: (hopIdOrIndex: string | number) => void;
-  setActiveHopIndex: (idx: number) => void;
-  chainBudget: ChainRFBudgetResponse | null;
-  chainProfile: ChainProfileResponse | null;
-  recalculateChain: () => void;
-  loadingChain: boolean;
   originLetter: string;
   destLetter: string;
   copiedTarget: string | null;
@@ -44,23 +22,12 @@ interface PtpSitesPanelProps {
   openPasteModal: (target: PasteTarget) => void;
 }
 
-// Vista de configuración de nodos Punto a Punto y redes Multi-Salto (lineales y ramificadas)
+// Inspector inline de extremos activos (Origen ⇄ Destino) en formato CAD de una fila por nodo
 export const PtpSitesPanel: React.FC<PtpSitesPanelProps> = ({
   siteA,
   siteB,
   setSiteA,
   setSiteB,
-  nodes,
-  hops,
-  activeHopIndex,
-  addSite,
-  addBranchedHop,
-  removeHop,
-  setActiveHopIndex,
-  chainBudget,
-  chainProfile,
-  recalculateChain,
-  loadingChain,
   originLetter,
   destLetter,
   copiedTarget,
@@ -68,164 +35,116 @@ export const PtpSitesPanel: React.FC<PtpSitesPanelProps> = ({
   handleSiteCoordsChange,
   openPasteModal,
 }) => {
-  return (
-    <>
-      <MultiHopBar
-        nodes={nodes}
-        hops={hops}
-        activeHopIndex={activeHopIndex}
-        addSite={addSite}
-        addBranchedHop={addBranchedHop}
-        removeHop={removeHop}
-        setActiveHopIndex={setActiveHopIndex}
-        chainBudget={chainBudget}
-        chainProfile={chainProfile}
-        recalculateChain={recalculateChain}
-        loadingChain={loadingChain}
+  const renderSiteRow = (
+    site: SiteConfig,
+    letter: string,
+    roleKey: 'A' | 'B',
+    targetId: 'PTP_A' | 'PTP_B',
+    badgeClass: string,
+    onChangeName: (name: string) => void,
+    onChangeHeight: (height_m: number) => void
+  ) => (
+    <div className="bg-slate-50/90 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 rounded-lg px-2 py-1 flex flex-wrap sm:flex-nowrap items-center gap-1.5">
+      <span
+        className={`w-5 h-5 rounded text-white text-[11px] font-bold font-mono flex items-center justify-center shrink-0 ${badgeClass}`}
+      >
+        {letter}
+      </span>
+
+      <Input
+        type="text"
+        variant="ghost"
+        value={site.name}
+        onChange={(e) => onChangeName(e.target.value)}
+        placeholder={`Nombre Nodo ${letter}`}
+        title={site.name || `Nombre Nodo ${letter}`}
+        containerClassName="flex-1 min-w-[110px]"
+        className="py-0.5 text-xs truncate"
       />
 
-      <div className="max-w-7xl mx-auto px-4 py-3">
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <div className="bg-white dark:bg-slate-950/70 border border-gray-200 dark:border-slate-800 rounded-xl p-3 flex flex-col gap-2 shadow-sm">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2 flex-1 mr-2">
-                <span className="w-5 h-5 rounded-full bg-blue-600 text-white text-[11px] font-bold flex items-center justify-center shrink-0">
-                  {originLetter}
-                </span>
-                <Input
-                  type="text"
-                  variant="ghost"
-                  value={siteA.name}
-                  onChange={(e) => setSiteA({ name: e.target.value })}
-                  placeholder={`Nombre Nodo ${originLetter} (ej. Torre Principal)`}
-                />
-              </div>
+      <UnifiedCoordinateInput
+        label=""
+        lat={site.lat}
+        lon={site.lon}
+        onApplyCoords={(lat, lon) => handleSiteCoordsChange(roleKey, lat, lon)}
+        placeholder="Lat, Lon (ej. 1.1275, -77.3135)"
+        containerClassName="w-full sm:w-[205px] shrink-0"
+        className="py-1 px-2 text-[11px] h-7"
+      />
 
-              <div className="flex items-center gap-1.5 shrink-0">
-                <Button
-                  variant="secondary"
-                  size="xs"
-                  onClick={() => handleCopyCoords(siteA.lat, siteA.lon, 'PTP_A')}
-                  disabled={siteA.lat === null || siteA.lon === null}
-                  leftIcon={
-                    copiedTarget === 'PTP_A' ? (
-                      <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
-                    ) : (
-                      <Copy className="w-3 h-3" />
-                    )
-                  }
-                  title={
-                    siteA.lat !== null && siteA.lon !== null
-                      ? 'Copiar coordenadas al portapapeles'
-                      : 'Sin coordenadas para copiar'
-                  }
-                >
-                  <span>{copiedTarget === 'PTP_A' ? 'Copiado' : 'Copiar Coords'}</span>
-                </Button>
+      <div className="flex items-center gap-0.5 shrink-0">
+        <Button
+          variant="ghost"
+          size="xs"
+          onClick={() => handleCopyCoords(site.lat, site.lon, targetId)}
+          disabled={site.lat === null || site.lon === null}
+          className="h-7 w-7 p-0"
+          title={
+            site.lat !== null && site.lon !== null
+              ? 'Copiar coordenadas al portapapeles'
+              : 'Sin coordenadas para copiar'
+          }
+        >
+          {copiedTarget === targetId ? (
+            <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+          ) : (
+            <Copy className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
+          )}
+        </Button>
 
-                <Button
-                  variant="secondary"
-                  size="xs"
-                  onClick={() => openPasteModal({ kind: 'PTP_A', label: `Sitio ${originLetter}` })}
-                  leftIcon={<ClipboardPaste className="w-3 h-3" />}
-                >
-                  <span>Pegar Coords</span>
-                </Button>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-3 gap-2">
-              <UnifiedCoordinateInput
-                lat={siteA.lat}
-                lon={siteA.lon}
-                onApplyCoords={(lat, lon) => handleSiteCoordsChange('A', lat, lon)}
-                containerClassName="col-span-2"
-              />
-              <NumberStepper
-                label="Altura Torre (m)"
-                layout="split"
-                value={siteA.height_m}
-                min={1}
-                max={300}
-                step={1}
-                decrementTitle="Bajar 1 m"
-                incrementTitle="Subir 1 m"
-                onChange={(val) => setSiteA({ height_m: val })}
-              />
-            </div>
-          </div>
-
-          <div className="bg-white dark:bg-slate-950/70 border border-gray-200 dark:border-slate-800 rounded-xl p-3 flex flex-col gap-2 shadow-sm">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2 flex-1 mr-2">
-                <span className="w-5 h-5 rounded-full bg-rose-600 text-white text-[11px] font-bold flex items-center justify-center shrink-0">
-                  {destLetter}
-                </span>
-                <Input
-                  type="text"
-                  variant="ghost"
-                  value={siteB.name}
-                  onChange={(e) => setSiteB({ name: e.target.value })}
-                  placeholder={`Nombre Nodo ${destLetter} (ej. Sede Remota)`}
-                  className="focus:border-rose-600"
-                />
-              </div>
-
-              <div className="flex items-center gap-1.5 shrink-0">
-                <Button
-                  variant="secondary"
-                  size="xs"
-                  onClick={() => handleCopyCoords(siteB.lat, siteB.lon, 'PTP_B')}
-                  disabled={siteB.lat === null || siteB.lon === null}
-                  leftIcon={
-                    copiedTarget === 'PTP_B' ? (
-                      <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
-                    ) : (
-                      <Copy className="w-3 h-3" />
-                    )
-                  }
-                  title={
-                    siteB.lat !== null && siteB.lon !== null
-                      ? 'Copiar coordenadas al portapapeles'
-                      : 'Sin coordenadas para copiar'
-                  }
-                >
-                  <span>{copiedTarget === 'PTP_B' ? 'Copiado' : 'Copiar Coords'}</span>
-                </Button>
-
-                <Button
-                  variant="secondary"
-                  size="xs"
-                  onClick={() => openPasteModal({ kind: 'PTP_B', label: `Sitio ${destLetter}` })}
-                  leftIcon={<ClipboardPaste className="w-3 h-3" />}
-                >
-                  <span>Pegar Coords</span>
-                </Button>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-3 gap-2">
-              <UnifiedCoordinateInput
-                lat={siteB.lat}
-                lon={siteB.lon}
-                onApplyCoords={(lat, lon) => handleSiteCoordsChange('B', lat, lon)}
-                containerClassName="col-span-2"
-              />
-              <NumberStepper
-                label="Altura Torre (m)"
-                layout="split"
-                value={siteB.height_m}
-                min={1}
-                max={300}
-                step={1}
-                decrementTitle="Bajar 1 m"
-                incrementTitle="Subir 1 m"
-                onChange={(val) => setSiteB({ height_m: val })}
-              />
-            </div>
-          </div>
-        </div>
+        <Button
+          variant="ghost"
+          size="xs"
+          onClick={() => openPasteModal({ kind: targetId, label: `Sitio ${letter}` })}
+          className="h-7 w-7 p-0"
+          title={`Pegar coordenadas (decimal o DMS) en Sitio ${letter}`}
+        >
+          <ClipboardPaste className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
+        </Button>
       </div>
-    </>
+
+      <div className="flex items-center gap-1 shrink-0 pl-1 border-l border-slate-200 dark:border-slate-800">
+        <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500 hidden md:inline">
+          Torre
+        </span>
+        <NumberStepper
+          compact
+          unit="m"
+          value={site.height_m}
+          min={1}
+          max={300}
+          step={1}
+          decrementTitle="Bajar 1 m"
+          incrementTitle="Subir 1 m"
+          onChange={onChangeHeight}
+          containerClassName="w-[96px]"
+        />
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="max-w-[1920px] mx-auto px-3 py-1.5">
+      <div className="grid grid-cols-1 xl:grid-cols-2 gap-2">
+        {renderSiteRow(
+          siteA,
+          originLetter,
+          'A',
+          'PTP_A',
+          'bg-blue-600 dark:bg-sky-600',
+          (name) => setSiteA({ name }),
+          (height_m) => setSiteA({ height_m })
+        )}
+        {renderSiteRow(
+          siteB,
+          destLetter,
+          'B',
+          'PTP_B',
+          'bg-rose-600',
+          (name) => setSiteB({ name }),
+          (height_m) => setSiteB({ height_m })
+        )}
+      </div>
+    </div>
   );
 };

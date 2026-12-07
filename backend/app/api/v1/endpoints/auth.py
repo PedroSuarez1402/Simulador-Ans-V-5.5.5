@@ -261,9 +261,13 @@ def login_with_email_and_password(
 def get_me(
     user_and_claims: Tuple[User, Dict[str, Any]] = Depends(get_current_user_and_claims),
 ) -> UserPublic:
-    """Valida el JWT actual y devuelve la información del empleado logueado."""
+    """Valida el JWT SSO actual y devuelve el usuario local sincronizado junto con sus permisos."""
     user, claims = user_and_claims
-    return to_user_public(user, auth_method=str(claims.get("auth_method", "password")))
+    public_user = to_user_public(user, auth_method=str(claims.get("auth_method", "password")))
+    raw_perms = claims.get("permissions")
+    if isinstance(raw_perms, list):
+        public_user.permissions = [str(p) for p in raw_perms]
+    return public_user
 
 
 @router.post(

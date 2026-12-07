@@ -334,9 +334,9 @@ def test_database_engine_args_normalization():
     """Verifica que get_engine_args configure exclusivamente el motor MySQL con su connection pooling."""
     active_url, kwargs = get_engine_args()
 
-    # Debe ser dialecto MySQL con driver pymysql
+    # Debe ser dialecto MySQL con driver pymysql sobre el esquema aislado ans_radio
     assert active_url.startswith("mysql+pymysql://")
-    assert "anslinks_v2" in active_url
+    assert "ans_radio" in active_url
 
     # En MySQL debe configurar el pool de alto rendimiento
     assert "pool_size" in kwargs

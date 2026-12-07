@@ -86,7 +86,13 @@ class ProjectBase(SQLModel):
         description="Pérdidas adicionales contempladas (conectores, jumpers, etc.) en dB",
     )
 
-    # Claves foráneas para equipamiento seleccionado
+    # Claves foráneas para equipamiento seleccionado y propietario local
+    user_id: Optional[int] = Field(
+        default=None,
+        foreign_key="users.id",
+        index=True,
+        description="ID del usuario propietario local sincronizado con ans-core",
+    )
     radio_id: Optional[int] = Field(
         default=None,
         foreign_key="radios.id",

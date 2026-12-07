@@ -196,7 +196,10 @@ export function reattachDetachedProfile(): void {
  */
 export function openDetachedWorkspace(mode: DetachedWorkspaceMode): void {
   if (typeof window === 'undefined') return;
-  const targetUrl = `${window.location.origin}/?detached=${mode}`;
+  const rawBase = import.meta.env.BASE_URL || '/';
+  const leadingBase = rawBase.startsWith('/') ? rawBase : `/${rawBase}`;
+  const basePath = leadingBase.endsWith('/') ? leadingBase : `${leadingBase}/`;
+  const targetUrl = `${window.location.origin}${basePath}?detached=${mode}`;
   const screenRef = window.screen as ExtendedScreen | undefined;
 
   const availWidth = screenRef?.availWidth || 1280;

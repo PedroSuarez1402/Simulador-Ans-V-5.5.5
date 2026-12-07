@@ -5,6 +5,8 @@ from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlmodel import Session, col, or_, select
 from app.core.database import get_session
+from app.core.security import require_permission
+from app.domain.permissions import RADIO_CATALOG_MANAGE, RADIO_MODULE_ACCESS
 from app.infrastructure.database.models.radio import Radio
 from app.api.v1.schemas.radio import RadioCreate, RadioRead, RadioUpdate
 
@@ -16,6 +18,7 @@ router = APIRouter()
     response_model=List[RadioRead],
     summary="Listar radios",
     description="Obtiene el catálogo de radios registrados con soporte para paginación y filtros.",
+    dependencies=[Depends(require_permission(RADIO_MODULE_ACCESS))],
 )
 def list_radios(
     skip: int = Query(0, ge=0, description="Número de registros a omitir (offset)"),
@@ -50,6 +53,7 @@ def list_radios(
     status_code=status.HTTP_201_CREATED,
     summary="Crear radio",
     description="Registra un nuevo radio en la base de datos.",
+    dependencies=[Depends(require_permission(RADIO_CATALOG_MANAGE))],
 )
 def create_radio(
     radio_in: RadioCreate,
@@ -76,6 +80,7 @@ def create_radio(
     response_model=RadioRead,
     summary="Obtener radio por ID",
     description="Retorna el detalle técnico completo de un radio por su clave primaria.",
+    dependencies=[Depends(require_permission(RADIO_MODULE_ACCESS))],
 )
 def get_radio(
     radio_id: int,
@@ -96,6 +101,14 @@ def get_radio(
     response_model=RadioRead,
     summary="Actualizar radio",
     description="Actualiza parcial o totalmente las propiedades de un radio existente.",
+    dependencies=[Depends(require_permission(RADIO_CATALOG_MANAGE))],
+)
+@router.patch(
+    "/{radio_id}",
+    response_model=RadioRead,
+    summary="Actualizar parcialmente radio",
+    description="Actualiza parcialmente las propiedades de un radio existente.",
+    dependencies=[Depends(require_permission(RADIO_CATALOG_MANAGE))],
 )
 def update_radio(
     radio_id: int,
@@ -137,6 +150,7 @@ def update_radio(
     status_code=status.HTTP_200_OK,
     summary="Eliminar radio",
     description="Elimina un radio del catálogo por su ID.",
+    dependencies=[Depends(require_permission(RADIO_CATALOG_MANAGE))],
 )
 def delete_radio(
     radio_id: int,

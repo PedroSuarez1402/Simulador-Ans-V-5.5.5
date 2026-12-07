@@ -1,20 +1,23 @@
-"""Pruebas integrales de Autenticación Híbrida Corporativa (Google OIDC + Contraseña Local).
+"""Pruebas integrales de SSO RS256 (`ans-core`), RBAC por permisos y JIT Shadow Sync.
 
 Verifica:
-1. Bloqueo con HTTP 401 en todos los endpoints protegidos de la calculadora sin token JWT.
-2. Consulta pública de dominios permitidos en /api/v1/auth/config.
-3. Rechazo estricto de correos personales o externos (@gmail.com, @hotmail.com).
-4. Aprovisionamiento automático (JIT) con Google OAuth para @anscomunicaciones.com.co y @ansenergia.com.co,
-   enriquecimiento con directorio de Grupo ANS y entrega de JWT en fragmento #auth_token=.
-5. Configuración de contraseña en el primer ingreso (POST /api/v1/auth/set-password).
-6. Inicio de sesión tradicional con correo corporativo + contraseña (POST /api/v1/auth/login).
-7. Cambio seguro de contraseña exigiendo current_password en sesiones tradicionales.
-8. Consulta de perfil autenticado (GET /api/v1/auth/me) y verificación CSRF OAuth state.
+1. Primitivos criptográficos locales (`scrypt`) y endpoint público `/api/v1/auth/config`.
+2. Bloqueo HTTP 401 sin token, con token expirado, `iss != ans-core`, algoritmo `HS256` o firma inválida.
+3. Autenticación válida vía cookie HttpOnly `ans_access_token` y `Authorization: Bearer <token>`.
+4. Refresco automático de llave pública RSA ante rotación de `ans-core` (`/auth/public-key`).
+5. Resolución de permisos con micro-caché de 5s + deduplicación single-flight y vía Redis (`rbac:role:{id}` + `ans:rbac:invalidated`).
+6. JIT Shadow Sync por `email` preservando `id` histórico en MySQL `ans_radio.users`.
+7. Control granular HTTP 403 por permiso (`radio.module.access`, `radio.catalog.manage`, `radio.reports.export`).
 """
 
+from concurrent.futures import ThreadPoolExecutor
+import json
+import socket
 import sys
+import threading
+import time
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 backend_dir = Path(__file__).resolve().parent.parent
 if str(backend_dir) not in sys.path:
@@ -28,26 +31,40 @@ from app.core.database import engine
 from app.core.security import (
     create_access_token,
     create_oauth_state_token,
-    decode_access_token,
     hash_password,
+    reset_sso_security_caches,
     verify_oauth_state_token,
     verify_password,
 )
-from app.main import app
+from app.domain.permissions import (
+    RADIO_CATALOG_MANAGE,
+    RADIO_MODULE_ACCESS,
+    RADIO_REPORTS_EXPORT,
+)
 from app.infrastructure.database.models.user import User
-from app.use_cases.auth.auth_use_case import upsert_google_user, validate_corporate_domain
-
+from app.infrastructure.security.core_jwt_verifier import CoreJwtVerificationError, CoreJwtVerifier
+from app.infrastructure.security.core_permission_resolver import CorePermissionResolver
+from app.main import app
+from tests.sso_test_helpers import (
+    configure_test_sso,
+    generate_test_rsa_keypair,
+    make_test_claims,
+    sign_test_rs256_token,
+)
 
 TEST_EMAILS = [
     "ingeniero.prueba@anscomunicaciones.com.co",
-    "especialista.energia@ansenergia.com.co",
-    "callback.oauth@anscomunicaciones.com.co",
+    "jit.existente@anscomunicaciones.com.co",
+    "jit.nuevo@ansenergia.com.co",
+    "solo.lectura@anscomunicaciones.com.co",
+    "sin.modulo@anscomunicaciones.com.co",
 ]
 
 
 @pytest.fixture
 def clean_test_users():
     """Garantiza limpieza previa y posterior de usuarios efímeros en MySQL."""
+    reset_sso_security_caches()
     with Session(engine) as session:
         for email in TEST_EMAILS:
             existing = session.exec(select(User).where(User.email == email)).first()
@@ -57,6 +74,7 @@ def clean_test_users():
 
     yield
 
+    reset_sso_security_caches()
     with Session(engine) as session:
         for email in TEST_EMAILS:
             existing = session.exec(select(User).where(User.email == email)).first()
@@ -78,26 +96,6 @@ def test_password_scrypt_and_oauth_state_primitives():
     assert decoded["origin"] == "http://localhost:5173"
 
 
-def test_calculator_endpoints_require_jwt_authentication():
-    """Verifica que los endpoints de catálogo, dosel y RF rechacen peticiones anónimas con HTTP 401."""
-    with TestClient(app) as client:
-        assert client.get("/api/v1/radios/").status_code == 401
-        assert client.get("/api/v1/antennas/").status_code == 401
-        assert client.get("/api/v1/canopy/cache/stats").status_code == 401
-        assert client.post(
-            "/api/v1/rf/budget",
-            json={
-                "distancia_km": 10.0,
-                "frecuencia_ghz": 5.8,
-                "potencia_tx_dbm": 24.0,
-                "ganancia_antena_a_dbi": 30.0,
-                "ganancia_antena_b_dbi": 30.0,
-                "perdidas_adicionales_db": 2.0,
-                "sensibilidad_rx_dbm": -85.0,
-            },
-        ).status_code == 401
-
-
 def test_public_auth_config_endpoint():
     """Verifica que /api/v1/auth/config sea público y exponga los dominios corporativos."""
     with TestClient(app) as client:
@@ -109,236 +107,366 @@ def test_public_auth_config_endpoint():
         assert isinstance(body["google_enabled"], bool)
 
 
-def test_personal_email_domains_are_strictly_rejected():
-    """Asegura que cuentas externas como @gmail.com sean rechazadas en dominio, login y callback OAuth."""
-    with pytest.raises(PermissionError, match="Acceso restringido"):
-        validate_corporate_domain("usuario.personal@gmail.com")
+def test_endpoints_reject_missing_and_invalid_rs256_tokens_with_401():
+    """Verifica rechazo HTTP 401 sin sesión, con HS256 legado, firma inválida, iss inválido o expirado."""
+    priv_valid, pub_valid = generate_test_rsa_keypair()
+    priv_other, _ = generate_test_rsa_keypair()
 
     with TestClient(app) as client:
-        # Intento de login tradicional con correo @gmail.com -> 403 Forbidden
-        res_login = client.post(
-            "/api/v1/auth/login",
-            json={"email": "externo@gmail.com", "password": "Password123!"},
+        # 1. Sin token ni cookie
+        assert client.get("/api/v1/auth/me").status_code == 401
+        assert client.get("/api/v1/radios/").status_code == 401
+        assert client.get("/api/v1/antennas/").status_code == 401
+        assert client.get("/api/v1/canopy/cache/stats").status_code == 401
+        assert (
+            client.post(
+                "/api/v1/rf/budget",
+                json={
+                    "distancia_km": 10.0,
+                    "frecuencia_ghz": 5.8,
+                    "potencia_tx_dbm": 24.0,
+                    "ganancia_antena_a_dbi": 30.0,
+                    "ganancia_antena_b_dbi": 30.0,
+                    "perdidas_adicionales_db": 2.0,
+                    "sensibilidad_rx_dbm": -85.0,
+                },
+            ).status_code
+            == 401
         )
-        assert res_login.status_code == 403
-        assert "restringido" in res_login.json()["detail"].lower()
 
-        # Intento vía callback OAuth con cuenta personal @gmail.com -> Redirección con auth_error
-        state = create_oauth_state_token(frontend_origin="http://localhost:5173")
-        with patch(
-            "app.api.v1.endpoints.auth.exchange_google_code_for_profile",
-            return_value={
-                "sub": "google-personal-999",
-                "email": "intruso@gmail.com",
-                "email_verified": True,
-                "name": "Usuario Externo",
-                "picture": "https://lh3.googleusercontent.com/a/fake",
-            },
-        ):
-            res_cb = client.get(
-                f"/api/v1/auth/google/callback?code=fake_code&state={state}",
-                follow_redirects=False,
+    with configure_test_sso([RADIO_MODULE_ACCESS]) as (_t, _pk, _pub):
+        from app.core.security import get_sso_jwt_verifier
+
+        get_sso_jwt_verifier().set_public_key_for_testing(pub_valid, issuer="ans-core")
+
+        expired_token = sign_test_rs256_token(
+            priv_valid, expires_in_seconds=-60, permissions=[RADIO_MODULE_ACCESS]
+        )
+        wrong_iss_token = sign_test_rs256_token(
+            priv_valid, issuer="otro-emisor", permissions=[RADIO_MODULE_ACCESS]
+        )
+        wrong_sig_token = sign_test_rs256_token(
+            priv_other, permissions=[RADIO_MODULE_ACCESS]
+        )
+        legacy_hs256_token = create_access_token(
+            user_id=999, email="qa@anscomunicaciones.com.co"
+        )
+
+        with TestClient(app) as client:
+            for bad_token in (expired_token, wrong_iss_token, wrong_sig_token, legacy_hs256_token):
+                res = client.get(
+                    "/api/v1/radios/",
+                    headers={"Authorization": f"Bearer {bad_token}"},
+                )
+                assert res.status_code == 401
+
+
+def test_core_jwt_verifier_refreshes_public_key_on_rotation():
+    """Verifica cacheo y refresco automático de llave pública RSA al rotar `ans-core`."""
+    priv_1, pub_1 = generate_test_rsa_keypair()
+    priv_2, pub_2 = generate_test_rsa_keypair()
+
+    token_1 = sign_test_rs256_token(priv_1, permissions=[RADIO_MODULE_ACCESS])
+    token_2 = sign_test_rs256_token(priv_2, permissions=[RADIO_MODULE_ACCESS])
+
+    responses = [
+        MagicMock(status_code=200, json=lambda: {"publicKey": pub_1, "issuer": "ans-core"}),
+        MagicMock(status_code=200, json=lambda: {"publicKey": pub_2, "issuer": "ans-core"}),
+    ]
+
+    verifier = CoreJwtVerifier(core_api_url="http://localhost:4100/api/core")
+    with patch("app.infrastructure.security.core_jwt_verifier.httpx.Client") as mock_client_cls:
+        mock_client = mock_client_cls.return_value.__enter__.return_value
+        mock_client.get.side_effect = responses
+
+        claims_1 = verifier.verify_access_token(token_1)
+        assert claims_1.email == "qa.radio@anscomunicaciones.com.co"
+        assert mock_client.get.call_count == 1
+
+        # Token firmado con llave nueva fuerza refresco automático una sola vez
+        claims_2 = verifier.verify_access_token(token_2)
+        assert claims_2.email == "qa.radio@anscomunicaciones.com.co"
+        assert mock_client.get.call_count == 2
+
+    with pytest.raises(CoreJwtVerificationError):
+        verifier.verify_access_token("not.a.jwt")
+
+
+def test_sso_cookie_bearer_and_jit_shadow_sync_preserves_user_id(clean_test_users):
+    """Valida cookie `ans_access_token`, Bearer, `/auth/me` y preservación de `user.id` en JIT sync."""
+    existing_email = "jit.existente@anscomunicaciones.com.co"
+    new_email = "jit.nuevo@ansenergia.com.co"
+
+    with Session(engine) as session:
+        preexisting = User(
+            email=existing_email,
+            nombre="Nombre Anterior",
+            is_active=True,
+        )
+        session.add(preexisting)
+        session.commit()
+        session.refresh(preexisting)
+        preserved_id = preexisting.id
+        assert preserved_id is not None
+
+    # 1. Cookie HttpOnly `ans_access_token` sincroniza sin cambiar el ID histórico
+    with configure_test_sso(
+        [RADIO_MODULE_ACCESS],
+        email=existing_email,
+        sub="core-existing-uuid",
+        full_name="Nombre Actualizado Core",
+    ) as (token, _pk, _pub):
+        with TestClient(app) as client:
+            client.cookies.set("ans_access_token", token)
+            me_res = client.get("/api/v1/auth/me")
+            assert me_res.status_code == 200
+            body = me_res.json()
+            assert body["id"] == preserved_id
+            assert body["email"] == existing_email
+            assert body["nombre"] == "Nombre Actualizado Core"
+            assert body["permissions"] == [RADIO_MODULE_ACCESS]
+
+    # 2. Bearer para usuario nuevo en `ans-core` crea su registro espejo en `ans_radio.users`
+    with configure_test_sso(
+        [RADIO_MODULE_ACCESS, RADIO_REPORTS_EXPORT],
+        email=new_email,
+        sub="core-new-uuid",
+        full_name="Nuevo Ingeniero Energía",
+    ) as (token_new, _pk, _pub):
+        with TestClient(app) as client:
+            me_res = client.get(
+                "/api/v1/auth/me",
+                headers={"Authorization": f"Bearer {token_new}"},
             )
-            assert res_cb.status_code == 302
-            location = res_cb.headers["location"]
-            assert "auth_error=" in location
-            assert "auth_token=" not in location
+            assert me_res.status_code == 200
+            assert me_res.json()["email"] == new_email
+
+        with Session(engine) as session:
+            synced = session.exec(select(User).where(User.email == new_email)).first()
+            assert synced is not None
+            assert synced.nombre == "Nuevo Ingeniero Energía"
 
 
-def test_hybrid_google_jit_first_time_password_and_traditional_login(clean_test_users):
-    """Prueba de extremo a extremo el ciclo completo:
-    1. Primer ingreso con Google (@anscomunicaciones.com.co y @ansenergia.com.co) -> has_password=False
-    2. Enriquecimiento con Directorio Grupo ANS
-    3. Creación de contraseña local en /api/v1/auth/set-password -> has_password=True
-    4. Login directo tradicional con correo + contraseña en /api/v1/auth/login
-    5. Uso del JWT resultante en endpoints protegidos de la calculadora
-    """
-    mock_dir_info = {
-        "email": "ingeniero.prueba@anscomunicaciones.com.co",
-        "nombre": "Ing. Carlos Andrés Gómez",
-        "foto_url": "https://lh3.googleusercontent.com/a/carlos-ans",
-        "cargo": "Ingeniero de Diseño RF",
-        "suspended": False,
+def test_rbac_permissions_403_and_200_matrix(clean_test_users):
+    """Valida autorización estrictamente por permisos (`module.access`, `catalog.manage`, `reports.export`)."""
+    report_payload = {
+        "project_name": "Enlace RBAC Test",
+        "site_a_name": "Sitio A",
+        "lat_a": 4.91714,
+        "lon_a": -73.94213,
+        "height_a_m": 20.0,
+        "site_b_name": "Sitio B",
+        "lat_b": 5.03668,
+        "lon_b": -73.98858,
+        "height_b_m": 25.0,
+        "frecuencia_ghz": 5.8,
+        "ancho_canal_mhz": 20,
+        "potencia_tx_dbm": 24.0,
+        "perdidas_adicionales_db": 2.0,
+        "puntos": [],
+        "bom_items": [],
+    }
+    rf_payload = {
+        "distancia_km": 12.0,
+        "frecuencia_ghz": 5.8,
+        "potencia_tx_dbm": 24.0,
+        "ganancia_antena_a_dbi": 30.0,
+        "ganancia_antena_b_dbi": 30.0,
+        "perdidas_adicionales_db": 2.0,
+        "sensibilidad_rx_dbm": -86.0,
     }
 
-    with patch("app.use_cases.auth.auth_use_case.fetch_directory_user_info", return_value=mock_dir_info):
-        with Session(engine) as session:
-            # 1A. Usuario de @anscomunicaciones.com.co
-            user_com = upsert_google_user(
-                session,
-                {
-                    "sub": "google-sub-ans-001",
-                    "email": "ingeniero.prueba@anscomunicaciones.com.co",
-                    "email_verified": True,
-                    "name": "",
-                    "picture": None,
-                },
-            )
-            assert user_com.id is not None
-            assert user_com.nombre == "Ing. Carlos Andrés Gómez"
-            assert user_com.cargo == "Ingeniero de Diseño RF"
-            assert user_com.password_hash is None
-            google_jwt = create_access_token(
-                user_id=user_com.id,
-                email=user_com.email,
-                auth_method="google",
-            )
-
-            # 1B. Usuario de @ansenergia.com.co
-            user_ene = upsert_google_user(
-                session,
-                {
-                    "sub": "google-sub-ans-002",
-                    "email": "especialista.energia@ansenergia.com.co",
-                    "email_verified": True,
-                    "name": "Ing. Laura Martínez",
-                    "picture": "https://lh3.googleusercontent.com/a/laura-ans",
-                },
-            )
-            assert user_ene.id is not None
-            assert user_ene.email == "especialista.energia@ansenergia.com.co"
-
-    with TestClient(app) as client:
-        # 2. Verificar /auth/me tras primer ingreso con Google (has_password debe ser False)
-        me_before = client.get(
-            "/api/v1/auth/me",
-            headers={"Authorization": f"Bearer {google_jwt}"},
-        )
-        assert me_before.status_code == 200
-        assert me_before.json()["has_password"] is False
-        assert me_before.json()["auth_method"] == "google"
-
-        # 3. Intentar login tradicional ANTES de crear contraseña -> 401
-        login_before = client.post(
-            "/api/v1/auth/login",
-            json={
-                "email": "ingeniero.prueba@anscomunicaciones.com.co",
-                "password": "MiPasswordRF2026!",
-            },
-        )
-        assert login_before.status_code == 401
-
-        # 4. Configurar contraseña local por primera vez usando la sesión Google
-        set_pw_res = client.post(
-            "/api/v1/auth/set-password",
-            headers={"Authorization": f"Bearer {google_jwt}"},
-            json={
-                "password": "MiPasswordRF2026!",
-                "confirm_password": "MiPasswordRF2026!",
-            },
-        )
-        assert set_pw_res.status_code == 200
-        set_pw_data = set_pw_res.json()
-        assert set_pw_data["requires_password_setup"] is False
-        assert set_pw_data["user"]["has_password"] is True
-
-        # 5. Iniciar sesión tradicional con contraseña incorrecta -> 401
-        bad_login = client.post(
-            "/api/v1/auth/login",
-            json={
-                "email": "ingeniero.prueba@anscomunicaciones.com.co",
-                "password": "ClaveErronea999",
-            },
-        )
-        assert bad_login.status_code == 401
-
-        # 6. Iniciar sesión tradicional con contraseña correcta -> 200 + JWT propio
-        good_login = client.post(
-            "/api/v1/auth/login",
-            json={
-                "email": "ingeniero.prueba@anscomunicaciones.com.co",
-                "password": "MiPasswordRF2026!",
-            },
-        )
-        assert good_login.status_code == 200
-        login_payload = good_login.json()
-        pw_jwt = login_payload["access_token"]
-        assert login_payload["auth_method"] == "password"
-        assert login_payload["user"]["email"] == "ingeniero.prueba@anscomunicaciones.com.co"
-        assert login_payload["user"]["has_password"] is True
-
-        # 7. En sesión por contraseña, cambiar contraseña SIN current_password debe fallar con 400
-        change_without_current = client.post(
-            "/api/v1/auth/set-password",
-            headers={"Authorization": f"Bearer {pw_jwt}"},
-            json={
-                "password": "NuevaPasswordRF2027!",
-                "confirm_password": "NuevaPasswordRF2027!",
-            },
-        )
-        assert change_without_current.status_code == 400
-
-        # 8. Con current_password válido, actualiza exitosamente
-        change_with_current = client.post(
-            "/api/v1/auth/set-password",
-            headers={"Authorization": f"Bearer {pw_jwt}"},
-            json={
-                "current_password": "MiPasswordRF2026!",
-                "password": "NuevaPasswordRF2027!",
-                "confirm_password": "NuevaPasswordRF2027!",
-            },
-        )
-        assert change_with_current.status_code == 200
-        final_jwt = change_with_current.json()["access_token"]
-
-        # 9. Consultar endpoint protegido de la calculadora con el JWT emitido
-        radios_res = client.get(
-            "/api/v1/radios/",
-            headers={"Authorization": f"Bearer {final_jwt}"},
-        )
-        assert radios_res.status_code == 200
-        assert isinstance(radios_res.json(), list)
-
-
-def test_google_oauth_callback_redirects_with_hash_token(clean_test_users):
-    """Verifica que /api/v1/auth/google/callback entregue el JWT en #auth_token= tras validar cuenta corporativa."""
-    state = create_oauth_state_token(frontend_origin="http://localhost:5173")
-
-    with (
-        patch(
-            "app.api.v1.endpoints.auth.exchange_google_code_for_profile",
-            return_value={
-                "sub": "google-cb-777",
-                "email": "callback.oauth@anscomunicaciones.com.co",
-                "email_verified": True,
-                "name": "Ing. Prueba Callback",
-                "picture": "https://lh3.googleusercontent.com/a/cb",
-            },
-        ),
-        patch("app.use_cases.auth.auth_use_case.fetch_directory_user_info", return_value={}),
-    ):
+    # Caso A: Usuario autenticado SIN radio.module.access -> 403 en rutas operativas y lectura catálogo
+    with configure_test_sso([], email="sin.modulo@anscomunicaciones.com.co") as (token, _pk, _pub):
+        headers = {"Authorization": f"Bearer {token}"}
         with TestClient(app) as client:
-            res = client.get(
-                f"/api/v1/auth/google/callback?code=valid_temp_code&state={state}",
-                follow_redirects=False,
+            assert client.get("/api/v1/radios/", headers=headers).status_code == 403
+            assert client.get("/api/v1/antennas/", headers=headers).status_code == 403
+            assert client.post("/api/v1/rf/budget", json=rf_payload, headers=headers).status_code == 403
+            assert client.post("/api/v1/report/installation-pdf", json=report_payload, headers=headers).status_code == 403
+
+    # Caso B: Usuario solo con radio.module.access -> 200 lectura/cálculo, 403 catálogo manage y export
+    with configure_test_sso(
+        [RADIO_MODULE_ACCESS],
+        email="solo.lectura@anscomunicaciones.com.co",
+    ) as (token, _pk, _pub):
+        headers = {"Authorization": f"Bearer {token}"}
+        with TestClient(app) as client:
+            assert client.get("/api/v1/radios/", headers=headers).status_code == 200
+            assert client.get("/api/v1/antennas/", headers=headers).status_code == 200
+            assert client.get("/api/v1/catalog/summary", headers=headers).status_code == 200
+            assert client.post("/api/v1/rf/budget", json=rf_payload, headers=headers).status_code == 200
+
+            # Bloqueo gestión catálogo
+            assert (
+                client.post(
+                    "/api/v1/radios/",
+                    json={"fabricante": "Test", "modelo": "Blocked-Radio"},
+                    headers=headers,
+                ).status_code
+                == 403
             )
-            assert res.status_code == 302
-            location = res.headers["location"]
-            assert location.startswith("http://localhost:5173/#auth_token=")
-            token = location.split("#auth_token=", 1)[1]
-            claims = decode_access_token(token)
-            assert claims["email"] == "callback.oauth@anscomunicaciones.com.co"
-            assert claims["auth_method"] == "google"
+            assert client.put("/api/v1/radios/1", json={"tx_power_dbm": 25.0}, headers=headers).status_code == 403
+            assert client.patch("/api/v1/radios/1", json={"tx_power_dbm": 25.0}, headers=headers).status_code == 403
+            assert client.delete("/api/v1/radios/1", headers=headers).status_code == 403
+            assert (
+                client.post(
+                    "/api/v1/antennas/",
+                    json={"fabricante": "Test", "modelo": "Blocked-Ant", "ganancia_dbi": 30.0},
+                    headers=headers,
+                ).status_code
+                == 403
+            )
+            assert client.post("/api/v1/catalog/seed", headers=headers).status_code == 403
+            assert (
+                client.post(
+                    "/api/v1/catalog/parse-pdf?kind=radios",
+                    files={"file": ("test.pdf", b"%PDF-1.4", "application/pdf")},
+                    headers=headers,
+                ).status_code
+                == 403
+            )
+
+            # Bloqueo exportación PDF / KMZ
+            assert client.post("/api/v1/report/installation-pdf", json=report_payload, headers=headers).status_code == 403
+            assert client.post("/api/v1/report/kmz", json=report_payload, headers=headers).status_code == 403
+
+    # Caso C: Usuario con radio.module.access + radio.reports.export -> 200 en PDF y KMZ
+    with configure_test_sso(
+        [RADIO_MODULE_ACCESS, RADIO_REPORTS_EXPORT],
+        email="ingeniero.prueba@anscomunicaciones.com.co",
+    ) as (token, _pk, _pub):
+        headers = {"Authorization": f"Bearer {token}"}
+        with TestClient(app) as client:
+            pdf_res = client.post("/api/v1/report/installation-pdf", json=report_payload, headers=headers)
+            assert pdf_res.status_code == 200
+            assert pdf_res.content.startswith(b"%PDF-")
+
+            kmz_res = client.post("/api/v1/report/kmz", json=report_payload, headers=headers)
+            assert kmz_res.status_code == 200
 
 
-def test_dynamic_redirect_uri_resolution_local_and_demo():
-    """Verifica que /api/v1/auth/google/login adapte dinámicamente redirect_uri para local y demo."""
-    with TestClient(app) as client:
-        # Caso 1: Desarrollo local (localhost:5173)
-        res_local = client.get(
-            "/api/v1/auth/google/login?origin=http://localhost:5173",
-            follow_redirects=False,
+def test_permission_resolver_single_flight_and_micro_cache():
+    """Verifica micro-caché de 5s y deduplicación single-flight bajo concurrencia sin Redis."""
+    resolver = CorePermissionResolver(
+        redis_url="",
+        core_api_url="http://localhost:4100/api/core",
+        http_cache_ttl_seconds=5.0,
+    )
+    claims = make_test_claims(sub="concurrent-user-1", permissions=[RADIO_MODULE_ACCESS])
+
+    call_count = 0
+    call_lock = threading.Lock()
+
+    def _fake_get(*_args, **_kwargs):
+        nonlocal call_count
+        with call_lock:
+            call_count += 1
+        time.sleep(0.05)
+        return MagicMock(
+            status_code=200,
+            json=lambda: {
+                "user": {"id": "concurrent-user-1", "fullName": "Tester", "status": True},
+                "permissions": [RADIO_MODULE_ACCESS, RADIO_REPORTS_EXPORT],
+            },
         )
-        assert res_local.status_code == 302
-        loc_local = res_local.headers["location"]
-        assert "redirect_uri=http%3A%2F%2Flocalhost%3A8000%2Fapi%2Fv1%2Fauth%2Fgoogle%2Fcallback" in loc_local
 
-        # Caso 2: Demo / Servidor de producción (demoradioenlace.grupoans.com.co)
-        res_demo = client.get(
-            "/api/v1/auth/google/login?origin=https://demoradioenlace.grupoans.com.co",
-            headers={"host": "demoradioenlace.grupoans.com.co", "x-forwarded-proto": "https"},
-            follow_redirects=False,
-        )
-        assert res_demo.status_code == 302
-        loc_demo = res_demo.headers["location"]
-        assert "redirect_uri=https%3A%2F%2Fdemoradioenlace.grupoans.com.co%2Fapi%2Fv1%2Fauth%2Fgoogle%2Fcallback" in loc_demo
+    with patch("app.infrastructure.security.core_permission_resolver.httpx.Client") as mock_client_cls:
+        mock_client_cls.return_value.__enter__.return_value.get.side_effect = _fake_get
+
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            results = list(
+                pool.map(lambda _: resolver.resolve_access(claims, "token-xyz"), range(8))
+            )
+
+        assert call_count == 1
+        assert all(r.permissions == (RADIO_MODULE_ACCESS, RADIO_REPORTS_EXPORT) for r in results)
+
+        # Nueva llamada dentro de los 5s reutiliza la micro-caché sin golpear a ans-core
+        cached_res = resolver.resolve_access(claims, "token-xyz")
+        assert call_count == 1
+        assert RADIO_REPORTS_EXPORT in cached_res.permissions
+
+
+def test_permission_resolver_redis_role_and_inactive_role():
+    """Verifica lectura de `rbac:role:{id}` desde Redis y retorno `[]` si el rol está inactivo."""
+    role_store = {
+        "rbac:role:2": json.dumps({"status": True, "permissions": [RADIO_MODULE_ACCESS]}),
+        "rbac:role:9": json.dumps({"status": False, "permissions": [RADIO_MODULE_ACCESS, RADIO_CATALOG_MANAGE]}),
+    }
+    server_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    server_sock.bind(("127.0.0.1", 0))
+    server_sock.listen(5)
+    port = server_sock.getsockname()[1]
+    stop_event = threading.Event()
+
+    def _handle_conn(conn: socket.socket) -> None:
+        with conn:
+            buf = b""
+            while not stop_event.is_set():
+                try:
+                    data = conn.recv(4096)
+                except OSError:
+                    break
+                if not data:
+                    break
+                buf += data
+                while b"\r\n" in buf:
+                    if not buf.startswith(b"*"):
+                        buf = b""
+                        break
+                    lines = buf.split(b"\r\n")
+                    try:
+                        argc = int(lines[0][1:])
+                    except Exception:
+                        break
+                    if len(lines) < 1 + argc * 2 + 1:
+                        break
+                    cmd = lines[2].decode("utf-8").upper()
+                    arg1 = lines[4].decode("utf-8") if argc >= 2 else ""
+                    consumed = sum(len(x) + 2 for x in lines[: 1 + argc * 2])
+                    buf = buf[consumed:]
+
+                    if cmd == "PING":
+                        conn.sendall(b"+PONG\r\n")
+                    elif cmd == "SUBSCRIBE":
+                        chan = arg1.encode("utf-8")
+                        conn.sendall(
+                            b"*3\r\n$9\r\nsubscribe\r\n$"
+                            + str(len(chan)).encode("ascii")
+                            + b"\r\n"
+                            + chan
+                            + b"\r\n:1\r\n"
+                        )
+                    elif cmd == "GET":
+                        val = role_store.get(arg1)
+                        if val is None:
+                            conn.sendall(b"$-1\r\n")
+                        else:
+                            raw = val.encode("utf-8")
+                            conn.sendall(b"$" + str(len(raw)).encode("ascii") + b"\r\n" + raw + b"\r\n")
+
+    def _serve() -> None:
+        server_sock.settimeout(0.2)
+        while not stop_event.is_set():
+            try:
+                conn, _ = server_sock.accept()
+                threading.Thread(target=_handle_conn, args=(conn,), daemon=True).start()
+            except socket.timeout:
+                continue
+            except OSError:
+                break
+
+    thread = threading.Thread(target=_serve, daemon=True)
+    thread.start()
+    resolver = CorePermissionResolver(redis_url=f"redis://127.0.0.1:{port}/0")
+    try:
+        active_access = resolver.resolve_access(make_test_claims(role_id=2), "tok")
+        assert active_access.permissions == (RADIO_MODULE_ACCESS,)
+
+        inactive_access = resolver.resolve_access(make_test_claims(role_id=9), "tok")
+        assert inactive_access.permissions == ()
+    finally:
+        resolver.close()
+        stop_event.set()
+        server_sock.close()

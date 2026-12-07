@@ -7,6 +7,7 @@ import { Button } from './components/ui';
 import { hasValidCpeCoords, useLinkStore } from './store/useLinkStore';
 import { useAuthStore } from './store/useAuthStore';
 import { AppNavbar } from './components/AppNavbar';
+import { ModuleAccessDeniedScreen } from './components/ModuleAccessDeniedScreen';
 import { LinkHeader } from './features/sites';
 import { SiteMap } from './features/map';
 import { ProfileChart } from './features/profile';
@@ -15,16 +16,24 @@ import { ObstacleEditor } from './features/obstacles';
 import { CatalogManager } from './features/catalog';
 import { ReportModal } from './features/report';
 import { KmzImportModal } from './components/KmzImportModal';
-import { LoginPage } from './components/LoginPage';
 import { SetPasswordModal } from './components/SetPasswordModal';
 import { AppViewMode, useProjectIO } from './features/project/hooks/useProjectIO';
+import { buildPortalLoginRedirectUrl, RADIO_PERMISSIONS } from './config/suiteConfig';
 import { areAllHopsValid, hasValidSiteCoords } from './types';
 import ansLogo from './assets/ans-logo.png';
 
-// Componente raíz que coordina autenticación, vistas de simulación y modales globales
+// Componente raíz que coordina autenticación SSO, permisos RBAC, vistas de simulación y modales globales
 export const App: React.FC = () => {
-  const { user, isAuthenticated, initializing, initializeAuth, logout } = useAuthStore();
+  const {
+    user,
+    hasPermission,
+    isAuthenticated,
+    initializing,
+    initializeAuth,
+    logout,
+  } = useAuthStore();
   const { initCatalog } = useLinkStore();
+  const canAccessModule = hasPermission(RADIO_PERMISSIONS.MODULE_ACCESS);
 
   const [viewMode, setViewMode] = useState<AppViewMode>('split');
   const [isReportModalOpen, setIsReportModalOpen] = useState(false);
@@ -47,17 +56,26 @@ export const App: React.FC = () => {
     handleQuickExportKmz,
   } = useProjectIO(viewMode, setViewMode);
 
-  // Inicializa la sesión JWT/Google OAuth y escucha expiraciones 401
+  // Inicializa la sesión SSO contra ans-core y escucha expiraciones HTTP 401
   useEffect(() => {
-    initializeAuth();
-    const handleUnauthorized = () => logout();
+    void initializeAuth();
+    const handleUnauthorized = () => {
+      void logout();
+    };
     window.addEventListener('anslinks:unauthorized', handleUnauthorized);
     return () => window.removeEventListener('anslinks:unauthorized', handleUnauthorized);
   }, [initializeAuth, logout]);
 
-  // Carga el catálogo RF, sincroniza pestañas y recalcula la topología al iniciar sesión
+  // Sin doble login: si no hay sesión SSO activa, redirige limpiamente al Portal Login
   useEffect(() => {
-    if (!isAuthenticated) return;
+    if (!initializing && (!isAuthenticated || !user)) {
+      window.location.replace(buildPortalLoginRedirectUrl(window.location.href));
+    }
+  }, [initializing, isAuthenticated, user]);
+
+  // Carga el catálogo RF, sincroniza pestañas y recalcula la topología si posee radio.module.access
+  useEffect(() => {
+    if (!isAuthenticated || !canAccessModule) return;
 
     const triggerInitialRecalculate = async () => {
       await initCatalog();
@@ -89,25 +107,36 @@ export const App: React.FC = () => {
     });
 
     return cleanupSync;
-  }, [isAuthenticated, initCatalog]);
+  }, [isAuthenticated, canAccessModule, initCatalog]);
 
-  if (initializing) {
+  if (initializing || !isAuthenticated || !user) {
     return (
       <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col items-center justify-center gap-3 font-sans">
         <div className="w-13 h-13 rounded-2xl bg-white p-2 flex items-center justify-center shadow-xl border border-white/80 animate-pulse">
           <img src={ansLogo} alt="ANS Comunicaciones" className="w-full h-full object-contain" />
         </div>
-        <div className="text-sm font-bold tracking-wide text-white">ANSLINKS v2.0</div>
+        <div className="text-sm font-bold tracking-wide text-white">ANSLINKS v2.0 · Suite ANS</div>
         <div className="flex items-center gap-2 text-xs text-slate-400">
           <span className="w-3.5 h-3.5 border-2 border-sky-500 border-t-transparent rounded-full animate-spin" />
-          <span>Verificando sesión corporativa...</span>
+          <span>
+            {initializing
+              ? 'Verificando sesión corporativa Suite ANS...'
+              : 'Redirigiendo al Portal de acceso único Suite ANS...'}
+          </span>
         </div>
       </div>
     );
   }
 
-  if (!isAuthenticated || !user) {
-    return <LoginPage />;
+  if (!canAccessModule) {
+    return (
+      <ModuleAccessDeniedScreen
+        user={user}
+        onLogout={() => {
+          void logout();
+        }}
+      />
+    );
   }
 
   const detachedMode = getDetachedWorkspaceMode();
@@ -164,7 +193,7 @@ export const App: React.FC = () => {
 
       {viewMode !== 'catalog' && <LinkHeader />}
 
-      <main className="flex-1 max-w-7xl w-full mx-auto p-4 md:p-5 flex flex-col gap-5">
+      <main className="flex-1 max-w-[1920px] w-full mx-auto px-3 py-2.5 flex flex-col gap-3">
         {viewMode === 'catalog' ? (
           <CatalogManager />
         ) : (
@@ -205,7 +234,7 @@ export const App: React.FC = () => {
               ) : (
                 <>
                   {viewMode === 'split' && (
-                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-3">
                       <div className="lg:col-span-5">
                         <SiteMap />
                       </div>
@@ -230,7 +259,7 @@ export const App: React.FC = () => {
               )}
             </section>
 
-            <section className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            <section className="grid grid-cols-1 lg:grid-cols-2 gap-3">
               <EquipmentPanel />
               <ObstacleEditor />
             </section>
@@ -238,7 +267,7 @@ export const App: React.FC = () => {
         )}
       </main>
 
-      <footer className="border-t border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-950 px-6 py-3 text-xs text-slate-600 dark:text-slate-400 flex items-center justify-between">
+      <footer className="border-t border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-950 px-4 py-2 text-[11px] text-slate-600 dark:text-slate-400 flex items-center justify-between">
         <span className="font-semibold text-slate-700 dark:text-slate-400 tracking-wider">
           ANSLINKS
         </span>

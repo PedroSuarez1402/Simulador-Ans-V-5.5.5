@@ -1,6 +1,6 @@
 import React from 'react';
 import { Mouse, Navigation } from 'lucide-react';
-import { Button } from '../../../components/ui';
+import { SegmentedControl } from '../../../components/ui';
 import { WheelMode, WheelTarget } from '../hooks/useSiteMap';
 
 interface MapToolbarProps {
@@ -14,7 +14,7 @@ interface MapToolbarProps {
   destLetter: string;
 }
 
-// Barra flotante superior: resumen del enlace y selector de modo de la rueda del ratón
+// Barra flotante CAD: resumen del enlace y selector sobrio de modo de la rueda del ratón
 export const MapToolbar: React.FC<MapToolbarProps> = ({
   isPmp,
   summaryText,
@@ -26,58 +26,51 @@ export const MapToolbar: React.FC<MapToolbarProps> = ({
   destLetter,
 }) => (
   <div className="absolute top-2.5 left-2.5 right-14 z-[1000] flex flex-wrap items-center justify-between gap-2 pointer-events-none">
-    <div className="bg-white/95 dark:bg-slate-900/90 backdrop-blur-md px-3 py-1.5 rounded-lg border border-gray-200 dark:border-slate-700/80 text-xs text-gray-800 dark:text-slate-200 shadow-sm flex items-center gap-2.5 pointer-events-auto">
-      <div className="flex items-center gap-1.5 font-bold text-blue-600 dark:text-sky-400">
-        <Navigation className="w-3.5 h-3.5" />
+    <div className="bg-white/95 dark:bg-slate-900/90 backdrop-blur-md px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700/80 text-xs text-slate-800 dark:text-slate-200 shadow-2xs flex items-center gap-2 pointer-events-auto">
+      <div className="flex items-center gap-1.5 font-semibold text-slate-800 dark:text-slate-100">
+        <Navigation className="w-3.5 h-3.5 text-blue-600 dark:text-sky-400" />
         <span>{isPmp ? 'Mapa Radial PMP' : 'Mapa 2D'}</span>
       </div>
       <span
         className={
           summaryIsMetric
-            ? 'font-mono text-gray-900 dark:text-slate-300 font-semibold'
-            : 'text-[11px] text-gray-500 dark:text-slate-400'
+            ? 'font-mono text-slate-700 dark:text-slate-300 font-semibold'
+            : 'text-[11px] text-slate-500 dark:text-slate-400'
         }
       >
         {summaryText}
       </span>
     </div>
 
-    <div className="bg-white/95 dark:bg-slate-900/90 backdrop-blur-md px-2.5 py-1 rounded-lg border border-gray-200 dark:border-slate-700/80 shadow-sm flex items-center gap-1.5 text-xs pointer-events-auto">
-      <div className="flex items-center gap-1 text-[11px] text-gray-600 dark:text-slate-400 mr-1 font-medium">
+    <div className="bg-white/95 dark:bg-slate-900/90 backdrop-blur-md px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700/80 shadow-2xs flex items-center gap-1.5 text-xs pointer-events-auto">
+      <div className="flex items-center gap-1 text-[11px] text-slate-500 dark:text-slate-400 font-medium">
         <Mouse className="w-3.5 h-3.5 text-amber-500 dark:text-amber-400" />
-        <span className="hidden sm:inline">Clic Rueda:</span>
+        <span className="hidden sm:inline">Rueda:</span>
       </div>
 
-      <Button
+      <SegmentedControl<WheelMode>
         size="xs"
-        variant={wheelMode === 'auto' ? 'warning' : 'secondary'}
-        onClick={() => setWheelMode('auto')}
-        aria-pressed={wheelMode === 'auto'}
-        title={`Alterna entre colocar ${originLetter} y ${destLetter} con cada clic de la rueda`}
-      >
-        Auto (👉 {nextSite === 'A' ? originLetter : destLetter})
-      </Button>
-
-      <Button
-        size="xs"
-        variant={wheelMode === 'A' ? 'primary' : 'secondary'}
-        onClick={() => setWheelMode('A')}
-        aria-pressed={wheelMode === 'A'}
-        title={`Poner siempre ${originLetter} con la rueda del ratón`}
-      >
-        Fijar {originLetter}
-      </Button>
-
-      <Button
-        size="xs"
-        variant={wheelMode === 'B' ? 'danger' : 'secondary'}
-        onClick={() => setWheelMode('B')}
-        aria-pressed={wheelMode === 'B'}
-        title={`Poner siempre ${destLetter} con la rueda del ratón`}
-      >
-        Fijar {destLetter}
-      </Button>
+        ariaLabel="Modo clic de rueda en mapa"
+        value={wheelMode}
+        onChange={setWheelMode}
+        options={[
+          {
+            value: 'auto',
+            label: `Auto (${nextSite === 'A' ? originLetter : destLetter})`,
+            title: `Alterna entre colocar ${originLetter} y ${destLetter} con cada clic de la rueda`,
+          },
+          {
+            value: 'A',
+            label: originLetter,
+            title: `Fijar siempre ${originLetter} con la rueda del ratón`,
+          },
+          {
+            value: 'B',
+            label: destLetter,
+            title: `Fijar siempre ${destLetter} con la rueda del ratón`,
+          },
+        ]}
+      />
     </div>
   </div>
 );
-

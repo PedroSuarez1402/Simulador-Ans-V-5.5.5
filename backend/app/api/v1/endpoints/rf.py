@@ -7,6 +7,8 @@ from sqlmodel import Session
 
 from app.api.v1.endpoints.elevation import compute_elevation_profile
 from app.core.database import get_session
+from app.core.security import require_permission
+from app.domain.permissions import RADIO_MODULE_ACCESS
 from app.infrastructure.database.models.antenna import Antenna
 from app.infrastructure.database.models.radio import Radio
 from app.api.v1.schemas.profile import ProfileRequest, ProfileResponse
@@ -81,6 +83,7 @@ def _multipath_outage_and_availability(
         "desvanecimiento por multitrayecto ITU-R P.530-17 con corrección de inclinación y altitud AMSL "
         "((1 + |epsilon_p|)^(-1.29) * 10^(-0.00089 * h_L)), y asigna dinámicamente la matriz de modulación (MCS 0 a MCS 13)."
     ),
+    dependencies=[Depends(require_permission(RADIO_MODULE_ACCESS))],
 )
 def compute_rf_budget(
     request: RFBudgetRequest,
@@ -100,6 +103,7 @@ def compute_rf_budget(
         "Evalúa cada salto individual y calcula la disponibilidad en serie extremo a extremo (producto "
         "de disponibilidades), tiempo fuera de servicio anual total y throughput cuello de botella."
     ),
+    dependencies=[Depends(require_permission(RADIO_MODULE_ACCESS))],
 )
 def compute_chain_rf_budget(
     request: ChainRFBudgetRequest,
@@ -126,6 +130,7 @@ def compute_chain_rf_budget(
         "calculando para cada CPE su perfil topográfico DEM, despeje de Fresnel, FSPL, nivel RX, margen de "
         "desvanecimiento y disponibilidad ITU-R P.530-17."
     ),
+    dependencies=[Depends(require_permission(RADIO_MODULE_ACCESS))],
 )
 def compute_pmp_rf_budget(
     request: PmpBudgetRequest,

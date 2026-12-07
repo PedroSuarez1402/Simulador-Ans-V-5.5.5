@@ -1,7 +1,9 @@
 """Endpoints REST para superposición de dosel arbóreo (Google Earth Engine) y obstáculos."""
 
 from typing import Any, Dict, List
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status
+from app.core.security import require_permission
+from app.domain.permissions import RADIO_MODULE_ACCESS
 from app.api.v1.schemas.profile import CanopyProfileRequest, CanopyProfileResponse, ProfilePoint
 from app.infrastructure.canopy.gee_provider import (
     clear_canopy_and_buildings_cache,
@@ -17,6 +19,7 @@ router = APIRouter()
     status_code=status.HTTP_200_OK,
     summary="Obtener métricas y estado de la caché de dosel y edificios",
     description="Devuelve estadísticas de hits, misses, expulsiones LRU y tamaño actual de la caché en memoria.",
+    dependencies=[Depends(require_permission(RADIO_MODULE_ACCESS))],
 )
 def get_cache_stats() -> Dict[str, Any]:
     """Retorna las métricas de diagnóstico de la caché en memoria."""
@@ -28,6 +31,7 @@ def get_cache_stats() -> Dict[str, Any]:
     status_code=status.HTTP_200_OK,
     summary="Limpiar caché de dosel vegetal y edificaciones",
     description="Purga de forma inmediata y controlada las entradas en memoria de ambas cachés.",
+    dependencies=[Depends(require_permission(RADIO_MODULE_ACCESS))],
 )
 def clear_cache() -> Dict[str, str]:
     """Invalida y vacía las cachés en memoria de dosel y edificaciones."""
@@ -45,6 +49,7 @@ def clear_cache() -> Dict[str, str]:
         "aplica exclusiones, sobreescrituras manuales y estructuras artificiales, "
         "recalculando las cotas máximas de obstrucción y los márgenes de despeje."
     ),
+    dependencies=[Depends(require_permission(RADIO_MODULE_ACCESS))],
 )
 def compute_canopy_profile(request: CanopyProfileRequest) -> CanopyProfileResponse:
     """Calcula el perfil combinado con arbolización y obstáculos."""

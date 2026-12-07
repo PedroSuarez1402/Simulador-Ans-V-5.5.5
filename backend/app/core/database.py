@@ -48,12 +48,30 @@ def init_db() -> None:
     SQLModel.metadata.create_all(engine)
     try:
         from sqlalchemy import inspect, text
+
         inspector = inspect(engine)
-        if "users" in inspector.get_table_names():
+        table_names = set(inspector.get_table_names())
+        if "users" in table_names:
             columns = [c["name"] for c in inspector.get_columns("users")]
             if "telefono" not in columns:
                 with engine.connect() as conn:
                     conn.execute(text("ALTER TABLE users ADD COLUMN telefono VARCHAR(50) NULL;"))
+                    conn.commit()
+        if "projects" in table_names:
+            proj_columns = [c["name"] for c in inspector.get_columns("projects")]
+            if "user_id" not in proj_columns:
+                with engine.connect() as conn:
+                    conn.execute(text("ALTER TABLE projects ADD COLUMN user_id INT NULL;"))
+                    if engine.dialect.name in ("mysql", "mariadb"):
+                        conn.execute(
+                            text("CREATE INDEX ix_projects_user_id ON projects (user_id);")
+                        )
+                        conn.execute(
+                            text(
+                                "ALTER TABLE projects ADD CONSTRAINT fk_projects_user_id_users "
+                                "FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE SET NULL;"
+                            )
+                        )
                     conn.commit()
     except Exception:
         pass

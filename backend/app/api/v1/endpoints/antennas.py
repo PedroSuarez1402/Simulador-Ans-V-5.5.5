@@ -5,6 +5,8 @@ from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlmodel import Session, or_, select
 from app.core.database import get_session
+from app.core.security import require_permission
+from app.domain.permissions import RADIO_CATALOG_MANAGE, RADIO_MODULE_ACCESS
 from app.infrastructure.database.models.antenna import Antenna
 from app.api.v1.schemas.antenna import AntennaCreate, AntennaRead, AntennaUpdate
 
@@ -16,6 +18,7 @@ router = APIRouter()
     response_model=List[AntennaRead],
     summary="Listar antenas",
     description="Obtiene el catálogo de antenas registradas con soporte para filtros de ganancia, fabricante y búsqueda de texto.",
+    dependencies=[Depends(require_permission(RADIO_MODULE_ACCESS))],
 )
 def list_antennas(
     skip: int = Query(0, ge=0, description="Número de registros a omitir (offset)"),
@@ -54,6 +57,7 @@ def list_antennas(
     status_code=status.HTTP_201_CREATED,
     summary="Crear antena",
     description="Registra una nueva antena en la base de datos.",
+    dependencies=[Depends(require_permission(RADIO_CATALOG_MANAGE))],
 )
 def create_antenna(
     antenna_in: AntennaCreate,
@@ -79,6 +83,7 @@ def create_antenna(
     response_model=AntennaRead,
     summary="Obtener antena por ID",
     description="Retorna el detalle técnico completo de una antena por su clave primaria.",
+    dependencies=[Depends(require_permission(RADIO_MODULE_ACCESS))],
 )
 def get_antenna(
     antenna_id: int,
@@ -99,6 +104,14 @@ def get_antenna(
     response_model=AntennaRead,
     summary="Actualizar antena",
     description="Actualiza parcial o totalmente las propiedades técnicas de una antena existente.",
+    dependencies=[Depends(require_permission(RADIO_CATALOG_MANAGE))],
+)
+@router.patch(
+    "/{antenna_id}",
+    response_model=AntennaRead,
+    summary="Actualizar parcialmente antena",
+    description="Actualiza parcialmente las propiedades técnicas de una antena existente.",
+    dependencies=[Depends(require_permission(RADIO_CATALOG_MANAGE))],
 )
 def update_antenna(
     antenna_id: int,
@@ -140,6 +153,7 @@ def update_antenna(
     status_code=status.HTTP_200_OK,
     summary="Eliminar antena",
     description="Elimina una antena del catálogo por su ID.",
+    dependencies=[Depends(require_permission(RADIO_CATALOG_MANAGE))],
 )
 def delete_antenna(
     antenna_id: int,

@@ -12,33 +12,26 @@ from fastapi.testclient import TestClient
 from sqlmodel import Session, select
 
 from app.core.database import engine
-from app.core.security import create_access_token
+from app.domain.permissions import RADIO_CATALOG_MANAGE, RADIO_MODULE_ACCESS
 from app.main import app
 from app.infrastructure.database.models.user import User
+from tests.sso_test_helpers import configure_test_sso
 
 
 @pytest.fixture
 def crud_auth_headers():
-    """Provee cabeceras Authorization Bearer válidas y limpia el usuario efímero al finalizar."""
+    """Provee cabeceras Bearer RS256 con permisos de catálogo y limpia el usuario efímero."""
     test_email = "pytest.crud.qa@anscomunicaciones.com.co"
-    with Session(engine) as session:
-        user = session.exec(select(User).where(User.email == test_email)).first()
-        if user is None:
-            user = User(
-                email=test_email,
-                nombre="Ingeniero CRUD QA",
-                is_active=True,
-            )
-            session.add(user)
-            session.commit()
-            session.refresh(user)
-        user_id = user.id
-        token = create_access_token(user_id=user_id, email=user.email, auth_method="password")
-
-    yield {"Authorization": f"Bearer {token}"}
+    with configure_test_sso(
+        [RADIO_MODULE_ACCESS, RADIO_CATALOG_MANAGE],
+        email=test_email,
+        sub="core-crud-qa-1",
+        full_name="Ingeniero CRUD QA",
+    ) as (token, _pk, _pub):
+        yield {"Authorization": f"Bearer {token}"}
 
     with Session(engine) as session:
-        cleanup = session.get(User, user_id)
+        cleanup = session.exec(select(User).where(User.email == test_email)).first()
         if cleanup:
             session.delete(cleanup)
             session.commit()
@@ -152,3 +145,32 @@ def test_catalog_radios_and_antennas_crud_lifecycle(crud_auth_headers):
         # 12. Catalog Summary
         res_summary = client.get("/api/v1/catalog/summary", headers=crud_auth_headers)
         assert res_summary.status_code == 200
+
+
+def test_catalog_mutations_forbidden_without_catalog_manage_permission():
+    """Un usuario con radio.module.access pero sin radio.catalog.manage recibe 403 en mutaciones."""
+    test_email = "pytest.crud.readonly@anscomunicaciones.com.co"
+    with configure_test_sso(
+        [RADIO_MODULE_ACCESS],
+        email=test_email,
+        sub="core-crud-ro-1",
+        full_name="Ingeniero Solo Lectura",
+    ) as (token, _pk, _pub):
+        headers = {"Authorization": f"Bearer {token}"}
+        with TestClient(app) as client:
+            assert client.get("/api/v1/radios/", headers=headers).status_code == 200
+            assert (
+                client.post(
+                    "/api/v1/radios/",
+                    json={"fabricante": "Ubiquiti", "modelo": "SoloLectura-NoPermitido"},
+                    headers=headers,
+                ).status_code
+                == 403
+            )
+            assert client.delete("/api/v1/antennas/1", headers=headers).status_code == 403
+
+    with Session(engine) as session:
+        cleanup = session.exec(select(User).where(User.email == test_email)).first()
+        if cleanup:
+            session.delete(cleanup)
+            session.commit()

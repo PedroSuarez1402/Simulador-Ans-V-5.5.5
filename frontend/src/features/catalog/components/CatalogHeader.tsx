@@ -1,6 +1,6 @@
 import React from 'react';
-import { Database, Radio as RadioIcon, Disc } from 'lucide-react';
-import { Button } from '../../../components/ui';
+import { Database, Disc, Radio as RadioIcon } from 'lucide-react';
+import { Badge, Button, SegmentedControl } from '../../../components/ui';
 
 export interface CatalogHeaderProps {
   activeTab: 'radios' | 'antennas';
@@ -9,6 +9,7 @@ export interface CatalogHeaderProps {
   onSwitchTab: (tab: 'radios' | 'antennas') => void;
   onRestoreBase: () => void;
   busy: boolean;
+  canManageCatalog?: boolean;
 }
 
 export const CatalogHeader: React.FC<CatalogHeaderProps> = ({
@@ -18,12 +19,13 @@ export const CatalogHeader: React.FC<CatalogHeaderProps> = ({
   onSwitchTab,
   onRestoreBase,
   busy,
+  canManageCatalog = true,
 }) => {
   return (
-    <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
+    <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-slate-200 dark:border-slate-800">
       <div>
-        <h2 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
-          <Database className="w-5 h-5 text-blue-600 dark:text-sky-400" />
+        <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+          <Database className="w-4 h-4 text-blue-600 dark:text-sky-400" />
           <span>Biblioteca RF e Ingesta Multiformato de Datasheets</span>
         </h2>
         <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
@@ -40,45 +42,34 @@ export const CatalogHeader: React.FC<CatalogHeaderProps> = ({
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        {/* Switch Radios vs Antenas con componente atómico Button */}
-        <div className="flex bg-slate-200/90 dark:bg-slate-950 p-1 rounded-xl border border-slate-300 dark:border-slate-800 gap-1">
-          <Button
-            variant={activeTab === 'radios' ? 'primary' : 'secondary'}
-            size="sm"
-            onClick={() => onSwitchTab('radios')}
-            leftIcon={<RadioIcon className="w-3.5 h-3.5" />}
-            className={
-              activeTab === 'radios'
-                ? 'font-bold'
-                : 'bg-transparent dark:bg-transparent border-transparent dark:border-transparent shadow-none'
-            }
-          >
-            <span>Radios ({radiosCount})</span>
-          </Button>
-          <Button
-            variant={activeTab === 'antennas' ? 'primary' : 'secondary'}
-            size="sm"
-            onClick={() => onSwitchTab('antennas')}
-            leftIcon={<Disc className="w-3.5 h-3.5" />}
-            className={
-              activeTab === 'antennas'
-                ? 'font-bold'
-                : 'bg-transparent dark:bg-transparent border-transparent dark:border-transparent shadow-none'
-            }
-          >
-            <span>Antenas ({antennasCount})</span>
-          </Button>
-        </div>
-
-        <Button
-          variant="secondary"
+        <SegmentedControl<'radios' | 'antennas'>
           size="sm"
-          isLoading={busy}
-          onClick={onRestoreBase}
-          className="rounded-xl"
-        >
-          Restaurar Base
-        </Button>
+          ariaLabel="Categoría de biblioteca RF"
+          value={activeTab}
+          onChange={onSwitchTab}
+          options={[
+            {
+              value: 'radios',
+              label: `Radios (${radiosCount})`,
+              icon: <RadioIcon className="w-3.5 h-3.5" />,
+            },
+            {
+              value: 'antennas',
+              label: `Antenas (${antennasCount})`,
+              icon: <Disc className="w-3.5 h-3.5" />,
+            },
+          ]}
+        />
+
+        {canManageCatalog ? (
+          <Button variant="outline" size="sm" isLoading={busy} onClick={onRestoreBase}>
+            Restaurar Base
+          </Button>
+        ) : (
+          <Badge variant="neutral" size="sm">
+            Solo lectura
+          </Badge>
+        )}
       </div>
     </div>
   );

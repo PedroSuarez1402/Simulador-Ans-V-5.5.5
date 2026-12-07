@@ -8,6 +8,8 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, Up
 from sqlmodel import Session, func, select
 from app.core.config import settings
 from app.core.database import get_session
+from app.core.security import require_permission
+from app.domain.permissions import RADIO_CATALOG_MANAGE, RADIO_MODULE_ACCESS
 from app.infrastructure.database.models.antenna import Antenna
 from app.infrastructure.database.models.radio import Radio
 from app.infrastructure.parsers.pdf_parser import (
@@ -40,6 +42,7 @@ ANTENNAS_JSON = find_seed_file("antennas.json")
     "/summary",
     summary="Resumen del catálogo",
     description="Retorna el conteo total de radios y antenas registrados en la base de datos.",
+    dependencies=[Depends(require_permission(RADIO_MODULE_ACCESS))],
 )
 def get_catalog_summary(session: Session = Depends(get_session)) -> Dict[str, Any]:
     """Retorna estadísticas del catálogo activo."""
@@ -60,6 +63,7 @@ def get_catalog_summary(session: Session = Depends(get_session)) -> Dict[str, An
         "Extrae automáticamente tablas y parámetros técnicos de catálogos PDF de fabricantes "
         "(Mimosa, Cambium, Ubiquiti, SAF, ALGcom). Permite previsualizar antes de guardar o guardar directo."
     ),
+    dependencies=[Depends(require_permission(RADIO_CATALOG_MANAGE))],
 )
 async def parse_datasheet_pdf(
     file: UploadFile = File(..., description="Archivo PDF del datasheet del fabricante"),
@@ -156,6 +160,7 @@ async def parse_datasheet_pdf(
     "/template/{kind}",
     summary="Descargar plantilla Excel/CSV para carga masiva",
     description="Genera una plantilla descargable (.xlsx o .csv) para subir 50+ referencias de radios o antenas de golpe.",
+    dependencies=[Depends(require_permission(RADIO_MODULE_ACCESS))],
 )
 def download_catalog_template(
     kind: str,
@@ -177,6 +182,7 @@ def download_catalog_template(
     status_code=status.HTTP_200_OK,
     summary="Importar lote masivo desde Excel o CSV",
     description="Procesa una hoja de cálculo (.xlsx o .csv) con múltiples referencias y las inserta/actualiza en la BD.",
+    dependencies=[Depends(require_permission(RADIO_CATALOG_MANAGE))],
 )
 async def import_bulk_catalog(
     kind: str,
@@ -264,6 +270,7 @@ async def import_bulk_catalog(
     status_code=status.HTTP_200_OK,
     summary="Poblar catálogo inicial",
     description="Lee los archivos JSON del catálogo de la versión beta e inserta los equipos que no existan aún.",
+    dependencies=[Depends(require_permission(RADIO_CATALOG_MANAGE))],
 )
 def seed_catalog(session: Session = Depends(get_session)) -> Dict[str, Any]:
     """Siembra los radios y antenas predeterminados en la base de datos."""

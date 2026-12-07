@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { hasValidCpeCoords, useLinkStore } from '../../../store/useLinkStore';
 import { useAuthStore } from '../../../store/useAuthStore';
+import { RADIO_PERMISSIONS } from '../../../config/suiteConfig';
 import { downloadChainKmz3D, downloadLinkKmz3D, importKmzPlacemarks } from '../../../services/api';
 import {
   areAllHopsValid,
@@ -18,7 +19,7 @@ export const useProjectIO = (
   viewMode: AppViewMode,
   setViewMode: (mode: AppViewMode) => void
 ) => {
-  const { user } = useAuthStore();
+  const { user, hasPermission } = useAuthStore();
   const {
     topologyMode,
     siteA,
@@ -173,6 +174,10 @@ export const useProjectIO = (
 
   // Genera y descarga el archivo KMZ 3D con torres y elipsoide de Fresnel
   const handleQuickExportKmz = async () => {
+    if (!hasPermission(RADIO_PERMISSIONS.REPORTS_EXPORT)) {
+      showBanner('error', 'El perfil actual no cuenta con permiso de exportación (radio.reports.export).');
+      return;
+    }
     if (!canExportLink) return;
 
     setDownloadingKmz(true);

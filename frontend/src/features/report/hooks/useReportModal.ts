@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useLinkStore, hasValidCpeCoords } from '../../../store/useLinkStore';
 import { useAuthStore } from '../../../store/useAuthStore';
+import { RADIO_PERMISSIONS } from '../../../config/suiteConfig';
 import {
   downloadChainInstallationReportPdf,
   downloadChainKmz3D,
@@ -131,7 +132,7 @@ export function useReportModal(isOpen: boolean) {
     minFadeMarginDb,
   } = useLinkStore();
 
-  const { user } = useAuthStore();
+  const { user, hasPermission } = useAuthStore();
 
   const isPmp = topologyMode === 'PMP';
   const validPmpCpes = useMemo(
@@ -665,6 +666,10 @@ export function useReportModal(isOpen: boolean) {
 
   const handleDownloadPdf = async () => {
     setErrorMsg(null);
+    if (!hasPermission(RADIO_PERMISSIONS.REPORTS_EXPORT)) {
+      setErrorMsg('El perfil actual no cuenta con permiso de exportación (radio.reports.export).');
+      return;
+    }
     const hopsPayload =
       reportScope === 'chain' && hasMultipleLinks ? buildMultiHopsPayload() : null;
 
@@ -758,6 +763,10 @@ export function useReportModal(isOpen: boolean) {
 
   const handleDownloadKmz = async () => {
     setErrorMsg(null);
+    if (!hasPermission(RADIO_PERMISSIONS.REPORTS_EXPORT)) {
+      setErrorMsg('El perfil actual no cuenta con permiso de exportación (radio.reports.export).');
+      return;
+    }
     const hopsPayload =
       reportScope === 'chain' && hasMultipleLinks ? buildMultiHopsPayload() : null;
 

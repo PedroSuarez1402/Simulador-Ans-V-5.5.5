@@ -85,7 +85,7 @@ export const ProfileChart: React.FC<ProfileChartProps> = ({
       className={`w-full bg-white dark:bg-slate-900 flex flex-col transition-colors duration-150 ${
         isDetached
           ? 'h-full p-2.5 gap-2 border-0 rounded-none'
-          : 'border border-gray-200 dark:border-slate-800 rounded-xl p-4 shadow-md gap-3'
+          : 'border border-slate-200 dark:border-slate-800 rounded-xl p-3 shadow-2xs gap-2'
       }`}
     >
       <ProfileChartHeader
@@ -107,8 +107,8 @@ export const ProfileChart: React.FC<ProfileChartProps> = ({
 
       {/* Gráfico Plotly con Contenedor Redimensionable */}
       <ResizableContainer
-        defaultHeight={520}
-        minHeight={300}
+        defaultHeight={422}
+        minHeight={280}
         maxHeight={950}
         fillParent={isDetached}
         className={`w-full overflow-hidden ${

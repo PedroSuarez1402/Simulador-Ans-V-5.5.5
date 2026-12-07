@@ -1,44 +1,88 @@
-"""Seguridad criptográfica, hashing de contraseñas y tokens JWT (RFC 7519 HS256).
-
-Implementa:
-- Hashing resistente a fuerza bruta mediante hashlib.scrypt (RFC 7914) con sal aleatoria de 128 bits.
-- Generación y validación de JSON Web Tokens (JWT HS256) en tiempo constante.
-- Tokens anti-CSRF 'state' para el flujo OAuth 2.0 / OIDC de Google Workspace.
-- Dependencia de autenticación Bearer para proteger los endpoints de FastAPI.
-"""
+"""Seguridad criptográfica, verificación SSO RS256 (`ans-core`) y dependencias RBAC."""
 
 import base64
+from dataclasses import dataclass
 import hashlib
 import hmac
 import json
 import secrets
 import time
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Callable, Dict, Optional, Tuple
 
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlmodel import Session
 
 from app.core.config import settings
 from app.core.database import get_session
 from app.infrastructure.database.models.user import User
+from app.infrastructure.security.core_jwt_verifier import (
+    SSO_COOKIE_NAME,
+    CoreJwtVerificationError,
+    CoreJwtVerifier,
+    extract_sso_token,
+)
+from app.infrastructure.security.core_permission_resolver import (
+    CoreAuthSessionError,
+    CorePermissionResolver,
+)
+from app.infrastructure.security.shadow_user_sync import ShadowUserSyncService
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
-# Parámetros criptográficos de scrypt (RFC 7914)
-_SCRYPT_N = 16384  # 2^14
-_SCRYPT_R = 8
-_SCRYPT_P = 1
-_SCRYPT_DKLEN = 32
+_SCRYPT_N, _SCRYPT_R, _SCRYPT_P, _SCRYPT_DKLEN = 16384, 8, 1, 32
+
+_sso_jwt_verifier = CoreJwtVerifier()
+_sso_permission_resolver = CorePermissionResolver()
+_shadow_user_sync = ShadowUserSyncService()
+
+
+@dataclass(frozen=True)
+class AuthenticatedSsoContext:
+    """Contexto autenticado y autorizado resuelto vía `ans-core` + JIT Shadow Sync."""
+
+    local_user: User
+    local_user_id: int
+    core_user_id: str
+    email: str
+    role_id: int
+    auth_method: str
+    permissions: Tuple[str, ...]
+
+
+def get_sso_jwt_verifier() -> CoreJwtVerifier:
+    """Retorna la instancia compartida del verificador JWT RS256."""
+    return _sso_jwt_verifier
+
+
+def get_sso_permission_resolver() -> CorePermissionResolver:
+    """Retorna la instancia compartida del resolutor RBAC (Redis / `/auth/me`)."""
+    return _sso_permission_resolver
+
+
+def get_shadow_user_sync() -> ShadowUserSyncService:
+    """Retorna el servicio compartido de sincronización espejo JIT."""
+    return _shadow_user_sync
+
+
+def reset_sso_security_caches() -> None:
+    """Limpia cachés y overrides de seguridad SSO (llave pública, permisos, shadow sync)."""
+    _sso_jwt_verifier.clear_cache()
+    _sso_permission_resolver.clear_cache()
+    _sso_permission_resolver.set_test_resolver(None)
+    _shadow_user_sync.clear_cache()
+
+
+def close_sso_security_resources() -> None:
+    """Libera conexiones abiertas (Redis Pub/Sub) al detener FastAPI."""
+    _sso_permission_resolver.close()
 
 
 def _b64url_encode(data: bytes) -> str:
-    """Codifica bytes en Base64 URL-safe sin relleno '=' (estándar RFC 7515)."""
     return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
 
 
 def _b64url_decode(segment: str) -> bytes:
-    """Decodifica una cadena Base64 URL-safe restaurando el relleno necesario."""
     rem = len(segment) % 4
     if rem > 0:
         segment += "=" * (4 - rem)
@@ -70,9 +114,7 @@ def verify_password(plain_password: str, stored_hash: Optional[str]) -> bool:
         parts = stored_hash.split("$")
         if len(parts) != 6 or parts[0] != "scrypt":
             return False
-        n = int(parts[1])
-        r = int(parts[2])
-        p = int(parts[3])
+        n, r, p = int(parts[1]), int(parts[2]), int(parts[3])
         salt = _b64url_decode(parts[4])
         expected = _b64url_decode(parts[5])
         computed = hashlib.scrypt(
@@ -89,53 +131,38 @@ def verify_password(plain_password: str, stored_hash: Optional[str]) -> bool:
 
 
 def _sign_jwt(payload: Dict[str, Any], secret: str) -> str:
-    """Firma un diccionario payload como un JWT estándar HS256."""
     header = {"alg": "HS256", "typ": "JWT"}
     header_b64 = _b64url_encode(
         json.dumps(header, separators=(",", ":"), sort_keys=True).encode("utf-8")
     )
-    payload_b64 = _b64url_encode(
-        json.dumps(payload, separators=(",", ":")).encode("utf-8")
-    )
+    payload_b64 = _b64url_encode(json.dumps(payload, separators=(",", ":")).encode("utf-8"))
     signing_input = f"{header_b64}.{payload_b64}".encode("ascii")
-    signature = hmac.new(
-        secret.encode("utf-8"), signing_input, hashlib.sha256
-    ).digest()
+    signature = hmac.new(secret.encode("utf-8"), signing_input, hashlib.sha256).digest()
     return f"{header_b64}.{payload_b64}.{_b64url_encode(signature)}"
 
 
 def _verify_jwt(token: str, secret: str) -> Dict[str, Any]:
-    """Verifica firma HS256 y expiración 'exp' de un JWT; lanza ValueError si es inválido."""
     if not token or token.count(".") != 2:
         raise ValueError("Formato de token JWT inválido.")
-
     header_b64, payload_b64, sig_b64 = token.split(".")
     signing_input = f"{header_b64}.{payload_b64}".encode("ascii")
-    expected_sig = hmac.new(
-        secret.encode("utf-8"), signing_input, hashlib.sha256
-    ).digest()
-
+    expected_sig = hmac.new(secret.encode("utf-8"), signing_input, hashlib.sha256).digest()
     try:
         received_sig = _b64url_decode(sig_b64)
     except Exception as exc:
         raise ValueError("Firma de token malformada.") from exc
-
     if not hmac.compare_digest(received_sig, expected_sig):
         raise ValueError("Firma de token JWT inválida.")
-
     try:
         header = json.loads(_b64url_decode(header_b64).decode("utf-8"))
         payload = json.loads(_b64url_decode(payload_b64).decode("utf-8"))
     except Exception as exc:
         raise ValueError("Carga útil de token JWT corrupta.") from exc
-
     if header.get("alg") != "HS256":
         raise ValueError("Algoritmo JWT no soportado.")
-
     exp = payload.get("exp")
     if exp is None or int(exp) <= int(time.time()):
         raise ValueError("La sesión ha expirado. Inicia sesión nuevamente.")
-
     return payload
 
 
@@ -145,12 +172,10 @@ def create_access_token(
     auth_method: str = "password",
     expires_minutes: Optional[int] = None,
 ) -> str:
-    """Crea un token de acceso JWT firmado por ANSLINKS para autorizar consultas."""
+    """Crea un token legado HS256 (mantenido para compatibilidad de flujo interno)."""
     now = int(time.time())
     ttl_minutes = (
-        expires_minutes
-        if expires_minutes is not None
-        else max(5, settings.JWT_EXPIRE_MINUTES)
+        expires_minutes if expires_minutes is not None else max(5, settings.JWT_EXPIRE_MINUTES)
     )
     payload: Dict[str, Any] = {
         "sub": str(user_id),
@@ -164,7 +189,7 @@ def create_access_token(
 
 
 def decode_access_token(token: str) -> Dict[str, Any]:
-    """Decodifica y valida un token de acceso de usuario."""
+    """Decodifica un token legado HS256."""
     payload = _verify_jwt(token, settings.JWT_SECRET_KEY)
     if payload.get("iss") != "anslinks-v2" or not payload.get("sub"):
         raise ValueError("Emisor o sujeto del token inválido.")
@@ -196,41 +221,101 @@ def verify_oauth_state_token(state: str) -> Dict[str, Any]:
     return payload
 
 
-def get_current_user_and_claims(
+def get_current_sso_context(
+    request: Request,
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme),
     session: Session = Depends(get_session),
-) -> Tuple[User, Dict[str, Any]]:
-    """Dependencia que valida el Bearer JWT y retorna la entidad User activa junto con sus claims."""
-    if credentials is None or not credentials.credentials:
+) -> AuthenticatedSsoContext:
+    """Valida cookie/Bearer RS256 contra `ans-core`, resuelve RBAC y sincroniza usuario local."""
+    auth_header = (
+        f"Bearer {credentials.credentials}"
+        if credentials and credentials.credentials
+        else request.headers.get("authorization")
+    )
+    raw_token = extract_sso_token(request.cookies.get(SSO_COOKIE_NAME), auth_header)
+    if not raw_token:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="No autenticado. Inicia sesión para acceder a ANSLINKS.",
+            detail="No autenticado. Inicia sesión en Suite ANS para acceder.",
             headers={"WWW-Authenticate": "Bearer"},
         )
 
     try:
-        claims = decode_access_token(credentials.credentials)
-        user_id = int(claims["sub"])
-    except Exception as exc:
+        claims = _sso_jwt_verifier.verify_access_token(raw_token)
+        access = _sso_permission_resolver.resolve_access(claims, raw_token)
+    except (CoreJwtVerificationError, CoreAuthSessionError) as exc:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail=str(exc) or "Token de acceso inválido o expirado.",
+            detail=str(exc),
             headers={"WWW-Authenticate": "Bearer"},
         ) from exc
 
-    user = session.get(User, user_id)
-    if user is None or not user.is_active:
+    if not access.user_status:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Usuario inactivo o no encontrado.",
+            detail="Usuario inactivo en Suite ANS.",
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    return user, claims
+    local_user = _shadow_user_sync.resolve_local_user(
+        session=session,
+        email=claims.email,
+        full_name=access.full_name,
+        avatar_url=access.avatar_url,
+    )
+    if local_user.id is None or not local_user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Usuario inactivo o no sincronizado en Radio Enlaces.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    ctx = AuthenticatedSsoContext(
+        local_user=local_user,
+        local_user_id=int(local_user.id),
+        core_user_id=claims.sub,
+        email=claims.email,
+        role_id=claims.role_id,
+        auth_method=claims.auth_method,
+        permissions=tuple(access.permissions),
+    )
+    request.state.user_id = ctx.local_user_id
+    request.state.sso_context = ctx
+    return ctx
+
+
+def get_current_user_and_claims(
+    ctx: AuthenticatedSsoContext = Depends(get_current_sso_context),
+) -> Tuple[User, Dict[str, Any]]:
+    """Retorna la entidad local `User` y los claims SSO resueltos."""
+    return ctx.local_user, {
+        "sub": ctx.core_user_id,
+        "local_user_id": ctx.local_user_id,
+        "email": ctx.email,
+        "roleId": ctx.role_id,
+        "auth_method": ctx.auth_method,
+        "permissions": list(ctx.permissions),
+    }
 
 
 def get_current_user(
-    user_and_claims: Tuple[User, Dict[str, Any]] = Depends(get_current_user_and_claims),
+    ctx: AuthenticatedSsoContext = Depends(get_current_sso_context),
 ) -> User:
-    """Dependencia estándar de FastAPI para proteger rutas de la calculadora."""
-    return user_and_claims[0]
+    """Dependencia estándar para obtener el `User` local autenticado."""
+    return ctx.local_user
+
+
+def require_permission(permission: str) -> Callable[..., AuthenticatedSsoContext]:
+    """Dependencia FastAPI que exige un permiso específico de `ans-core` (Regla de Oro RBAC)."""
+
+    def _permission_guard(
+        ctx: AuthenticatedSsoContext = Depends(get_current_sso_context),
+    ) -> AuthenticatedSsoContext:
+        if permission not in ctx.permissions:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Acceso denegado. Se requiere el permiso '{permission}'.",
+            )
+        return ctx
+
+    return _permission_guard

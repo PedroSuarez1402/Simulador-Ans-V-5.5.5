@@ -2,8 +2,10 @@
 
 import logging
 from typing import List
-from fastapi import APIRouter, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from app.core.security import require_permission
 from app.domain.constants import DEFAULT_K_FACTOR, EARTH_RADIUS_KM
+from app.domain.permissions import RADIO_MODULE_ACCESS
 from app.api.v1.schemas.profile import TerrainExtensionPoint, TerrainExtensionResponse
 from app.infrastructure.elevation.dem_provider import get_elevation_profile
 from app.domain.rf_math import geodesic_wgs84_direct
@@ -23,6 +25,7 @@ router = APIRouter()
         "o más allá de Node B. Aplica el abombamiento terrestre respecto a la LOS del enlace original, "
         "permitiendo visualizar elevaciones o colinas periféricas al hacer zoom out o paneo."
     ),
+    dependencies=[Depends(require_permission(RADIO_MODULE_ACCESS))],
 )
 def get_terrain_extension(
     lat_base: float = Query(..., ge=-90.0, le=90.0, description="Latitud del nodo base de proyección"),

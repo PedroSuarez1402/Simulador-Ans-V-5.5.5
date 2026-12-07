@@ -1,8 +1,11 @@
 """Endpoints REST para importación e interoperabilidad de archivos geográficos (KMZ / KML)."""
 
 from typing import List
-from fastapi import APIRouter, File, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from pydantic import BaseModel, Field
+
+from app.core.security import require_permission
+from app.domain.permissions import RADIO_MODULE_ACCESS
 
 from app.infrastructure.parsers.kmz_parser import MAX_KMZ_SIZE_BYTES, parse_kmz_placemarks
 
@@ -27,6 +30,7 @@ class KmzPointSchema(BaseModel):
         "localiza todos los <Placemark> que contienen geometría <Point> y retorna la lista "
         "estructurada de coordenadas para asignación interactiva de nodos."
     ),
+    dependencies=[Depends(require_permission(RADIO_MODULE_ACCESS))],
 )
 async def import_kmz_file(
     file: UploadFile = File(..., description="Archivo .kmz o .kml con los sitios del proyecto"),

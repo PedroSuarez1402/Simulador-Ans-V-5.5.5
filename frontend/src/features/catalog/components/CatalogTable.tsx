@@ -13,6 +13,7 @@ interface CatalogTableProps {
   endIndex: number;
   paginatedRadios: Radio[];
   paginatedAntennas: Antenna[];
+  canManageCatalog?: boolean;
   onEditRadio: (r: Radio) => void;
   onDeleteRadio: (id: number, modelo: string) => void;
   onEditAntenna: (a: Antenna) => void;
@@ -28,6 +29,7 @@ export const CatalogTable: React.FC<CatalogTableProps> = ({
   endIndex,
   paginatedRadios,
   paginatedAntennas,
+  canManageCatalog = true,
   onEditRadio,
   onDeleteRadio,
   onEditAntenna,
@@ -66,13 +68,16 @@ export const CatalogTable: React.FC<CatalogTableProps> = ({
                 <th className="py-2.5 px-2">Canales (MHz)</th>
                 <th className="py-2.5 px-2">Modulación</th>
                 <th className="py-2.5 px-2">Sensibilidad RX MCS (dBm)</th>
-                <th className="py-2.5 px-3 text-right">Acciones</th>
+                {canManageCatalog && <th className="py-2.5 px-3 text-right">Acciones</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200 dark:divide-slate-800/60">
               {paginatedRadios.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="py-8 text-center text-slate-500 font-mono">
+                  <td
+                    colSpan={canManageCatalog ? 9 : 8}
+                    className="py-8 text-center text-slate-500 font-mono"
+                  >
                     No se encontraron equipos de radio
                   </td>
                 </tr>
@@ -110,28 +115,30 @@ export const CatalogTable: React.FC<CatalogTableProps> = ({
                           .join(' | ')
                         : 'Estándar'}
                     </td>
-                    <td className="py-2.5 px-3 text-right">
-                      <div className="flex items-center justify-end gap-1.5">
-                        <Button
-                          variant="secondary"
-                          size="xs"
-                          onClick={() => onEditRadio(r)}
-                          title="Editar radio"
-                          className="p-1.5 min-w-[28px] h-7"
-                        >
-                          <Edit3 className="w-3.5 h-3.5" />
-                        </Button>
-                        <Button
-                          variant="danger"
-                          size="xs"
-                          onClick={() => onDeleteRadio(r.id, r.modelo)}
-                          title="Eliminar radio"
-                          className="p-1.5 min-w-[28px] h-7"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </Button>
-                      </div>
-                    </td>
+                    {canManageCatalog && (
+                      <td className="py-2.5 px-3 text-right">
+                        <div className="flex items-center justify-end gap-1.5">
+                          <Button
+                            variant="secondary"
+                            size="xs"
+                            onClick={() => onEditRadio(r)}
+                            title="Editar radio"
+                            className="p-1.5 min-w-[28px] h-7"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                          </Button>
+                          <Button
+                            variant="danger"
+                            size="xs"
+                            onClick={() => onDeleteRadio(r.id, r.modelo)}
+                            title="Eliminar radio"
+                            className="p-1.5 min-w-[28px] h-7"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </Button>
+                        </div>
+                      </td>
+                    )}
                   </tr>
                 ))
               )}
@@ -149,13 +156,16 @@ export const CatalogTable: React.FC<CatalogTableProps> = ({
                 <th className="py-2.5 px-2 text-right">Banda (GHz)</th>
                 <th className="py-2.5 px-2">Polarización</th>
                 <th className="py-2.5 px-2">Blindaje / Radomo</th>
-                <th className="py-2.5 px-3 text-right">Acciones</th>
+                {canManageCatalog && <th className="py-2.5 px-3 text-right">Acciones</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200 dark:divide-slate-800/60">
               {paginatedAntennas.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="py-8 text-center text-slate-500 font-mono">
+                  <td
+                    colSpan={canManageCatalog ? 9 : 8}
+                    className="py-8 text-center text-slate-500 font-mono"
+                  >
                     No se encontraron antenas directivas
                   </td>
                 </tr>
@@ -189,28 +199,30 @@ export const CatalogTable: React.FC<CatalogTableProps> = ({
                     <td className="py-2.5 px-2 text-[11px] text-slate-600 dark:text-slate-400">
                       {a.blindaje_radomo || 'Estándar'}
                     </td>
-                    <td className="py-2.5 px-3 text-right">
-                      <div className="flex items-center justify-end gap-1.5">
-                        <Button
-                          variant="secondary"
-                          size="xs"
-                          onClick={() => onEditAntenna(a)}
-                          title="Editar antena"
-                          className="p-1.5 min-w-[28px] h-7"
-                        >
-                          <Edit3 className="w-3.5 h-3.5" />
-                        </Button>
-                        <Button
-                          variant="danger"
-                          size="xs"
-                          onClick={() => onDeleteAntenna(a.id, a.modelo)}
-                          title="Eliminar antena"
-                          className="p-1.5 min-w-[28px] h-7"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </Button>
-                      </div>
-                    </td>
+                    {canManageCatalog && (
+                      <td className="py-2.5 px-3 text-right">
+                        <div className="flex items-center justify-end gap-1.5">
+                          <Button
+                            variant="secondary"
+                            size="xs"
+                            onClick={() => onEditAntenna(a)}
+                            title="Editar antena"
+                            className="p-1.5 min-w-[28px] h-7"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                          </Button>
+                          <Button
+                            variant="danger"
+                            size="xs"
+                            onClick={() => onDeleteAntenna(a.id, a.modelo)}
+                            title="Eliminar antena"
+                            className="p-1.5 min-w-[28px] h-7"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </Button>
+                        </div>
+                      </td>
+                    )}
                   </tr>
                 ))
               )}

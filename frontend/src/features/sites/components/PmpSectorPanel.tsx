@@ -1,17 +1,9 @@
 import React from 'react';
-import {
-  Check,
-  ChevronDown,
-  ChevronRight,
-  ClipboardPaste,
-  Copy,
-  Plus,
-  Trash2,
-} from 'lucide-react';
+import { Check, ClipboardPaste, Copy, Plus } from 'lucide-react';
 import { Badge, Button, Input, NumberStepper } from '../../../components/ui';
-import { hasValidCpeCoords } from '../../../store/useLinkStore';
 import { PmpBudgetResponse, PmpCpeNode, SiteConfig } from '../../../types';
 import { PasteTarget } from '../hooks/useLinkHeader';
+import { PmpCpeList } from './PmpCpeList';
 import { UnifiedCoordinateInput } from './UnifiedCoordinateInput';
 
 interface PmpSectorPanelProps {
@@ -32,7 +24,7 @@ interface PmpSectorPanelProps {
   openPasteModal: (target: PasteTarget) => void;
 }
 
-// Vista de configuración Multipunto Radial (AP Fijo -> Lista en Acordeón de CPEs)
+// Vista compacta Multipunto Radial (Inspector AP Base + Lista de suscriptores CPE)
 export const PmpSectorPanel: React.FC<PmpSectorPanelProps> = ({
   pmpAp,
   pmpCpes,
@@ -51,289 +43,129 @@ export const PmpSectorPanel: React.FC<PmpSectorPanelProps> = ({
   openPasteModal,
 }) => {
   return (
-    <div className="max-w-7xl mx-auto px-4 py-3">
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-        <div className="lg:col-span-5 bg-white dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 rounded-xl p-3.5 flex flex-col gap-2.5 shadow-sm">
-          <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-200 dark:border-slate-800">
-            <div className="flex items-center gap-2 flex-1 min-w-0">
-              <span className="px-2 py-0.5 rounded-md bg-blue-600 text-white text-[11px] font-bold tracking-wide shrink-0">
+    <div className="max-w-[1920px] mx-auto px-3 py-1.5">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-2 items-start">
+        <div className="lg:col-span-5 bg-slate-50/90 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 rounded-lg px-2.5 py-1.5 flex flex-col gap-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 flex-1 min-w-0">
+              <span className="px-1.5 py-0.5 rounded bg-blue-600 dark:bg-sky-600 text-white text-[10px] font-mono font-bold shrink-0">
                 AP
               </span>
-              <div className="flex-1 min-w-0">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-blue-700 dark:text-sky-400 block">
-                  Estación Base (AP)
-                </span>
-                <Input
-                  type="text"
-                  variant="ghost"
-                  value={pmpAp.name}
-                  onChange={(e) => setPmpAp({ name: e.target.value })}
-                  placeholder="Nombre Estación Base (ej. Cerro Principal AP)"
-                />
-              </div>
+              <Input
+                type="text"
+                variant="ghost"
+                value={pmpAp.name}
+                onChange={(e) => setPmpAp({ name: e.target.value })}
+                placeholder="Estación Base (AP)"
+                containerClassName="flex-1 min-w-0"
+                className="py-0.5 text-xs truncate"
+              />
             </div>
 
-            <div className="flex items-center gap-1.5 shrink-0">
+            <div className="flex items-center gap-1 shrink-0">
+              {pmpResults && (
+                <Badge variant="info" size="xs" className="font-mono">
+                  Prom {pmpResults.capacidad_promedio_mbps.toFixed(0)} Mbps
+                </Badge>
+              )}
+
               <Button
-                variant="secondary"
+                variant="ghost"
                 size="xs"
                 onClick={() => handleCopyCoords(pmpAp.lat, pmpAp.lon, 'PMP_AP')}
                 disabled={pmpAp.lat === null || pmpAp.lon === null}
-                leftIcon={
-                  copiedTarget === 'PMP_AP' ? (
-                    <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
-                  ) : (
-                    <Copy className="w-3 h-3" />
-                  )
-                }
+                className="h-6 w-6 p-0"
                 title={
                   pmpAp.lat !== null && pmpAp.lon !== null
-                    ? 'Copiar coordenadas al portapapeles'
+                    ? 'Copiar coordenadas del AP'
                     : 'Sin coordenadas para copiar'
                 }
               >
-                <span>{copiedTarget === 'PMP_AP' ? 'Copiado' : 'Copiar Coords'}</span>
+                {copiedTarget === 'PMP_AP' ? (
+                  <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                ) : (
+                  <Copy className="w-3.5 h-3.5 text-slate-500" />
+                )}
               </Button>
 
               <Button
-                variant="secondary"
+                variant="ghost"
                 size="xs"
                 onClick={() => openPasteModal({ kind: 'PMP_AP', label: 'Estación Base (AP)' })}
-                leftIcon={<ClipboardPaste className="w-3 h-3" />}
+                className="h-6 w-6 p-0"
+                title="Pegar coordenadas para Estación Base AP"
               >
-                <span>Pegar Coords</span>
+                <ClipboardPaste className="w-3.5 h-3.5 text-slate-500" />
               </Button>
             </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-2">
+          <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5">
             <UnifiedCoordinateInput
+              label=""
               lat={pmpAp.lat}
               lon={pmpAp.lon}
               onApplyCoords={handlePmpApCoordsChange}
-              containerClassName="col-span-2"
+              placeholder="Lat, Lon AP (ej. 1.1275, -77.3135)"
+              containerClassName="flex-1 min-w-[170px]"
+              className="py-1 px-2 text-[11px] h-7"
             />
-            <NumberStepper
-              label="Altura Torre AP (m)"
-              layout="split"
-              value={pmpAp.height_m}
-              min={1}
-              max={300}
-              step={1}
-              decrementTitle="Bajar 1 m"
-              incrementTitle="Subir 1 m"
-              onChange={(val) => setPmpAp({ height_m: val })}
-            />
-          </div>
-
-          <div className="text-[11px] text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-900/70 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 flex items-center justify-between">
-            <span>Nodo central del sector. Todos los CPEs apuntan hacia este AP.</span>
-            {pmpResults && (
-              <span className="font-mono font-semibold text-blue-700 dark:text-sky-400 shrink-0 ml-2">
-                Prom: {pmpResults.capacidad_promedio_mbps.toFixed(0)} Mbps
+            <div className="flex items-center gap-1 shrink-0">
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                Torre
               </span>
-            )}
+              <NumberStepper
+                compact
+                unit="m"
+                value={pmpAp.height_m}
+                min={1}
+                max={300}
+                step={1}
+                decrementTitle="Bajar 1 m"
+                incrementTitle="Subir 1 m"
+                onChange={(val) => setPmpAp({ height_m: val })}
+                containerClassName="w-[96px]"
+              />
+            </div>
           </div>
         </div>
 
-        <div className="lg:col-span-7 bg-white dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 rounded-xl p-3.5 flex flex-col gap-2.5 shadow-sm">
-          <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-200 dark:border-slate-800">
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-bold text-slate-900 dark:text-slate-100 uppercase tracking-wider">
-                CPEs (Suscriptores)
+        <div className="lg:col-span-7 bg-slate-50/90 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 rounded-lg px-2.5 py-1.5 flex flex-col gap-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5">
+              <span className="text-[11px] font-bold text-slate-800 dark:text-slate-200 uppercase tracking-wider">
+                Suscriptores CPE
               </span>
-              <Badge variant="neutral" className="font-mono font-bold rounded px-2 py-0.5">
-                {pmpCpes.length} nodo{pmpCpes.length === 1 ? '' : 's'}
+              <Badge variant="neutral" size="xs" className="font-mono">
+                {pmpCpes.length}
               </Badge>
             </div>
 
             <Button
-              variant="primary"
+              variant="outline"
               size="xs"
               onClick={() => addPmpCpe()}
-              leftIcon={<Plus className="w-3.5 h-3.5" />}
-              className="px-2.5 py-1 rounded-lg"
+              leftIcon={<Plus className="w-3 h-3" />}
+              className="h-6 px-2"
               title="Añadir un nuevo suscriptor remoto CPE apuntando a la Estación Base AP"
             >
-              <span>Agregar CPE (Nodo {nextCpeLetter})</span>
+              <span>Agregar CPE ({nextCpeLetter})</span>
             </Button>
           </div>
 
-          <div className="max-h-[260px] overflow-y-auto pr-1 flex flex-col gap-2">
-            {pmpCpes.map((cpe, idx) => {
-              const letter = String.fromCharCode(66 + idx);
-              const isActive = cpe.id === activeCpeId;
-              const cpeMetric = pmpResults?.results.find((r) => r.cpe_id === cpe.id);
-              const validCoords = hasValidCpeCoords(cpe);
-
-              return (
-                <div
-                  key={cpe.id}
-                  className={`rounded-xl border transition-colors ${
-                    isActive
-                      ? 'bg-slate-50 dark:bg-slate-900 border-blue-500 dark:border-sky-600 shadow-xs'
-                      : 'bg-white dark:bg-slate-900/50 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
-                  }`}
-                >
-                  <div
-                    onClick={() => setActiveCpeId(cpe.id)}
-                    className="px-3 py-2 flex items-center justify-between gap-2 cursor-pointer select-none"
-                  >
-                    <div className="flex items-center gap-2 min-w-0 flex-1">
-                      {isActive ? (
-                        <ChevronDown className="w-3.5 h-3.5 text-blue-600 dark:text-sky-400 shrink-0" />
-                      ) : (
-                        <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                      )}
-                      <span
-                        className={`w-5 h-5 rounded-full text-white text-[11px] font-bold flex items-center justify-center shrink-0 ${
-                          isActive ? 'bg-rose-600' : 'bg-slate-600 dark:bg-slate-700'
-                        }`}
-                      >
-                        {letter}
-                      </span>
-                      <span className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
-                        {cpe.name.trim() || `Nodo ${letter}`}
-                      </span>
-                      <span className="text-[10px] text-slate-400 hidden sm:inline">
-                        &rarr; {pmpAp.name.trim() || 'AP'}
-                      </span>
-                    </div>
-
-                    <div className="flex items-center gap-1.5 flex-wrap justify-end">
-                      {cpeMetric ? (
-                        <>
-                          <span className="text-[11px] font-mono bg-white dark:bg-slate-950 px-1.5 py-0.5 rounded border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300">
-                            {cpeMetric.distancia_km.toFixed(2)} km
-                          </span>
-                          <Badge
-                            variant={
-                              cpeMetric.estado_los === 'DESPEJADO'
-                                ? 'success'
-                                : cpeMetric.estado_los === 'ADVERTENCIA_FRESNEL'
-                                ? 'warning'
-                                : 'danger'
-                            }
-                            className="font-mono px-1.5 py-0.5 rounded text-[11px]"
-                          >
-                            {cpeMetric.nivel_rx_dbm.toFixed(1)} dBm
-                          </Badge>
-                          <span
-                            className={`text-[10px] font-mono px-1.5 py-0.5 rounded font-bold ${
-                              cpeMetric.cumple_99_99
-                                ? 'text-emerald-700 dark:text-emerald-400'
-                                : 'text-amber-700 dark:text-amber-400'
-                            }`}
-                          >
-                            {cpeMetric.disponibilidad_itu_pct.toFixed(3)}%
-                          </span>
-                        </>
-                      ) : (
-                        <span className="text-[10px] italic text-slate-400">
-                          {validCoords ? 'Pendiente cálculo' : 'Sin coordenadas'}
-                        </span>
-                      )}
-
-                      <Button
-                        variant="secondary"
-                        size="xs"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleCopyCoords(cpe.lat, cpe.lon, cpe.id);
-                        }}
-                        disabled={cpe.lat === null || cpe.lon === null}
-                        leftIcon={
-                          copiedTarget === cpe.id ? (
-                            <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
-                          ) : (
-                            <Copy className="w-3 h-3" />
-                          )
-                        }
-                        title={
-                          cpe.lat !== null && cpe.lon !== null
-                            ? 'Copiar coordenadas de este CPE'
-                            : 'Sin coordenadas para copiar'
-                        }
-                      >
-                        <span className="hidden md:inline">
-                          {copiedTarget === cpe.id ? 'Copiado' : 'Copiar'}
-                        </span>
-                      </Button>
-
-                      <Button
-                        variant="secondary"
-                        size="xs"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          openPasteModal({
-                            kind: 'PMP_CPE',
-                            cpeId: cpe.id,
-                            label: cpe.name.trim() || `CPE Nodo ${letter}`,
-                          });
-                        }}
-                        leftIcon={<ClipboardPaste className="w-3 h-3" />}
-                        title="Pegar coordenadas para este CPE"
-                      >
-                        <span className="hidden md:inline">Pegar</span>
-                      </Button>
-
-                      {pmpCpes.length > 1 && (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="xs"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            removePmpCpe(cpe.id);
-                          }}
-                          className="p-1 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400"
-                          title="Eliminar este CPE del sector"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </Button>
-                      )}
-                    </div>
-                  </div>
-
-                  {isActive && (
-                    <div className="px-3 pb-3 pt-1.5 border-t border-slate-200/80 dark:border-slate-800/80 grid grid-cols-1 sm:grid-cols-12 gap-2">
-                      <Input
-                        type="text"
-                        label="Nombre Suscriptor"
-                        containerClassName="sm:col-span-4"
-                        value={cpe.name}
-                        onChange={(e) => updatePmpCpe(cpe.id, { name: e.target.value })}
-                        placeholder={`Nodo ${letter} (ej. Sede Cliente)`}
-                        className="py-1"
-                      />
-                      <UnifiedCoordinateInput
-                        lat={cpe.lat}
-                        lon={cpe.lon}
-                        onApplyCoords={(lat, lon) => handlePmpCpeCoordsChange(cpe.id, lat, lon)}
-                        containerClassName="sm:col-span-6"
-                      />
-                      <Input
-                        type="number"
-                        min="1"
-                        max="300"
-                        step="0.5"
-                        mono
-                        label="Torre (m)"
-                        containerClassName="sm:col-span-2"
-                        value={cpe.height_m}
-                        onChange={(e) =>
-                          updatePmpCpe(cpe.id, {
-                            height_m: Math.max(1, parseFloat(e.target.value) || 1),
-                          })
-                        }
-                        className="text-center py-1 px-1.5"
-                      />
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
+          <PmpCpeList
+            apName={pmpAp.name}
+            pmpCpes={pmpCpes}
+            activeCpeId={activeCpeId}
+            pmpResults={pmpResults}
+            copiedTarget={copiedTarget}
+            setActiveCpeId={setActiveCpeId}
+            updatePmpCpe={updatePmpCpe}
+            removePmpCpe={removePmpCpe}
+            handleCopyCoords={handleCopyCoords}
+            handlePmpCpeCoordsChange={handlePmpCpeCoordsChange}
+            openPasteModal={openPasteModal}
+          />
         </div>
       </div>
     </div>

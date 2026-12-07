@@ -1,5 +1,5 @@
 import React from 'react';
-import { Table2, Zap } from 'lucide-react';
+import { Check, Table2, Zap } from 'lucide-react';
 import { Badge, Button } from '../../../components/ui';
 import { useEquipmentPanel } from '../hooks/useEquipmentPanel';
 import { EquipmentSelectors } from './EquipmentSelectors';
@@ -55,70 +55,75 @@ export const EquipmentPanel: React.FC = () => {
   } = useEquipmentPanel();
 
   return (
-    <div className="w-full bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-800 rounded-xl p-4 shadow-md flex flex-col gap-3.5 justify-between transition-colors duration-150">
-      <div className="flex flex-col gap-3.5">
-        <div className="flex flex-wrap items-center justify-between pb-2 border-b border-gray-200 dark:border-slate-800 gap-2">
+    <div className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-3 shadow-2xs flex flex-col gap-3 justify-between transition-colors duration-150">
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-center justify-between pb-2 border-b border-slate-200 dark:border-slate-800 gap-2">
           <div className="flex items-center gap-2 flex-wrap">
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5">
               <Zap className="w-4 h-4 text-amber-500" />
-              <h3 className="font-semibold text-gray-800 dark:text-slate-100 text-xs tracking-wider uppercase">
+              <h3 className="font-semibold text-slate-800 dark:text-slate-100 text-xs tracking-wider uppercase">
                 {isPmp ? 'Equipos del Sector y Presupuesto RF' : 'Equipo de Radio y Presupuesto RF'}
               </h3>
             </div>
             {!isPmp && hops.length > 1 && (
-              <Badge variant="info" size="xs" className="font-bold">
-                Salto {activeHopIndex + 1} de {hops.length}: {siteA.name || 'Origen'} ➔ {siteB.name || 'Destino'}
+              <Badge
+                variant="neutral"
+                size="xs"
+                className="font-mono"
+                title={`Parámetros independientes del Salto ${activeHopIndex + 1}: radio, antena, potencia TX, frecuencia, canal, pérdidas, factor K y simetría son exclusivos de este salto.`}
+              >
+                Salto {activeHopIndex + 1}/{hops.length}: {siteA.name || 'Origen'} ➔ {siteB.name || 'Destino'}
               </Badge>
             )}
             {isPmp && (
-              <Badge variant="info" size="xs" className="font-bold">
-                Enlace en inspección: {siteA.name || 'AP'} ➔ {siteB.name || 'CPE'}
+              <Badge variant="neutral" size="xs" className="font-mono">
+                {siteA.name || 'AP'} ➔ {siteB.name || 'CPE'}
               </Badge>
             )}
           </div>
 
-          <div className="flex items-center gap-2">
-            <label
-              className="flex items-center gap-1.5 text-xs text-gray-700 dark:text-slate-300 cursor-pointer bg-white dark:bg-slate-800 px-2.5 py-1 rounded-lg border border-gray-300 dark:border-slate-700 hover:border-gray-400 dark:hover:border-slate-600 transition-colors"
+          <div className="flex items-center gap-1.5">
+            <Button
+              variant={symmetricEquipment ? 'secondary' : 'outline'}
+              size="xs"
+              onClick={() => setEquipment({ symmetric: !symmetricEquipment })}
+              aria-pressed={symmetricEquipment}
               title={
                 !isPmp && hops.length > 1
                   ? 'Aplica el mismo radio y antena en ambos extremos de este salto específico. No modifica los demás saltos.'
                   : 'Usa el mismo modelo de radio y antena en ambos extremos del enlace.'
               }
+              className="h-6 px-2 gap-1.5"
             >
-              <input
-                type="checkbox"
-                checked={symmetricEquipment}
-                onChange={(e) => setEquipment({ symmetric: e.target.checked })}
-                className="rounded border-gray-300 dark:border-slate-700 text-blue-600 focus:ring-blue-500"
-              />
-              <span className="text-[11px] font-medium">
+              <span
+                className={`w-3.5 h-3.5 rounded flex items-center justify-center border transition-colors ${
+                  symmetricEquipment
+                    ? 'bg-blue-600 dark:bg-sky-500 border-blue-600 dark:border-sky-500 text-white'
+                    : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-600 text-transparent'
+                }`}
+              >
+                <Check className="w-2.5 h-2.5" />
+              </span>
+              <span>
                 {isPmp
                   ? 'Simétrico (AP = CPE)'
                   : hops.length > 1
-                  ? 'Mismo equipo en este salto (A = B)'
+                  ? 'Simétrico en salto (A = B)'
                   : 'Simétrico (A = B)'}
               </span>
-            </label>
+            </Button>
 
             <Button
-              variant="secondary"
+              variant="outline"
               size="xs"
               onClick={() => setShowMcsModal(true)}
               leftIcon={<Table2 className="w-3.5 h-3.5" />}
+              className="h-6 px-2"
             >
               Matriz MCS ({mcsRows.length})
             </Button>
           </div>
         </div>
-
-        {!isPmp && hops.length > 1 && (
-          <div className="text-[11px] text-slate-600 dark:text-slate-300 bg-blue-50/70 dark:bg-sky-950/30 border border-blue-200/80 dark:border-sky-900/60 rounded-lg px-3 py-1.5 flex items-center justify-between gap-2 flex-wrap">
-            <span>
-              Configuración independiente del <strong>Salto {activeHopIndex + 1}</strong>: radio, antena, potencia TX, frecuencia, canal, pérdidas, factor K y simetría son exclusivos de este salto.
-            </span>
-          </div>
-        )}
 
         <EquipmentSelectors
           isPmp={isPmp}
