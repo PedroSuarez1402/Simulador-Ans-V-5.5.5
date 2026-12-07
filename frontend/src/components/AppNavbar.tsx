@@ -53,16 +53,16 @@ export const AppNavbar: React.FC<AppNavbarProps> = ({
   };
 
   return (
-    <header className="h-11 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-3 flex items-center justify-between gap-2 shrink-0">
+    <header className="h-11 bg-[#00529B] dark:bg-[#0B3566] border-b border-[#00417D] dark:border-sky-900/70 text-white px-3 flex items-center justify-between gap-2 shrink-0 shadow-xs">
       <div className="flex items-center gap-2 shrink-0">
-        <div className="h-7 px-1.5 rounded-md bg-white border border-slate-200 dark:border-slate-700 flex items-center justify-center shrink-0">
+        <div className="h-7 px-1.5 rounded-md bg-white border border-white/80 flex items-center justify-center shrink-0 shadow-2xs">
           <img src={ansLogo} alt="Logo ANS" className="h-5 w-auto object-contain" />
         </div>
         <div className="flex items-center gap-1.5">
-          <h1 className="text-xs font-bold text-slate-900 dark:text-white tracking-wider">
+          <h1 className="text-xs font-bold text-white tracking-wider">
             ANSLINKS
           </h1>
-          <Badge variant="neutral" size="xs" className="font-mono uppercase rounded">
+          <Badge variant="onBrand" size="xs" className="font-mono uppercase rounded">
             v2.0
           </Badge>
         </div>
@@ -72,6 +72,7 @@ export const AppNavbar: React.FC<AppNavbarProps> = ({
         <div className="hidden md:flex items-center">
           <SegmentedControl<TopologyMode>
             size="xs"
+            tone="onBrand"
             ariaLabel="Selector de topología"
             value={topologyMode}
             onChange={handleTopologyChange}
@@ -92,10 +93,11 @@ export const AppNavbar: React.FC<AppNavbarProps> = ({
           />
         </div>
 
-        <div className="h-4 w-px bg-slate-200 dark:bg-slate-800 hidden md:block shrink-0" />
+        <div className="h-4 w-px bg-white/20 hidden md:block shrink-0" />
 
         <SegmentedControl<AppViewMode>
           size="xs"
+          tone="onBrand"
           ariaLabel="Selector de vista de trabajo"
           value={viewMode}
           onChange={setViewMode}
@@ -142,7 +144,7 @@ export const AppNavbar: React.FC<AppNavbarProps> = ({
         />
 
         <Button
-          variant="primary"
+          variant="inverted"
           size="xs"
           onClick={onOpenReportModal}
           disabled={!canGeneratePdf}

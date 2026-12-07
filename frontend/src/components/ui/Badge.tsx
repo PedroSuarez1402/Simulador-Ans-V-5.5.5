@@ -1,6 +1,6 @@
 import React from 'react';
 
-export type BadgeVariant = 'success' | 'danger' | 'warning' | 'neutral' | 'info';
+export type BadgeVariant = 'success' | 'danger' | 'warning' | 'neutral' | 'info' | 'onBrand';
 export type BadgeSize = 'xs' | 'sm' | 'md';
 
 export interface BadgeProps extends React.HTMLAttributes<HTMLSpanElement> {
@@ -20,6 +20,8 @@ const BADGE_VARIANTS: Record<BadgeVariant, string> = {
     'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700',
   info:
     'bg-blue-50 dark:bg-sky-950/60 text-blue-700 dark:text-sky-300 border border-blue-200 dark:border-sky-800/60',
+  onBrand:
+    'bg-white/15 text-white border border-white/25',
 };
 
 const BADGE_SIZES: Record<BadgeSize, string> = {

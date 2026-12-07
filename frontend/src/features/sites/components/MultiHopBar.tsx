@@ -1,6 +1,6 @@
 import React from 'react';
 import { GitBranch, Link2, Plus, RefreshCw, Trash2 } from 'lucide-react';
-import { Button, Select } from '../../../components/ui';
+import { Button, DropdownSelect } from '../../../components/ui';
 import {
   areAllHopsValid,
   ChainProfileResponse,
@@ -68,38 +68,60 @@ export const MultiHopBar: React.FC<MultiHopBarProps> = ({
             <span className="hidden sm:inline">Saltos</span>
           </span>
 
-          <div className="flex items-center gap-1 overflow-x-auto no-scrollbar min-w-0">
-            {resolvedHops.map((h) => (
-              <Button
-                key={h.hopId}
-                variant={h.isActive ? 'outline' : 'ghost'}
-                size="xs"
-                onClick={() => setActiveHopIndex(h.idx)}
-                className={`h-6 px-2 rounded-md shrink-0 ${
-                  h.isActive
-                    ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white border-slate-300 dark:border-sky-500/70 shadow-2xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:bg-slate-200/60 dark:hover:bg-slate-800/70'
-                }`}
-                title={`Salto ${h.idx + 1}: Nodo ${h.fromLetter} (${h.fromName}) ➔ Nodo ${h.toLetter} (${h.toName})`}
-              >
-                <span
-                  className={`w-4 h-4 rounded text-[10px] font-mono flex items-center justify-center font-bold shrink-0 ${
-                    h.isActive
-                      ? 'bg-blue-600 dark:bg-sky-500 text-white'
-                      : 'bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
-                  }`}
-                >
-                  {h.idx + 1}
-                </span>
-                <span
-                  className={`truncate ${
-                    hops.length > 2 && !h.isActive ? 'max-w-[115px]' : 'max-w-[175px]'
-                  }`}
-                >
-                  {h.fromLetter}: {h.fromName} &rarr; {h.toLetter}: {h.toName}
-                </span>
-              </Button>
-            ))}
+          <div className="min-w-0">
+            <DropdownSelect<number>
+              ariaLabel="Seleccionar salto activo"
+              headerLabel={`Saltos del proyecto (${hops.length})`}
+              value={activeHopIndex}
+              onChange={(val) => setActiveHopIndex(val)}
+              triggerClassName="min-w-[210px] max-w-[330px]"
+              options={resolvedHops.map((h) => ({
+                value: h.idx,
+                badge: (
+                  <span
+                    className={`w-5 h-5 rounded text-[10px] font-mono font-bold flex items-center justify-center ${
+                      h.isActive
+                        ? 'bg-blue-600 dark:bg-sky-500 text-white'
+                        : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
+                    }`}
+                  >
+                    {h.idx + 1}
+                  </span>
+                ),
+                label: (
+                  <span className="flex items-center gap-1.5 truncate">
+                    <span className="font-mono text-[10px] font-bold text-blue-700 dark:text-sky-400">
+                      {h.fromLetter}
+                    </span>
+                    <span className="truncate">{h.fromName}</span>
+                    <span className="text-slate-400">&rarr;</span>
+                    <span className="font-mono text-[10px] font-bold text-rose-600 dark:text-rose-400">
+                      {h.toLetter}
+                    </span>
+                    <span className="truncate">{h.toName}</span>
+                  </span>
+                ),
+              }))}
+              renderValue={() => {
+                const active = resolvedHops[activeHopIndex];
+                if (!active) return <span>Seleccionar salto</span>;
+                return (
+                  <span className="flex items-center gap-1.5 min-w-0">
+                    <span className="px-1.5 py-0.5 rounded bg-blue-50 dark:bg-sky-950/70 text-blue-700 dark:text-sky-300 border border-blue-200/80 dark:border-sky-800/60 font-mono text-[10px] font-bold shrink-0">
+                      {active.idx + 1}/{hops.length}
+                    </span>
+                    <span className="truncate text-[11px] font-semibold">
+                      {active.fromLetter}: {active.fromName} &rarr; {active.toLetter}: {active.toName}
+                    </span>
+                  </span>
+                );
+              }}
+              title={
+                resolvedHops[activeHopIndex]
+                  ? `Salto ${resolvedHops[activeHopIndex].idx + 1}: ${resolvedHops[activeHopIndex].fromLetter} (${resolvedHops[activeHopIndex].fromName}) ➔ ${resolvedHops[activeHopIndex].toLetter} (${resolvedHops[activeHopIndex].toName})`
+                  : 'Seleccionar salto activo'
+              }
+            />
           </div>
 
           <div className="flex items-center gap-1 shrink-0 border-l border-slate-200 dark:border-slate-800 pl-1.5">
@@ -201,11 +223,12 @@ export const MultiHopBar: React.FC<MultiHopBarProps> = ({
                 <span className="text-[11px] font-medium text-slate-600 dark:text-slate-400">
                   Origen:
                 </span>
-                <Select
+                <DropdownSelect<string>
+                  ariaLabel="Nodo origen de bifurcación"
                   value={branchFromId}
-                  onChange={(e) => setBranchFromId(e.target.value)}
+                  onChange={setBranchFromId}
                   options={nodeSelectOptions}
-                  className="min-w-[175px] py-1"
+                  triggerClassName="min-w-[185px] text-[11px]"
                 />
               </div>
 
@@ -215,11 +238,12 @@ export const MultiHopBar: React.FC<MultiHopBarProps> = ({
                 <span className="text-[11px] font-medium text-slate-600 dark:text-slate-400">
                   Destino:
                 </span>
-                <Select
+                <DropdownSelect<string>
+                  ariaLabel="Nodo destino de bifurcación"
                   value={branchToId}
-                  onChange={(e) => setBranchToId(e.target.value)}
+                  onChange={setBranchToId}
                   options={nodeSelectOptions}
-                  className="min-w-[175px] py-1"
+                  triggerClassName="min-w-[185px] text-[11px]"
                 />
               </div>
             </div>

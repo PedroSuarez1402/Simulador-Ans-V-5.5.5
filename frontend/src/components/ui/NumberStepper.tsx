@@ -72,7 +72,7 @@ export const NumberStepper: React.FC<NumberStepperProps> = ({
                 onChange(min !== undefined ? Math.max(min, parsed) : parsed);
               }
             }}
-            className="w-full min-w-0 bg-transparent px-1 text-[11px] text-slate-900 dark:text-slate-100 font-mono font-semibold text-center focus:outline-none"
+            className="no-spinner w-full min-w-[40px] bg-transparent px-1 text-[11px] text-slate-900 dark:text-slate-100 font-mono font-semibold text-center focus:outline-none"
           />
           {unit && (
             <span className="text-[10px] font-mono text-slate-400 dark:text-slate-500 pr-1.5 select-none shrink-0">
@@ -127,7 +127,7 @@ export const NumberStepper: React.FC<NumberStepperProps> = ({
                 onChange(min !== undefined ? Math.max(min, parsed) : parsed);
               }
             }}
-            className="w-full bg-white dark:bg-slate-900 border-y border-slate-300 dark:border-slate-700 py-1 px-1 text-xs text-slate-900 dark:text-slate-100 font-mono text-center focus:ring-2 focus:ring-blue-600 focus:border-blue-600 focus:outline-none transition-colors"
+            className="no-spinner w-full bg-white dark:bg-slate-900 border-y border-slate-300 dark:border-slate-700 py-1 px-1 text-xs text-slate-900 dark:text-slate-100 font-mono text-center focus:ring-2 focus:ring-blue-600 focus:border-blue-600 focus:outline-none transition-colors"
           />
           <button
             type="button"
@@ -150,7 +150,7 @@ export const NumberStepper: React.FC<NumberStepperProps> = ({
               const parsed = parseFloat(e.target.value);
               if (!Number.isNaN(parsed)) onChange(parsed);
             }}
-            className="w-full bg-transparent px-2 py-1 text-xs text-slate-900 dark:text-slate-100 font-mono focus:outline-none"
+            className="no-spinner w-full bg-transparent px-2 py-1 text-xs text-slate-900 dark:text-slate-100 font-mono focus:outline-none"
           />
           <button
             type="button"

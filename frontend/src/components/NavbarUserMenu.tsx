@@ -54,15 +54,15 @@ export const NavbarUserMenu: React.FC = () => {
 
   return (
     <div
-      className="relative pl-1.5 border-l border-slate-200 dark:border-slate-800 shrink-0"
+      className="relative pl-1.5 border-l border-white/20 shrink-0"
       ref={userMenuRef}
     >
       <Button
         variant="ghost"
         size="xs"
         onClick={() => setUserMenuOpen((prev) => !prev)}
-        className={`relative p-0.5 rounded-full focus:ring-2 focus:ring-blue-500 ${
-          userMenuOpen ? 'ring-2 ring-blue-500' : 'hover:ring-2 hover:ring-slate-300 dark:hover:ring-slate-700'
+        className={`relative p-0.5 rounded-full hover:bg-white/10 focus:ring-2 focus:ring-white/70 ${
+          userMenuOpen ? 'ring-2 ring-white/80' : 'hover:ring-2 hover:ring-white/40'
         }`}
         title={user.nombre}
         aria-label="Abrir menú de usuario"
@@ -74,17 +74,17 @@ export const NavbarUserMenu: React.FC = () => {
             alt={user.nombre}
             referrerPolicy="no-referrer"
             onError={() => setAvatarLoadError(true)}
-            className="w-7 h-7 rounded-full object-cover border border-slate-300 dark:border-slate-700"
+            className="w-7 h-7 rounded-full object-cover border border-white/70"
           />
         ) : (
-          <div className="w-7 h-7 rounded-full bg-slate-800 dark:bg-slate-700 text-[11px] font-bold text-white flex items-center justify-center border border-slate-300 dark:border-slate-600">
+          <div className="w-7 h-7 rounded-full bg-white/15 text-[11px] font-bold text-white flex items-center justify-center border border-white/50">
             {userInitials}
           </div>
         )}
 
         {!user.has_password && (
           <span
-            className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-amber-500 ring-2 ring-white dark:ring-slate-900 animate-pulse"
+            className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-amber-400 ring-2 ring-[#00529B] dark:ring-[#0B3566] animate-pulse"
             title="Configuración de contraseña pendiente"
           />
         )}
@@ -160,26 +160,28 @@ export const NavbarUserMenu: React.FC = () => {
             <Button
               variant="ghost"
               size="sm"
+              align="start"
               onClick={() => {
                 setUserMenuOpen(false);
                 window.location.href = getSuitePortalUrl();
               }}
-              className="w-full justify-start px-2.5 py-2 rounded-lg font-medium"
+              className="w-full px-2.5 py-2 rounded-lg font-medium"
             >
               <div className="p-1 rounded-md bg-slate-100 dark:bg-slate-800 text-blue-600 dark:text-sky-400 shrink-0">
                 <LayoutGrid className="w-3.5 h-3.5" />
               </div>
-              <span>Portal Suite ANS</span>
+              <span>Portal ANS</span>
             </Button>
 
             <Button
               variant="ghost"
               size="sm"
+              align="between"
               onClick={() => {
                 setUserMenuOpen(false);
                 openChangePasswordModal();
               }}
-              className={`w-full justify-between px-2.5 py-2 rounded-lg font-medium ${
+              className={`w-full px-2.5 py-2 rounded-lg font-medium ${
                 !user.has_password
                   ? 'bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-500/20'
                   : ''
@@ -208,11 +210,12 @@ export const NavbarUserMenu: React.FC = () => {
             <Button
               variant="ghost"
               size="sm"
+              align="start"
               onClick={() => {
                 setUserMenuOpen(false);
                 void logout();
               }}
-              className="w-full justify-start px-2.5 py-2 rounded-lg font-medium text-rose-600 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/40 hover:text-rose-700 dark:hover:text-rose-200"
+              className="w-full px-2.5 py-2 rounded-lg font-medium text-rose-600 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/40 hover:text-rose-700 dark:hover:text-rose-200"
             >
               <div className="p-1 rounded-md bg-rose-50 dark:bg-slate-800 text-rose-600 dark:text-rose-400 shrink-0">
                 <LogOut className="w-3.5 h-3.5" />

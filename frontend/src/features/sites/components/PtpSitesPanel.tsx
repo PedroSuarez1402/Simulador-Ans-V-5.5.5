@@ -68,7 +68,7 @@ export const PtpSitesPanel: React.FC<PtpSitesPanelProps> = ({
         lon={site.lon}
         onApplyCoords={(lat, lon) => handleSiteCoordsChange(roleKey, lat, lon)}
         placeholder="Lat, Lon (ej. 1.1275, -77.3135)"
-        containerClassName="w-full sm:w-[205px] shrink-0"
+        containerClassName="w-full sm:w-[190px] shrink-0"
         className="py-1 px-2 text-[11px] h-7"
       />
 
@@ -117,7 +117,7 @@ export const PtpSitesPanel: React.FC<PtpSitesPanelProps> = ({
           decrementTitle="Bajar 1 m"
           incrementTitle="Subir 1 m"
           onChange={onChangeHeight}
-          containerClassName="w-[96px]"
+          containerClassName="w-[122px]"
         />
       </div>
     </div>

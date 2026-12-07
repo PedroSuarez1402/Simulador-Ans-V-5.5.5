@@ -196,7 +196,7 @@ export const PmpCpeList: React.FC<PmpCpeListProps> = ({
                   decrementTitle="Bajar 0.5 m"
                   incrementTitle="Subir 0.5 m"
                   onChange={(val) => updatePmpCpe(cpe.id, { height_m: val })}
-                  containerClassName="w-[96px] shrink-0"
+                  containerClassName="w-[122px] shrink-0"
                 />
               </div>
             )}

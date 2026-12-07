@@ -50,6 +50,16 @@ html.dark ::-webkit-scrollbar-thumb:hover {
   display: none;
 }
 
+/* Ocultar flechas nativas de inputs numéricos en controles con stepper propio */
+.no-spinner::-webkit-outer-spin-button,
+.no-spinner::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+.no-spinner {
+  -moz-appearance: textfield;
+}
+
 /* REGLAS CRÍTICAS DE LEAFLET CON TAILWINDCSS */
 /* Evita que Tailwind sobreescriba max-width: 100% en las teselas de Leaflet */
 .leaflet-container {

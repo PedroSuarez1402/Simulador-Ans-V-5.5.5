@@ -6,5 +6,7 @@ export * from './Modal';
 export * from './NumberStepper';
 export * from './ResizableContainer';
 export * from './SegmentedControl';
+export * from './DropdownSelect';
+
 
 

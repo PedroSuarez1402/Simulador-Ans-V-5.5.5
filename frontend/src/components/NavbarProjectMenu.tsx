@@ -64,10 +64,10 @@ export const NavbarProjectMenu: React.FC<NavbarProjectMenuProps> = ({
   return (
     <div className="relative shrink-0" ref={projectMenuRef}>
       <Button
-        variant={projectMenuOpen ? 'secondary' : 'outline'}
+        variant="ghost"
         size="xs"
         onClick={() => setProjectMenuOpen((prev) => !prev)}
-        leftIcon={<FolderKanban className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />}
+        leftIcon={<FolderKanban className="w-3.5 h-3.5 text-white/90" />}
         rightIcon={
           <ChevronDown
             className={`w-3 h-3 transition-transform duration-150 ${
@@ -76,7 +76,11 @@ export const NavbarProjectMenu: React.FC<NavbarProjectMenuProps> = ({
           />
         }
         title="Guardar/Abrir Proyecto (.ansp) e Importar/Exportar Google Earth (KMZ)"
-        className="h-7 px-2.5"
+        className={`h-7 px-2.5 border text-white ${
+          projectMenuOpen
+            ? 'bg-white/25 border-white/40 hover:bg-white/25 hover:text-white'
+            : 'bg-white/10 hover:bg-white/20 hover:text-white border-white/25'
+        }`}
       >
         <span>Proyecto</span>
       </Button>
@@ -90,11 +94,12 @@ export const NavbarProjectMenu: React.FC<NavbarProjectMenuProps> = ({
           <Button
             variant="ghost"
             size="sm"
+            align="start"
             onClick={() => {
               setProjectMenuOpen(false);
               onSaveProjectAnsp();
             }}
-            className="w-full justify-start px-2 py-1.5 rounded-lg font-normal"
+            className="w-full px-2 py-1.5 rounded-lg font-normal"
           >
             <div className="p-1.5 rounded-md bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-sky-400 shrink-0">
               <Save className="w-3.5 h-3.5" />
@@ -110,11 +115,12 @@ export const NavbarProjectMenu: React.FC<NavbarProjectMenuProps> = ({
           <Button
             variant="ghost"
             size="sm"
+            align="start"
             onClick={() => {
               setProjectMenuOpen(false);
               onTriggerOpenProject();
             }}
-            className="w-full justify-start px-2 py-1.5 rounded-lg font-normal"
+            className="w-full px-2 py-1.5 rounded-lg font-normal"
           >
             <div className="p-1.5 rounded-md bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 shrink-0">
               <FolderOpen className="w-3.5 h-3.5" />
@@ -136,12 +142,13 @@ export const NavbarProjectMenu: React.FC<NavbarProjectMenuProps> = ({
           <Button
             variant="ghost"
             size="sm"
+            align="start"
             disabled={importingKmz}
             onClick={() => {
               setProjectMenuOpen(false);
               onTriggerImportKmz();
             }}
-            className="w-full justify-start px-2 py-1.5 rounded-lg font-normal"
+            className="w-full px-2 py-1.5 rounded-lg font-normal"
           >
             <div className="p-1.5 rounded-md bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 shrink-0">
               <Upload className={`w-3.5 h-3.5 ${importingKmz ? 'animate-bounce' : ''}`} />
@@ -159,6 +166,7 @@ export const NavbarProjectMenu: React.FC<NavbarProjectMenuProps> = ({
           <Button
             variant="ghost"
             size="sm"
+            align="start"
             disabled={downloadingKmz || !canExportKmz}
             onClick={() => {
               if (!canExportKmz) return;
@@ -172,7 +180,7 @@ export const NavbarProjectMenu: React.FC<NavbarProjectMenuProps> = ({
                 ? 'Exportar Radioenlace, Torres y Elipsoide de Fresnel a KMZ 3D'
                 : 'Requiere coordenadas válidas en los nodos'
             }
-            className="w-full justify-start px-2 py-1.5 rounded-lg font-normal"
+            className="w-full px-2 py-1.5 rounded-lg font-normal"
           >
             <div className="p-1.5 rounded-md bg-sky-50 dark:bg-sky-950/60 text-sky-600 dark:text-sky-400 shrink-0">
               <Globe className={`w-3.5 h-3.5 ${downloadingKmz ? 'animate-spin' : ''}`} />

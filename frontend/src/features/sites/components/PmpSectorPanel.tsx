@@ -124,7 +124,7 @@ export const PmpSectorPanel: React.FC<PmpSectorPanelProps> = ({
                 decrementTitle="Bajar 1 m"
                 incrementTitle="Subir 1 m"
                 onChange={(val) => setPmpAp({ height_m: val })}
-                containerClassName="w-[96px]"
+                containerClassName="w-[122px]"
               />
             </div>
           </div>

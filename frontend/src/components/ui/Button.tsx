@@ -1,17 +1,25 @@
 import React from 'react';
 import { Loader2 } from 'lucide-react';
 
-export type ButtonVariant = 'primary' | 'secondary' | 'danger' | 'ghost' | 'outline' | 'success' | 'warning';
+export type ButtonVariant = 'primary' | 'secondary' | 'danger' | 'ghost' | 'outline' | 'success' | 'warning' | 'inverted';
 export type ButtonSize = 'xs' | 'sm' | 'md' | 'lg';
+export type ButtonAlign = 'center' | 'start' | 'between';
 
 export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: ButtonVariant;
   size?: ButtonSize;
+  align?: ButtonAlign;
   isLoading?: boolean;
   loadingText?: string;
   leftIcon?: React.ReactNode;
   rightIcon?: React.ReactNode;
 }
+
+const ALIGN_CLASSES: Record<ButtonAlign, string> = {
+  center: 'justify-center',
+  start: 'justify-start',
+  between: 'justify-between',
+};
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   primary:
@@ -28,6 +36,8 @@ const VARIANT_CLASSES: Record<ButtonVariant, string> = {
     'bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white border border-transparent shadow-2xs',
   warning:
     'bg-amber-600 hover:bg-amber-700 dark:bg-amber-600 dark:hover:bg-amber-500 text-white border border-transparent shadow-2xs',
+  inverted:
+    'bg-white hover:bg-blue-50 text-[#00529B] border border-white shadow-2xs dark:bg-white dark:hover:bg-blue-50 dark:text-[#0B3566] dark:border-white',
 };
 
 const SIZE_CLASSES: Record<ButtonSize, string> = {
@@ -42,6 +52,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
     {
       variant = 'primary',
       size = 'sm',
+      align = 'center',
       isLoading = false,
       loadingText,
       leftIcon,
@@ -61,7 +72,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
         ref={ref}
         type={type}
         disabled={isDisabled}
-        className={`inline-flex items-center justify-center font-semibold transition-all cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed select-none ${VARIANT_CLASSES[variant]} ${SIZE_CLASSES[size]} ${className}`.trim()}
+        className={`inline-flex items-center ${ALIGN_CLASSES[align]} font-semibold transition-all cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed select-none ${VARIANT_CLASSES[variant]} ${SIZE_CLASSES[size]} ${className}`.trim()}
         {...rest}
       >
         {isLoading ? (
