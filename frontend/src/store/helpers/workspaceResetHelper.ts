@@ -1,4 +1,6 @@
 import { Antenna, Radio, SiteConfig } from '../../types';
+import { CloudProjectSyncMeta } from '../../features/project/types/cloudProjectTypes';
+import { DEFAULT_PROJECT_SCHEMA_VERSION } from '../../features/project/utils/designSerializer';
 import { LinkStoreState } from '../types/linkStoreTypes';
 import {
   buildDefaultHopEquipment,
@@ -6,6 +8,16 @@ import {
   createBlankSite,
   normalizePtpGraph,
 } from './linkStoreHelpers';
+
+export const buildBlankCloudProjectMeta = (): CloudProjectSyncMeta => ({
+  uuid: null,
+  nombre: '',
+  descripcion: '',
+  version: null,
+  schemaVersion: DEFAULT_PROJECT_SCHEMA_VERSION,
+  lastSavedAt: null,
+  lastSyncedFingerprint: null,
+});
 
 export type BlankWorkspacePatch = Omit<
   LinkStoreState,
@@ -64,6 +76,12 @@ export type BlankWorkspacePatch = Omit<
   | 'removeExclusionZone'
   | 'exportProjectAnsp'
   | 'loadProjectAnsp'
+  | 'loadCloudProject'
+  | 'markCloudProjectSaved'
+  | 'updateCloudProjectMetadata'
+  | 'unlinkCloudProject'
+  | 'startNewProject'
+  | 'syncCleanDraftBaseline'
   | 'applyKmzToPtpSites'
   | 'applyKmzToPmp'
 >;
@@ -138,5 +156,6 @@ export function buildBlankWorkspacePatch(
     hopObstaclesByIndex: {},
     selectedSampleIndex: null,
     eeProject: 'proyecto-radio-enlace',
+    cloudProject: buildBlankCloudProjectMeta(),
   };
 }

@@ -13,7 +13,7 @@ import { SiteMap } from './features/map';
 import { ProfileChart } from './features/profile';
 import { EquipmentPanel } from './features/equipment';
 import { ObstacleEditor } from './features/obstacles';
-import { AppViewMode, useProjectIO } from './features/project/hooks/useProjectIO';
+import { AppViewMode, useCloudProjects, useProjectIO } from './features/project';
 import { buildPortalLoginRedirectUrl, RADIO_PERMISSIONS } from './config/suiteConfig';
 import { areAllHopsValid, hasValidSiteCoords } from './types';
 import ansLogo from './assets/ans-logo.png';
@@ -32,6 +32,26 @@ const KmzImportModal = lazy(() =>
 );
 const SetPasswordModal = lazy(() =>
   import('./components/SetPasswordModal').then((m) => ({ default: m.SetPasswordModal }))
+);
+const MyProjectsModal = lazy(() =>
+  import('./features/project/components/MyProjectsModal').then((m) => ({
+    default: m.MyProjectsModal,
+  }))
+);
+const SaveProjectModal = lazy(() =>
+  import('./features/project/components/SaveProjectModal').then((m) => ({
+    default: m.SaveProjectModal,
+  }))
+);
+const VersionConflictModal = lazy(() =>
+  import('./features/project/components/VersionConflictModal').then((m) => ({
+    default: m.VersionConflictModal,
+  }))
+);
+const UnsavedChangesModal = lazy(() =>
+  import('./features/project/components/UnsavedChangesModal').then((m) => ({
+    default: m.UnsavedChangesModal,
+  }))
 );
 
 // Componente raíz que coordina autenticación SSO, permisos RBAC, vistas de simulación y modales globales
@@ -63,6 +83,7 @@ export const App: React.FC = () => {
     kmzPlacemarks,
     kmzFilename,
     projectBanner,
+    showBanner,
     projectFileInputRef,
     kmzFileInputRef,
     handleSaveProjectAnsp,
@@ -70,6 +91,10 @@ export const App: React.FC = () => {
     handleImportKmzChange,
     handleQuickExportKmz,
   } = useProjectIO(viewMode, setViewMode);
+
+  const cloud = useCloudProjects(showBanner, () => {
+    if (viewMode === 'catalog') setViewMode('split');
+  });
 
   // Inicializa la sesión SSO contra ans-core, escucha 401 y detecta cambios de cuenta al volver a la pestaña
   useEffect(() => {
@@ -111,6 +136,7 @@ export const App: React.FC = () => {
     const triggerInitialRecalculate = async () => {
       await initCatalog();
       const st = useLinkStore.getState();
+      st.syncCleanDraftBaseline();
       if (st.topologyMode === 'PMP') {
         if (hasValidSiteCoords(st.pmpAp) && st.pmpCpes.some((c) => hasValidCpeCoords(c))) {
           st.recalculatePmp();
@@ -203,9 +229,26 @@ export const App: React.FC = () => {
         canExportLink={canExportLink}
         downloadingKmz={downloadingKmz}
         importingKmz={importingKmz}
+        projectName={cloud.cloudProject.nombre}
+        hasCloudUuid={Boolean(cloud.cloudProject.uuid)}
+        statusKind={cloud.statusKind}
+        statusLabel={cloud.statusLabel}
+        savingCloud={cloud.savingCloud}
+        onQuickSaveCloud={() => {
+          void cloud.handleQuickSave();
+        }}
+        onSaveAsCopyCloud={cloud.openSaveAsDialog}
+        onOpenMyProjects={cloud.openMyProjectsModal}
+        onNewProject={cloud.handleRequestNewProject}
         onOpenReportModal={() => setIsReportModalOpen(true)}
         onSaveProjectAnsp={handleSaveProjectAnsp}
-        onTriggerOpenProject={() => projectFileInputRef.current?.click()}
+        onTriggerOpenProject={() =>
+          cloud.runWithUnsavedGuard(
+            'Importar archivo .ansp',
+            'Tienes cambios sin guardar en el diseño actual. Si importas un archivo .ansp, reemplazarás tu borrador local.',
+            () => projectFileInputRef.current?.click()
+          )
+        }
         onTriggerImportKmz={() => kmzFileInputRef.current?.click()}
         onQuickExportKmz={handleQuickExportKmz}
       />
@@ -340,6 +383,84 @@ export const App: React.FC = () => {
       {isPasswordModalOpen && (
         <Suspense fallback={null}>
           <SetPasswordModal />
+        </Suspense>
+      )}
+
+      {cloud.isMyProjectsOpen && (
+        <Suspense fallback={null}>
+          <MyProjectsModal
+            isOpen={cloud.isMyProjectsOpen}
+            onClose={cloud.closeMyProjectsModal}
+            projects={cloud.projects}
+            loading={cloud.loadingList}
+            error={cloud.listError}
+            searchQuery={cloud.searchQuery}
+            onSearchChange={cloud.setSearchQuery}
+            topologyFilter={cloud.topologyFilter}
+            onTopologyFilterChange={cloud.setTopologyFilter}
+            activeProjectUuid={cloud.cloudProject.uuid}
+            busyUuid={cloud.busyUuid}
+            onRefresh={cloud.refreshProjectsList}
+            onCreateNew={cloud.handleRequestNewProject}
+            onOpenProject={cloud.handleRequestOpenCloudProject}
+            onDuplicateProject={(proj) => {
+              void cloud.handleDuplicateCloudProject(proj);
+            }}
+            onRenameProject={cloud.handleRenameCloudProject}
+            onDeleteProject={(proj) => {
+              void cloud.handleDeleteCloudProject(proj);
+            }}
+          />
+        </Suspense>
+      )}
+
+      {cloud.saveDialog.isOpen && (
+        <Suspense fallback={null}>
+          <SaveProjectModal
+            isOpen={cloud.saveDialog.isOpen}
+            title={cloud.saveDialog.title}
+            submitLabel={cloud.saveDialog.submitLabel}
+            initialName={cloud.saveDialog.initialName}
+            initialDescription={cloud.saveDialog.initialDescription}
+            submitting={cloud.saveDialog.submitting}
+            error={cloud.saveDialog.error}
+            onClose={cloud.closeSaveDialog}
+            onSubmit={(nombre, descripcion) => {
+              void cloud.handleSubmitSaveDialog(nombre, descripcion);
+            }}
+          />
+        </Suspense>
+      )}
+
+      {cloud.conflictState.isOpen && (
+        <Suspense fallback={null}>
+          <VersionConflictModal
+            isOpen={cloud.conflictState.isOpen}
+            projectName={cloud.conflictState.nombre}
+            info={cloud.conflictState.info}
+            resolving={cloud.conflictState.resolving}
+            onClose={cloud.closeConflictModal}
+            onSaveAsNew={cloud.handleConflictSaveAsNew}
+            onReloadCloud={() => {
+              void cloud.handleConflictReloadCloud();
+            }}
+          />
+        </Suspense>
+      )}
+
+      {cloud.unsavedConfirm.isOpen && (
+        <Suspense fallback={null}>
+          <UnsavedChangesModal
+            isOpen={cloud.unsavedConfirm.isOpen}
+            actionLabel={cloud.unsavedConfirm.actionLabel}
+            message={cloud.unsavedConfirm.message}
+            saving={cloud.savingCloud}
+            onCancel={cloud.closeUnsavedConfirm}
+            onSaveAndContinue={() => {
+              void cloud.handleSaveBeforeProceeding();
+            }}
+            onDiscardAndContinue={cloud.confirmDiscardAndProceed}
+          />
         </Suspense>
       )}
     </div>

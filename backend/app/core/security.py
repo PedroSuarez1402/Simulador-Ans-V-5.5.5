@@ -262,23 +262,45 @@ def get_current_sso_context(
         email=claims.email,
         full_name=access.full_name,
         avatar_url=access.avatar_url,
+        core_user_id=claims.sub,
     )
     if local_user is None:
-        with Session(engine) as session:
-            local_user = _shadow_user_sync.resolve_local_user(
-                session=session,
-                email=claims.email,
-                full_name=access.full_name,
-                avatar_url=access.avatar_url,
-            )
+        try:
+            with Session(engine) as session:
+                local_user = _shadow_user_sync.resolve_local_user(
+                    session=session,
+                    email=claims.email,
+                    full_name=access.full_name,
+                    avatar_url=access.avatar_url,
+                    core_user_id=claims.sub,
+                )
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail=str(exc),
+                headers={"WWW-Authenticate": "Bearer"},
+            ) from exc
     if local_user.id is None or not local_user.is_active:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Usuario inactivo o no sincronizado en Radio Enlaces.",
             headers={"WWW-Authenticate": "Bearer"},
         )
+    if (
+        local_user.core_user_id
+        and claims.sub
+        and local_user.core_user_id.strip() != claims.sub.strip()
+    ):
+        _shadow_user_sync.invalidate_email(claims.email)
+        _shadow_user_sync.invalidate_core_user_id(claims.sub)
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Desajuste de identidad SSO; vuelve a iniciar sesión.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
     if local_user.email.strip().lower() != claims.email.strip().lower():
         _shadow_user_sync.invalidate_email(claims.email)
+        _shadow_user_sync.invalidate_core_user_id(claims.sub)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Desajuste de identidad SSO; vuelve a iniciar sesión.",

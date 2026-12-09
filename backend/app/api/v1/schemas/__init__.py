@@ -21,6 +21,15 @@ from app.api.v1.schemas.profile import (
     TerrainExtensionPoint,
     TerrainExtensionResponse,
 )
+from app.api.v1.schemas.project import (
+    ProjectCreate,
+    ProjectDetailRead,
+    ProjectDuplicateRequest,
+    ProjectReplace,
+    ProjectSummaryRead,
+    ProjectUpdate,
+)
+from app.api.v1.schemas.project_design import DesignPayloadSchema
 from app.api.v1.schemas.radio import RadioCreate, RadioRead, RadioUpdate
 from app.api.v1.schemas.report import (
     BOMItemSchema,
@@ -68,6 +77,13 @@ __all__ = [
     "ChainProfileResponse",
     "TerrainExtensionPoint",
     "TerrainExtensionResponse",
+    "DesignPayloadSchema",
+    "ProjectCreate",
+    "ProjectReplace",
+    "ProjectUpdate",
+    "ProjectDuplicateRequest",
+    "ProjectSummaryRead",
+    "ProjectDetailRead",
     "BOMItemSchema",
     "DefaultBOMRequest",
     "InstallationReportRequest",

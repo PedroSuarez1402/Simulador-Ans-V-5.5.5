@@ -8,7 +8,10 @@ import {
 } from '../services/api';
 import { buildPortalLoginRedirectUrl } from '../config/suiteConfig';
 import { useLinkStore } from './useLinkStore';
-import { resolveWorkspaceUserScope } from './persistence/workspaceStorageAdapter';
+import {
+  resolveLegacyEmailScope,
+  resolveWorkspaceUserScope,
+} from './persistence/workspaceStorageAdapter';
 import { reattachDetachedProfile } from '../utils/workspaceTabSync';
 
 interface AuthState {
@@ -59,7 +62,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       if (!userScope) {
         throw new Error('Identidad SSO inválida sin identificador de usuario.');
       }
-      await useLinkStore.getState().activateWorkspaceForUser(userScope);
+      const legacyScope = resolveLegacyEmailScope(session.user);
+      await useLinkStore.getState().activateWorkspaceForUser(userScope, legacyScope);
       set({
         user: session.user,
         permissions: session.permissions,
@@ -97,7 +101,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       const currentScope = resolveWorkspaceUserScope(get().user);
       if (currentScope !== nextScope) {
         reattachDetachedProfile();
-        await useLinkStore.getState().activateWorkspaceForUser(nextScope);
+        const legacyScope = resolveLegacyEmailScope(session.user);
+        await useLinkStore.getState().activateWorkspaceForUser(nextScope, legacyScope);
       }
 
       set({

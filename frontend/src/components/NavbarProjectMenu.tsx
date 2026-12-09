@@ -1,10 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ChevronDown,
+  Cloud,
+  CloudUpload,
+  CopyPlus,
+  FileDown,
+  FilePlus2,
   FolderKanban,
   FolderOpen,
   Globe,
-  Save,
   Upload,
 } from 'lucide-react';
 import { Button } from './ui';
@@ -14,6 +18,11 @@ interface NavbarProjectMenuProps {
   canExportReports: boolean;
   downloadingKmz: boolean;
   importingKmz: boolean;
+  hasCloudUuid: boolean;
+  onNewProject: () => void;
+  onOpenMyProjects: () => void;
+  onQuickSaveCloud: () => void;
+  onSaveAsCopyCloud: () => void;
   onSaveProjectAnsp: () => void;
   onTriggerOpenProject: () => void;
   onTriggerImportKmz: () => void;
@@ -21,13 +30,18 @@ interface NavbarProjectMenuProps {
 }
 
 /**
- * Menú desplegable de operaciones sobre archivo .ansp e interoperabilidad KMZ/KML.
+ * Menú desplegable de proyectos Cloud-First, respaldo portátil .ansp e interoperabilidad KMZ/KML.
  */
 export const NavbarProjectMenu: React.FC<NavbarProjectMenuProps> = ({
   canExportLink,
   canExportReports,
   downloadingKmz,
   importingKmz,
+  hasCloudUuid,
+  onNewProject,
+  onOpenMyProjects,
+  onQuickSaveCloud,
+  onSaveAsCopyCloud,
   onSaveProjectAnsp,
   onTriggerOpenProject,
   onTriggerImportKmz,
@@ -75,7 +89,7 @@ export const NavbarProjectMenu: React.FC<NavbarProjectMenuProps> = ({
             }`}
           />
         }
-        title="Guardar/Abrir Proyecto (.ansp) e Importar/Exportar Google Earth (KMZ)"
+        title="Gestión de proyectos en la nube, archivos .ansp y Google Earth (KMZ)"
         className={`h-7 px-2.5 border text-white ${
           projectMenuOpen
             ? 'bg-white/25 border-white/40 hover:bg-white/25 hover:text-white'
@@ -86,9 +100,107 @@ export const NavbarProjectMenu: React.FC<NavbarProjectMenuProps> = ({
       </Button>
 
       {projectMenuOpen && (
-        <div className="absolute right-0 top-full mt-1.5 w-72 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl backdrop-blur-xl z-50 overflow-hidden ring-1 ring-black/5 dark:ring-white/10 p-1.5 space-y-0.5">
+        <div className="absolute right-0 top-full mt-1.5 w-76 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl backdrop-blur-xl z-50 overflow-hidden ring-1 ring-black/5 dark:ring-white/10 p-1.5 space-y-0.5">
           <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-            Proyecto Nativo (.ansp)
+            Proyectos en la Nube
+          </div>
+
+          <Button
+            variant="ghost"
+            size="sm"
+            align="start"
+            onClick={() => {
+              setProjectMenuOpen(false);
+              onNewProject();
+            }}
+            className="w-full px-2 py-1.5 rounded-lg font-normal"
+          >
+            <div className="p-1.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 shrink-0">
+              <FilePlus2 className="w-3.5 h-3.5" />
+            </div>
+            <div className="text-left min-w-0">
+              <div className="font-semibold text-xs text-slate-900 dark:text-white">Nuevo proyecto</div>
+              <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                Iniciar un lienzo limpio desde cero
+              </div>
+            </div>
+          </Button>
+
+          <Button
+            variant="ghost"
+            size="sm"
+            align="start"
+            onClick={() => {
+              setProjectMenuOpen(false);
+              onOpenMyProjects();
+            }}
+            className="w-full px-2 py-1.5 rounded-lg font-normal"
+          >
+            <div className="p-1.5 rounded-md bg-blue-50 dark:bg-sky-950/60 text-blue-600 dark:text-sky-400 shrink-0">
+              <Cloud className="w-3.5 h-3.5" />
+            </div>
+            <div className="text-left min-w-0">
+              <div className="font-semibold text-xs text-slate-900 dark:text-white">
+                Mis proyectos (Nube)
+              </div>
+              <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                Abrir, duplicar o administrar diseños guardados
+              </div>
+            </div>
+          </Button>
+
+          <Button
+            variant="ghost"
+            size="sm"
+            align="start"
+            onClick={() => {
+              setProjectMenuOpen(false);
+              onQuickSaveCloud();
+            }}
+            className="w-full px-2 py-1.5 rounded-lg font-normal"
+          >
+            <div className="p-1.5 rounded-md bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 shrink-0">
+              <CloudUpload className="w-3.5 h-3.5" />
+            </div>
+            <div className="text-left min-w-0">
+              <div className="font-semibold text-xs text-slate-900 dark:text-white">
+                {hasCloudUuid ? 'Guardar cambios en la nube' : 'Guardar en la nube...'}
+              </div>
+              <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                {hasCloudUuid
+                  ? 'Sincroniza revisión con control de versión'
+                  : 'Registra este diseño en tu cuenta'}
+              </div>
+            </div>
+          </Button>
+
+          <Button
+            variant="ghost"
+            size="sm"
+            align="start"
+            onClick={() => {
+              setProjectMenuOpen(false);
+              onSaveAsCopyCloud();
+            }}
+            className="w-full px-2 py-1.5 rounded-lg font-normal"
+          >
+            <div className="p-1.5 rounded-md bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 shrink-0">
+              <CopyPlus className="w-3.5 h-3.5" />
+            </div>
+            <div className="text-left min-w-0">
+              <div className="font-semibold text-xs text-slate-900 dark:text-white">
+                Guardar como copia...
+              </div>
+              <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                Crea un proyecto nuevo independiente
+              </div>
+            </div>
+          </Button>
+
+          <div className="border-t border-slate-200 dark:border-slate-800/80 my-1" />
+
+          <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+            Archivo Portátil (.ansp)
           </div>
 
           <Button
@@ -102,12 +214,14 @@ export const NavbarProjectMenu: React.FC<NavbarProjectMenuProps> = ({
             className="w-full px-2 py-1.5 rounded-lg font-normal"
           >
             <div className="p-1.5 rounded-md bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-sky-400 shrink-0">
-              <Save className="w-3.5 h-3.5" />
+              <FileDown className="w-3.5 h-3.5" />
             </div>
             <div className="text-left min-w-0">
-              <div className="font-semibold text-xs text-slate-900 dark:text-white">Guardar Proyecto</div>
+              <div className="font-semibold text-xs text-slate-900 dark:text-white">
+                Exportar archivo .ansp
+              </div>
               <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
-                Descarga archivo nativo .ansp
+                Respaldo local portátil del diseño
               </div>
             </div>
           </Button>
@@ -126,9 +240,11 @@ export const NavbarProjectMenu: React.FC<NavbarProjectMenuProps> = ({
               <FolderOpen className="w-3.5 h-3.5" />
             </div>
             <div className="text-left min-w-0">
-              <div className="font-semibold text-xs text-slate-900 dark:text-white">Abrir Proyecto...</div>
+              <div className="font-semibold text-xs text-slate-900 dark:text-white">
+                Importar archivo .ansp...
+              </div>
               <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
-                Cargar archivo .ansp desde el disco
+                Cargar archivo desde el computador
               </div>
             </div>
           </Button>

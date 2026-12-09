@@ -103,13 +103,23 @@ class ProjectRepositoryPort(ABC):
     """Puerto abstracto para persistencia de proyectos estrictamente aislados por propietario."""
 
     @abstractmethod
-    def list_by_owner(self, owner_user_id: int) -> List[Any]:
-        """Lista únicamente los proyectos cuyo `user_id` coincide con `owner_user_id`."""
+    def list_summaries_by_owner(
+        self,
+        owner_user_id: int,
+        *,
+        search: Optional[str] = None,
+        topology_mode: Optional[str] = None,
+        sort_by: str = "updated_at",
+        sort_order: str = "desc",
+        limit: int = 50,
+        offset: int = 0,
+    ) -> List[Dict[str, Any]]:
+        """Lista cabeceras ligeras de proyectos del propietario (sin `design_payload`)."""
         raise NotImplementedError
 
     @abstractmethod
-    def get_by_id_for_owner(self, project_id: int, owner_user_id: int) -> Optional[Any]:
-        """Recupera un proyecto solo si pertenece al usuario propietario."""
+    def get_by_uuid_for_owner(self, project_uuid: str, owner_user_id: int) -> Optional[Any]:
+        """Recupera un proyecto completo por su UUID solo si pertenece al propietario."""
         raise NotImplementedError
 
     @abstractmethod
@@ -123,16 +133,17 @@ class ProjectRepositoryPort(ABC):
         raise NotImplementedError
 
     @abstractmethod
-    def update_for_owner(
+    def update_for_owner_with_version(
         self,
-        project_id: int,
+        project_uuid: str,
         owner_user_id: int,
+        expected_version: int,
         updates: Dict[str, Any],
-    ) -> Optional[Any]:
-        """Actualiza un proyecto únicamente si pertenece a `owner_user_id`."""
+    ) -> Tuple[str, Optional[Any]]:
+        """Actualiza un proyecto propio de forma atómica validando `expected_version`."""
         raise NotImplementedError
 
     @abstractmethod
-    def delete_for_owner(self, project_id: int, owner_user_id: int) -> bool:
+    def delete_for_owner(self, project_uuid: str, owner_user_id: int) -> bool:
         """Elimina un proyecto únicamente si pertenece a `owner_user_id`."""
         raise NotImplementedError

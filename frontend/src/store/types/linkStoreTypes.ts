@@ -1,5 +1,11 @@
 import { StoreApi } from 'zustand';
 import {
+  CloudDesignPayload,
+  CloudProjectDetail,
+  CloudProjectSummary,
+  CloudProjectSyncMeta,
+} from '../../features/project/types/cloudProjectTypes';
+import {
   AnsProjectFile,
   Antenna,
   ChainProfileResponse,
@@ -163,10 +169,25 @@ export interface ObstacleSlice {
   removeExclusionZone: (id: string) => void;
 }
 
-// Definición de acciones para exportación/carga de proyectos .ansp y datos KMZ.
+// Definición de acciones para persistencia Cloud-First, archivos .ansp y datos KMZ.
 export interface ProjectSlice {
+  cloudProject: CloudProjectSyncMeta;
   exportProjectAnsp: (customProjectName?: string) => AnsProjectFile;
   loadProjectAnsp: (rawPayload: any) => { ok: boolean; projectName: string; error?: string };
+  loadCloudProject: (project: CloudProjectDetail) => void;
+  markCloudProjectSaved: (
+    project: CloudProjectSummary | CloudProjectDetail,
+    savedPayload?: CloudDesignPayload
+  ) => void;
+  updateCloudProjectMetadata: (updates: {
+    nombre?: string;
+    descripcion?: string;
+    version?: number;
+    lastSavedAt?: string | null;
+  }) => void;
+  unlinkCloudProject: (nextName?: string) => void;
+  startNewProject: () => void;
+  syncCleanDraftBaseline: () => void;
   applyKmzToPtpSites: (assignedSites: SiteConfig[]) => void;
   applyKmzToPmp: (
     apSite: SiteConfig | null,
@@ -178,7 +199,10 @@ export interface ProjectSlice {
 // Definición del ciclo de vida aislado por usuario del espacio de trabajo.
 export interface WorkspaceSessionSlice {
   activeWorkspaceScope: string | null;
-  activateWorkspaceForUser: (userScope: string) => Promise<void>;
+  activateWorkspaceForUser: (
+    userScope: string,
+    legacyFallbackScope?: string | null
+  ) => Promise<void>;
   deactivateWorkspaceSession: () => void;
 }
 

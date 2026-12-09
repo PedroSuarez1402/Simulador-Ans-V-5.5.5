@@ -5,9 +5,12 @@ Configurado exclusivamente para MySQL (Laragon / Entorno de Producción) con:
 - Pool de conexiones configurable de alto rendimiento (pool_size, max_overflow, pool_recycle, pool_pre_ping).
 """
 
+import logging
 from typing import Any, Dict, Generator, Tuple
 from sqlmodel import Session, SQLModel, create_engine
 from app.core.config import settings
+
+logger = logging.getLogger(__name__)
 
 
 def get_engine_args() -> Tuple[str, Dict[str, Any]]:
@@ -34,17 +37,13 @@ engine = create_engine(active_url, **engine_kwargs)
 
 
 def get_session() -> Generator[Session, None, None]:
-    """Generador de sesión de base de datos para inyección de dependencias en FastAPI.
-
-    Yields:
-        Session: Sesión transaccional activa de SQLModel.
-    """
+    """Generador de sesión de base de datos para inyección de dependencias en FastAPI."""
     with Session(engine) as session:
         yield session
 
 
 def init_db() -> None:
-    # Inicializa las tablas registradas y asegura columnas requeridas.
+    """Inicializa tablas registradas y verifica columnas/índices defensivos si faltan migraciones."""
     SQLModel.metadata.create_all(engine)
     try:
         from sqlalchemy import inspect, text
@@ -52,15 +51,20 @@ def init_db() -> None:
         inspector = inspect(engine)
         table_names = set(inspector.get_table_names())
         if "users" in table_names:
-            columns = [c["name"] for c in inspector.get_columns("users")]
-            if "telefono" not in columns:
-                with engine.connect() as conn:
+            columns = {c["name"] for c in inspector.get_columns("users")}
+            user_indexes = {idx["name"] for idx in inspector.get_indexes("users")}
+            with engine.connect() as conn:
+                if "telefono" not in columns:
                     conn.execute(text("ALTER TABLE users ADD COLUMN telefono VARCHAR(50) NULL;"))
-                    conn.commit()
+                if "core_user_id" not in columns:
+                    conn.execute(text("ALTER TABLE users ADD COLUMN core_user_id VARCHAR(128) NULL;"))
+                if "ix_users_core_user_id" not in user_indexes:
+                    conn.execute(text("CREATE UNIQUE INDEX ix_users_core_user_id ON users (core_user_id);"))
+                conn.commit()
         if "projects" in table_names:
-            proj_columns = [c["name"] for c in inspector.get_columns("projects")]
-            if "user_id" not in proj_columns:
-                with engine.connect() as conn:
+            proj_columns = {c["name"] for c in inspector.get_columns("projects")}
+            with engine.connect() as conn:
+                if "user_id" not in proj_columns:
                     conn.execute(text("ALTER TABLE projects ADD COLUMN user_id INT NULL;"))
                     if engine.dialect.name in ("mysql", "mariadb"):
                         conn.execute(
@@ -72,7 +76,25 @@ def init_db() -> None:
                                 "FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE SET NULL;"
                             )
                         )
-                    conn.commit()
+                if "uuid" not in proj_columns:
+                    conn.execute(text("ALTER TABLE projects ADD COLUMN uuid VARCHAR(36) NULL;"))
+                if "organization_id" not in proj_columns:
+                    conn.execute(text("ALTER TABLE projects ADD COLUMN organization_id VARCHAR(64) NULL;"))
+                if "topology_mode" not in proj_columns:
+                    conn.execute(text("ALTER TABLE projects ADD COLUMN topology_mode VARCHAR(20) NOT NULL DEFAULT 'PTP';"))
+                if "site_count" not in proj_columns:
+                    conn.execute(text("ALTER TABLE projects ADD COLUMN site_count INT NOT NULL DEFAULT 2;"))
+                if "link_count" not in proj_columns:
+                    conn.execute(text("ALTER TABLE projects ADD COLUMN link_count INT NOT NULL DEFAULT 1;"))
+                if "distancia_total_km" not in proj_columns:
+                    conn.execute(text("ALTER TABLE projects ADD COLUMN distancia_total_km FLOAT NULL;"))
+                if "schema_version" not in proj_columns:
+                    conn.execute(text("ALTER TABLE projects ADD COLUMN schema_version VARCHAR(16) NOT NULL DEFAULT '2.1';"))
+                if "version" not in proj_columns:
+                    conn.execute(text("ALTER TABLE projects ADD COLUMN version INT NOT NULL DEFAULT 1;"))
+                if "design_payload" not in proj_columns:
+                    conn.execute(text("ALTER TABLE projects ADD COLUMN design_payload JSON NULL;"))
+                conn.commit()
             if engine.dialect.name in ("mysql", "mariadb"):
                 proj_indexes = {idx["name"]: idx for idx in inspector.get_indexes("projects")}
                 proj_uniques = {
@@ -94,5 +116,5 @@ def init_db() -> None:
                             )
                         )
                     conn.commit()
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.warning("Verificación defensiva de esquema en init_db omitida: %s", exc)

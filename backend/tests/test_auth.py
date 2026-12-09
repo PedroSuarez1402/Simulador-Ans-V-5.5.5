@@ -70,6 +70,12 @@ def clean_test_users():
             existing = session.exec(select(User).where(User.email == email)).first()
             if existing:
                 session.delete(existing)
+        for core_id in ("core-existing-uuid", "core-new-uuid"):
+            existing_core = session.exec(
+                select(User).where(User.core_user_id == core_id)
+            ).first()
+            if existing_core:
+                session.delete(existing_core)
         session.commit()
 
     yield
@@ -80,6 +86,12 @@ def clean_test_users():
             existing = session.exec(select(User).where(User.email == email)).first()
             if existing:
                 session.delete(existing)
+        for core_id in ("core-existing-uuid", "core-new-uuid"):
+            existing_core = session.exec(
+                select(User).where(User.core_user_id == core_id)
+            ).first()
+            if existing_core:
+                session.delete(existing_core)
         session.commit()
 
 
@@ -226,6 +238,11 @@ def test_sso_cookie_bearer_and_jit_shadow_sync_preserves_user_id(clean_test_user
             assert body["nombre"] == "Nombre Actualizado Core"
             assert body["permissions"] == [RADIO_MODULE_ACCESS]
 
+        with Session(engine) as session:
+            linked = session.get(User, preserved_id)
+            assert linked is not None
+            assert linked.core_user_id == "core-existing-uuid"
+
     # 2. Bearer para usuario nuevo en `ans-core` crea su registro espejo en `ans_radio.users`
     with configure_test_sso(
         [RADIO_MODULE_ACCESS, RADIO_REPORTS_EXPORT],
@@ -245,6 +262,7 @@ def test_sso_cookie_bearer_and_jit_shadow_sync_preserves_user_id(clean_test_user
             synced = session.exec(select(User).where(User.email == new_email)).first()
             assert synced is not None
             assert synced.nombre == "Nuevo Ingeniero Energía"
+            assert synced.core_user_id == "core-new-uuid"
 
 
 def test_rbac_permissions_403_and_200_matrix(clean_test_users):

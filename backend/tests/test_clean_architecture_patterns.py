@@ -352,5 +352,60 @@ def test_rx_level_viability_semaphore_classifications():
     assert opt_res.evaluacion_viabilidad.startswith("ÓPTIMO — Nivel RX dentro del rango ideal")
 
 
+def test_pure_domain_summarize_project_design_ptp_multihop_pmp():
+    """Verifica que `summarize_project_design` resuma PTP, Multi-Hop y PMP sin dependencias de BD."""
+    from app.domain.project_design import summarize_project_design
+
+    ptp = summarize_project_design(
+        {
+            "topologyMode": "PTP_MULTIHOP",
+            "siteA": {"name": "A", "lat": 4.6, "lon": -74.0, "height_m": 20.0},
+            "siteB": {"name": "B", "lat": 4.7, "lon": -74.1, "height_m": 25.0},
+            "freqGhz": 5.8,
+        }
+    )
+    assert ptp.topology_mode == "PTP"
+    assert ptp.site_count == 2
+    assert ptp.link_count == 1
+    assert ptp.distancia_total_km is not None and ptp.distancia_total_km > 10.0
+
+    mh = summarize_project_design(
+        {
+            "topologyMode": "PTP_MULTIHOP",
+            "nodes": [
+                {"id": "1", "name": "A", "lat": 4.6, "lon": -74.0, "height_m": 20.0},
+                {"id": "2", "name": "B", "lat": 4.7, "lon": -74.1, "height_m": 25.0},
+                {"id": "3", "name": "C", "lat": 4.8, "lon": -74.2, "height_m": 30.0},
+            ],
+            "hops": [
+                {"id": "h1", "fromNodeId": "1", "toNodeId": "2"},
+                {"id": "h2", "fromNodeId": "2", "toNodeId": "3"},
+            ],
+            "freqGhz": 6.4,
+        }
+    )
+    assert mh.topology_mode == "MULTIHOP"
+    assert mh.site_count == 3
+    assert mh.link_count == 2
+    assert mh.distancia_total_km > ptp.distancia_total_km
+
+    pmp = summarize_project_design(
+        {
+            "topologyMode": "PMP",
+            "pmpAp": {"name": "AP", "lat": 6.24, "lon": -75.57, "height_m": 40.0},
+            "pmpCpes": [
+                {"id": "c1", "name": "CPE1", "lat": 6.28, "lon": -75.55, "height_m": 12.0},
+                {"id": "c2", "name": "CPE2", "lat": 6.20, "lon": -75.59, "height_m": 12.0},
+            ],
+            "freqGhz": 5.4,
+        }
+    )
+    assert pmp.topology_mode == "PMP"
+    assert pmp.site_count == 3
+    assert pmp.link_count == 2
+    assert pmp.distancia_total_km is not None and pmp.distancia_total_km > 5.0
+
+
+
 
 

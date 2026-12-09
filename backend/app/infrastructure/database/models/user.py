@@ -50,6 +50,13 @@ class User(UserBase, table=True):
     __tablename__ = "users"
 
     id: Optional[int] = Field(default=None, primary_key=True)
+    core_user_id: Optional[str] = Field(
+        default=None,
+        index=True,
+        unique=True,
+        max_length=128,
+        description="Identificador único inmutable ('sub' / UUID) emitido por ans-core",
+    )
     google_sub: Optional[str] = Field(
         default=None,
         index=True,

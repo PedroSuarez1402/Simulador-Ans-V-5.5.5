@@ -1,9 +1,12 @@
-"""Modelo de Datos para Proyectos de Radioenlaces con SQLModel."""
+"""Modelo de Datos Híbrido Relacional + JSON para Proyectos de Radioenlaces."""
 
 from datetime import datetime, timezone
-from typing import Optional
-from sqlalchemy import UniqueConstraint
+from typing import Any, Dict, Optional
+from uuid import uuid4
+
+from sqlalchemy import Column, Index, JSON, UniqueConstraint
 from sqlmodel import Field, Relationship, SQLModel
+
 from app.infrastructure.database.models.antenna import Antenna
 from app.infrastructure.database.models.radio import Radio
 
@@ -14,61 +17,117 @@ def get_utc_now() -> datetime:
 
 
 class ProjectBase(SQLModel):
-    """Campos base y comunes para el modelo Project."""
+    """Campos relacionales de cabecera para listado instantáneo y compatibilidad."""
 
+    uuid: str = Field(
+        default_factory=lambda: str(uuid4()),
+        max_length=36,
+        index=True,
+        unique=True,
+        nullable=False,
+        description="Identificador público UUID expuesto en las rutas REST",
+    )
     nombre: str = Field(
         index=True,
         unique=False,
         max_length=150,
-        description="Nombre descriptivo del proyecto o radioenlace PTP (único por propietario)",
+        description="Nombre descriptivo del proyecto o radioenlace (único por propietario)",
     )
     descripcion: Optional[str] = Field(
         default=None,
         description="Descripción detallada, cliente o notas de planificación",
     )
 
-    # Parámetros Sitio A
+    # Propiedad actual e infraestructura Multi-Tenant sembrada
+    user_id: Optional[int] = Field(
+        default=None,
+        foreign_key="users.id",
+        index=True,
+        description="ID del usuario propietario local sincronizado con ans-core",
+    )
+    organization_id: Optional[str] = Field(
+        default=None,
+        max_length=64,
+        index=True,
+        description="Identificador opcional de empresa cliente / Tenant para fase comercial B2B",
+    )
+
+    # Metadatos indexables de resumen del diseño
+    topology_mode: str = Field(
+        default="PTP",
+        max_length=20,
+        index=True,
+        nullable=False,
+        description="Modo topológico resumido: PTP, MULTIHOP o PMP",
+    )
+    site_count: int = Field(
+        default=2,
+        nullable=False,
+        description="Cantidad total de sitios o nodos en el proyecto",
+    )
+    link_count: int = Field(
+        default=1,
+        nullable=False,
+        description="Cantidad total de enlaces o saltos RF en el proyecto",
+    )
+    frecuencia_ghz: Optional[float] = Field(
+        default=5.80,
+        description="Frecuencia principal de operación en GHz",
+    )
+    distancia_total_km: Optional[float] = Field(
+        default=None,
+        description="Distancia geodésica total acumulada de todos los enlaces (km)",
+    )
+    schema_version: str = Field(
+        default="2.1",
+        max_length=16,
+        nullable=False,
+        description="Versión del esquema de diseño alineada con .ansp",
+    )
+    version: int = Field(
+        default=1,
+        nullable=False,
+        description="Contador incremental para control de concurrencia optimista",
+    )
+
+    # Campos de resumen del enlace principal (compatibilidad y consultas rápidas)
     sitio_a_nombre: str = Field(
         default="Sitio A",
         max_length=100,
         description="Nombre o identificador del Sitio A",
     )
-    lat_a: float = Field(
+    lat_a: Optional[float] = Field(
+        default=None,
         description="Latitud geográfica del Sitio A en grados decimales (-90 a 90)",
     )
-    lon_a: float = Field(
+    lon_a: Optional[float] = Field(
+        default=None,
         description="Longitud geográfica del Sitio A en grados decimales (-180 a 180)",
     )
     altura_a: float = Field(
         default=20.0,
         description="Altura de la antena en Sitio A sobre el nivel del terreno (metros)",
     )
-
-    # Parámetros Sitio B
     sitio_b_nombre: str = Field(
         default="Sitio B",
         max_length=100,
         description="Nombre o identificador del Sitio B",
     )
-    lat_b: float = Field(
+    lat_b: Optional[float] = Field(
+        default=None,
         description="Latitud geográfica del Sitio B en grados decimales (-90 a 90)",
     )
-    lon_b: float = Field(
+    lon_b: Optional[float] = Field(
+        default=None,
         description="Longitud geográfica del Sitio B en grados decimales (-180 a 180)",
     )
     altura_b: float = Field(
         default=20.0,
         description="Altura de la antena en Sitio B sobre el nivel del terreno (metros)",
     )
-
-    # Requerimientos y Parámetros RF
     capacidad_mbps: float = Field(
         default=500.0,
         description="Capacidad neta o throughput requerido para el enlace (Mbps)",
-    )
-    frecuencia_ghz: Optional[float] = Field(
-        default=5.80,
-        description="Frecuencia central de operación en GHz",
     )
     potencia_tx_dbm: Optional[float] = Field(
         default=24.0,
@@ -86,29 +145,19 @@ class ProjectBase(SQLModel):
         default=2.0,
         description="Pérdidas adicionales contempladas (conectores, jumpers, etc.) en dB",
     )
-
-    # Claves foráneas para equipamiento seleccionado y propietario local
-    user_id: Optional[int] = Field(
-        default=None,
-        foreign_key="users.id",
-        index=True,
-        description="ID del usuario propietario local sincronizado con ans-core",
-    )
     radio_id: Optional[int] = Field(
         default=None,
         foreign_key="radios.id",
-        description="ID del radio asignado al enlace",
+        description="ID del radio asignado al enlace principal",
     )
     antenna_id: Optional[int] = Field(
         default=None,
         foreign_key="antennas.id",
-        description="ID de la antena asignada al enlace",
+        description="ID de la antena asignada al enlace principal",
     )
-
-    # Métricas geodésicas calculadas
     distancia_km: Optional[float] = Field(
         default=None,
-        description="Distancia geodésica calculada entre Sitio A y Sitio B (km)",
+        description="Distancia geodésica del tramo principal (km)",
     )
     azimut_ab_deg: Optional[float] = Field(
         default=None,
@@ -121,17 +170,21 @@ class ProjectBase(SQLModel):
 
 
 class Project(ProjectBase, table=True):
-    """Entidad de base de datos para la tabla 'projects'."""
+    """Entidad híbrida de base de datos para la tabla 'projects'."""
 
     __tablename__ = "projects"
     __table_args__ = (
         UniqueConstraint("user_id", "nombre", name="uq_projects_user_nombre"),
+        Index("ix_projects_user_updated", "user_id", "updated_at"),
     )
 
     id: Optional[int] = Field(default=None, primary_key=True)
+    design_payload: Dict[str, Any] = Field(
+        default_factory=dict,
+        sa_column=Column(JSON, nullable=False),
+    )
     created_at: datetime = Field(default_factory=get_utc_now)
     updated_at: datetime = Field(default_factory=get_utc_now)
 
-    # Relaciones relacionales con Radio y Antenna
     radio: Optional[Radio] = Relationship()
     antenna: Optional[Antenna] = Relationship()

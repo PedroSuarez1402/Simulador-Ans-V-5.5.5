@@ -25,6 +25,8 @@ const api = axios.create({
   timeout: 45000,
 });
 
+export { api };
+
 // Adjuntar opcionalmente el token residual si existe (la cookie HttpOnly ans_access_token viaja vía withCredentials)
 api.interceptors.request.use((config) => {
   const token = localStorage.getItem(AUTH_TOKEN_STORAGE_KEY);

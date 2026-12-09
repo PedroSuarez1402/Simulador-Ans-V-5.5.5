@@ -6,6 +6,7 @@ export interface WorkspaceUserIdentity {
 }
 
 let activeUserScope: string | null = null;
+let fallbackUserScope: string | null = null;
 let writesPaused = false;
 
 function getBackingStorage(): Storage | null {
@@ -23,26 +24,38 @@ function getBackingStorage(): Storage | null {
 }
 
 /**
- * Resuelve un identificador canónico estable y aislado por usuario para claves locales.
+ * Resuelve un identificador canónico estable e inmutable por usuario (`id:<core_user_id>`),
+ * con respaldo por correo si el identificador único no está presente.
  */
 export function resolveWorkspaceUserScope(
   user: WorkspaceUserIdentity | null | undefined
 ): string | null {
   if (!user || typeof user !== 'object') return null;
 
-  const normalizedEmail = typeof user.email === 'string' ? user.email.trim().toLowerCase() : '';
-  if (normalizedEmail) {
-    return normalizedEmail;
-  }
-
   if (user.id !== undefined && user.id !== null) {
-    const normalizedId = String(user.id).trim();
+    const normalizedId = String(user.id).trim().toLowerCase();
     if (normalizedId) {
       return `id:${normalizedId}`;
     }
   }
 
-  return null;
+  const normalizedEmail = typeof user.email === 'string' ? user.email.trim().toLowerCase() : '';
+  return normalizedEmail || null;
+}
+
+/**
+ * Retorna el ámbito legado por correo para leer borradores previos sin perder trabajo reciente.
+ */
+export function resolveLegacyEmailScope(
+  user: WorkspaceUserIdentity | null | undefined
+): string | null {
+  if (!user || typeof user !== 'object') return null;
+  const primaryScope = resolveWorkspaceUserScope(user);
+  const normalizedEmail = typeof user.email === 'string' ? user.email.trim().toLowerCase() : '';
+  if (!normalizedEmail || normalizedEmail === primaryScope) {
+    return null;
+  }
+  return normalizedEmail;
 }
 
 /**
@@ -56,8 +69,21 @@ export function getActiveWorkspaceUserScope(): string | null {
   return activeUserScope;
 }
 
-export function setActiveWorkspaceUserScope(userScope: string | null): void {
-  activeUserScope = userScope && userScope.trim() ? userScope.trim().toLowerCase() : null;
+export function setActiveWorkspaceUserScope(
+  userScope: string | null,
+  legacyFallbackScope?: string | null
+): void {
+  const cleanPrimary = userScope && userScope.trim() ? userScope.trim().toLowerCase() : null;
+  activeUserScope = cleanPrimary;
+  if (!cleanPrimary) {
+    fallbackUserScope = null;
+    return;
+  }
+  const cleanFallback =
+    legacyFallbackScope && legacyFallbackScope.trim()
+      ? legacyFallbackScope.trim().toLowerCase()
+      : null;
+  fallbackUserScope = cleanFallback && cleanFallback !== cleanPrimary ? cleanFallback : null;
 }
 
 export function pauseWorkspaceWrites(paused: boolean): void {
@@ -68,7 +94,7 @@ export function pauseWorkspaceWrites(paused: boolean): void {
  * Adaptador Zustand persistido en `localStorage` estrictamente aislado por usuario autenticado.
  * - Sin sesión activa (`activeUserScope === null`), nunca lee ni escribe ni borra.
  * - Durante transición de cuentas (`writesPaused === true`), nunca sobrescribe borradores en disco.
- * - Nunca lee la clave global legada para impedir filtraciones de borradores previos.
+ * - Nunca lee la clave global legada sin usuario para impedir filtraciones.
  */
 export const workspaceStorageAdapter: StateStorage = {
   getItem: (name: string): string | null => {
@@ -76,7 +102,12 @@ export const workspaceStorageAdapter: StateStorage = {
     const storage = getBackingStorage();
     if (!storage) return null;
     try {
-      return storage.getItem(buildScopedWorkspaceKey(name, activeUserScope));
+      const primary = storage.getItem(buildScopedWorkspaceKey(name, activeUserScope));
+      if (primary !== null) return primary;
+      if (fallbackUserScope) {
+        return storage.getItem(buildScopedWorkspaceKey(name, fallbackUserScope));
+      }
+      return null;
     } catch {
       return null;
     }

@@ -18,26 +18,23 @@ import {
   normalizePtpGraph,
   recalculateProfileHeights,
 } from './helpers/linkStoreHelpers';
-import { buildBlankWorkspacePatch } from './helpers/workspaceResetHelper';
+import {
+  buildBlankCloudProjectMeta,
+  buildBlankWorkspacePatch,
+} from './helpers/workspaceResetHelper';
+import { abortAllPendingCalculations } from './helpers/abortCalculations';
 import {
   getActiveWorkspaceUserScope,
   pauseWorkspaceWrites,
   setActiveWorkspaceUserScope,
   workspaceStorageAdapter,
 } from './persistence/workspaceStorageAdapter';
-import { createTopologySlice, abortActivePmpRequest } from './slices/topologySlice';
+import { createTopologySlice } from './slices/topologySlice';
 import { createSiteSlice } from './slices/siteSlice';
 import { createEquipmentSlice } from './slices/equipmentSlice';
-import { createCalculationSlice, abortActiveCalculationRequests } from './slices/calculationSlice';
-import { abortActiveChainRequest } from './helpers/chainCalculationRunner';
+import { createCalculationSlice } from './slices/calculationSlice';
 import { createObstacleSlice } from './slices/obstacleSlice';
 import { createProjectSlice } from './slices/projectSlice';
-
-const abortAllPendingCalculations = (): void => {
-  abortActiveCalculationRequests();
-  abortActiveChainRequest();
-  abortActivePmpRequest();
-};
 
 // Store global consolidado con persistencia local aislada por usuario SSO y composición modular por slices.
 export const useLinkStore = create<LinkStoreState>()(
@@ -53,7 +50,7 @@ export const useLinkStore = create<LinkStoreState>()(
       activeWorkspaceScope: null,
 
       // Activa el ámbito local del usuario autenticado cargando exclusivamente su borrador.
-      activateWorkspaceForUser: async (rawScope: string) => {
+      activateWorkspaceForUser: async (rawScope: string, legacyFallbackScope?: string | null) => {
         const userScope = rawScope.trim().toLowerCase();
         if (!userScope) return;
         if (
@@ -72,7 +69,7 @@ export const useLinkStore = create<LinkStoreState>()(
             ...buildBlankWorkspacePatch(get().radios, get().antennas),
             activeWorkspaceScope: null,
           });
-          setActiveWorkspaceUserScope(userScope);
+          setActiveWorkspaceUserScope(userScope, legacyFallbackScope);
           await useLinkStore.persist.rehydrate();
           set({ activeWorkspaceScope: userScope });
         } finally {
@@ -133,6 +130,7 @@ export const useLinkStore = create<LinkStoreState>()(
         pointTreeOverrides: state.pointTreeOverrides,
         pointBuildingOverrides: state.pointBuildingOverrides,
         eeProject: state.eeProject,
+        cloudProject: state.cloudProject,
       }),
       // Rehidrata el estado asegurando integridad de referencias entre modos PTP y PMP.
       merge: (persistedState: any, currentState: LinkStoreState) => {
@@ -140,6 +138,10 @@ export const useLinkStore = create<LinkStoreState>()(
           return currentState;
         }
         const merged: LinkStoreState = { ...currentState, ...persistedState };
+        merged.cloudProject =
+          persistedState.cloudProject && typeof persistedState.cloudProject === 'object'
+            ? { ...buildBlankCloudProjectMeta(), ...persistedState.cloudProject }
+            : buildBlankCloudProjectMeta();
         merged.topologyMode =
           merged.topologyMode === 'PMP' ? 'PMP' : 'PTP_MULTIHOP';
 

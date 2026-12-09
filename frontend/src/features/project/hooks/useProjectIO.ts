@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import { hasValidCpeCoords, useLinkStore } from '../../../store/useLinkStore';
 import { useAuthStore } from '../../../store/useAuthStore';
 import { RADIO_PERMISSIONS } from '../../../config/suiteConfig';
@@ -67,12 +67,12 @@ export const useProjectIO = (
   const kmzFileInputRef = useRef<HTMLInputElement>(null);
 
   // Muestra un aviso temporal en la parte superior de la aplicación
-  const showBanner = (type: 'success' | 'error', text: string) => {
+  const showBanner = useCallback((type: 'success' | 'error', text: string) => {
     setProjectBanner({ type, text });
     window.setTimeout(() => {
       setProjectBanner((prev) => (prev?.text === text ? null : prev));
     }, 4500);
-  };
+  }, []);
 
   const validPmpCpes = pmpCpes.filter(
     (c): c is PmpCpeNode & { lat: number; lon: number } => hasValidCpeCoords(c)
@@ -364,6 +364,7 @@ export const useProjectIO = (
     kmzPlacemarks,
     kmzFilename,
     projectBanner,
+    showBanner,
     projectFileInputRef,
     kmzFileInputRef,
     handleSaveProjectAnsp,
