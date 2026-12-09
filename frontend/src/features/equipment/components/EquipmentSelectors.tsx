@@ -1,8 +1,12 @@
-import React, { useState } from 'react';
+import React, { Suspense, lazy, useState } from 'react';
 import { Radio as RadioIcon, Search } from 'lucide-react';
 import { Button, NumberStepper, Select } from '../../../components/ui';
 import { Antenna, Radio } from '../../../types';
-import { EquipmentCatalogModal, EquipmentCatalogKind } from './EquipmentCatalogModal';
+import type { EquipmentCatalogKind } from './EquipmentCatalogModal';
+
+const EquipmentCatalogModal = lazy(() =>
+  import('./EquipmentCatalogModal').then((m) => ({ default: m.EquipmentCatalogModal }))
+);
 
 interface EquipmentSelectorsProps {
   isPmp: boolean;
@@ -235,17 +239,21 @@ export const EquipmentSelectors: React.FC<EquipmentSelectorsProps> = ({
         </div>
       </div>
 
-      <EquipmentCatalogModal
-        isOpen={Boolean(activePicker)}
-        onClose={() => setActivePicker(null)}
-        kind={activePicker?.kind ?? 'radio'}
-        title={activePicker?.title ?? 'Catálogo de Equipos RF'}
-        selectedId={modalSelectedId}
-        radios={radios}
-        antennas={antennas}
-        freqGhz={freqGhz}
-        onSelect={handleModalSelect}
-      />
+      {activePicker && (
+        <Suspense fallback={null}>
+          <EquipmentCatalogModal
+            isOpen={Boolean(activePicker)}
+            onClose={() => setActivePicker(null)}
+            kind={activePicker?.kind ?? 'radio'}
+            title={activePicker?.title ?? 'Catálogo de Equipos RF'}
+            selectedId={modalSelectedId}
+            radios={radios}
+            antennas={antennas}
+            freqGhz={freqGhz}
+            onSelect={handleModalSelect}
+          />
+        </Suspense>
+      )}
 
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 bg-gray-50 dark:bg-slate-950/70 p-3 rounded-xl border border-gray-200 dark:border-slate-800 text-xs shadow-sm">
         <NumberStepper

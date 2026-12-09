@@ -31,7 +31,7 @@ def _encode_png(img: Image.Image) -> bytes:
     img.close()
     try:
         with io.BytesIO() as out:
-            rgb_conv.save(out, format="PNG", dpi=(300, 300), optimize=True)
+            rgb_conv.save(out, format="PNG", dpi=(300, 300), compress_level=4)
             return out.getvalue()
     finally:
         rgb_conv.close()

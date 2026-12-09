@@ -5,7 +5,8 @@ from typing import Any, Dict, Optional
 from app.domain.constants import DEFAULT_RECEIVER_NOISE_FIGURE_DB
 from app.domain.itu_multipath import (
     calculate_eirp_and_rx,
-    calculate_itu_p530_multipath,
+    evaluate_itu_p530_with_context,
+    precompute_itu_p530_context,
     resolve_antenna_altitudes_amsl,
 )
 from app.domain.mcs_profiles import (
@@ -93,8 +94,7 @@ def evaluate_rf_budget(
         altura_b_m=request.altura_b_m,
     )
 
-    p0_fraction, disponibilidad_pct, margen_req_99_99, inclinacion_mrad, alt_min_m = calculate_itu_p530_multipath(
-        fade_margin_db=fade_margin_db,
+    itu_ctx = precompute_itu_p530_context(
         distancia_km=request.distancia_km,
         frecuencia_ghz=request.frecuencia_ghz,
         altitud_a_m=alt_a_m,
@@ -103,6 +103,9 @@ def evaluate_rf_budget(
         factor_k=request.factor_k,
         min_req_margin_db=request.margen_disponibilidad_min_db,
         has_explicit_heights=has_explicit_heights,
+    )
+    p0_fraction, disponibilidad_pct, margen_req_99_99, inclinacion_mrad, alt_min_m = (
+        evaluate_itu_p530_with_context(*itu_ctx, fade_margin_db=fade_margin_db)
     )
 
     tabla_mcs, mejor_modo = build_mcs_results_table(
@@ -116,6 +119,7 @@ def evaluate_rf_budget(
         alt_a_m,
         alt_b_m,
         has_explicit_heights,
+        itu_context=itu_ctx,
     )
 
     modo_mcs_manual = getattr(request, "modo_mcs_manual", None)
@@ -136,16 +140,8 @@ def evaluate_rf_budget(
         )
         fade_margin_db = fade_margin_desfavorable_db
         if active_mode.alcanzable:
-            mode_p0, mode_disp, _, _, _ = calculate_itu_p530_multipath(
-                fade_margin_db=active_mode.fade_margin_db,
-                distancia_km=request.distancia_km,
-                frecuencia_ghz=request.frecuencia_ghz,
-                altitud_a_m=alt_a_m,
-                altitud_b_m=alt_b_m,
-                k_geo=request.k_geo,
-                factor_k=request.factor_k,
-                min_req_margin_db=request.margen_disponibilidad_min_db,
-                has_explicit_heights=has_explicit_heights,
+            mode_p0, mode_disp, _, _, _ = evaluate_itu_p530_with_context(
+                *itu_ctx, fade_margin_db=active_mode.fade_margin_db
             )
             p0_fraction = mode_p0
             disponibilidad_pct = mode_disp

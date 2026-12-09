@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef } from 'react';
 import createPlotlyComponent from 'react-plotly.js/factory';
-import Plotly from 'plotly.js-dist-min';
+import Plotly from 'plotly.js-basic-dist-min';
 import { Activity, ShieldAlert } from 'lucide-react';
 import { ResizableContainer } from '../../../components/ui';
 import { getDetachedWorkspaceMode } from '../../../utils/workspaceTabSync';

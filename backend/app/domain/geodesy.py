@@ -5,6 +5,9 @@ from typing import Tuple
 
 from app.domain.constants import EARTH_RADIUS_KM, WGS84_A_M, WGS84_B_M, WGS84_F
 
+_WGS84_U_SQ_RATIO = (WGS84_A_M * WGS84_A_M - WGS84_B_M * WGS84_B_M) / (WGS84_B_M * WGS84_B_M)
+_WGS84_ONE_MINUS_F = 1.0 - WGS84_F
+
 
 def _vincenty_delta_sigma(
     b_coef: float,
@@ -63,10 +66,15 @@ def geodesic_wgs84_inverse(
     phi2 = math.radians(lat_b)
     l_diff = math.radians(lon_b - lon_a)
 
-    u1 = math.atan((1.0 - WGS84_F) * math.tan(phi1))
-    u2 = math.atan((1.0 - WGS84_F) * math.tan(phi2))
+    u1 = math.atan(_WGS84_ONE_MINUS_F * math.tan(phi1))
+    u2 = math.atan(_WGS84_ONE_MINUS_F * math.tan(phi2))
     sin_u1, cos_u1 = math.sin(u1), math.cos(u1)
     sin_u2, cos_u2 = math.sin(u2), math.cos(u2)
+    sin_u1_sin_u2 = sin_u1 * sin_u2
+    cos_u1_cos_u2 = cos_u1 * cos_u2
+    cos_u1_sin_u2 = cos_u1 * sin_u2
+    sin_u1_cos_u2 = sin_u1 * cos_u2
+    two_sin_u1_sin_u2 = 2.0 * sin_u1_sin_u2
 
     lam = l_diff
     sin_sigma = cos_sigma = sigma = cos_sq_alpha = cos_2sigma_m = sin_lam = cos_lam = 0.0
@@ -74,17 +82,15 @@ def geodesic_wgs84_inverse(
     for _ in range(200):
         sin_lam = math.sin(lam)
         cos_lam = math.cos(lam)
-        sin_sigma = math.hypot(cos_u2 * sin_lam, cos_u1 * sin_u2 - sin_u1 * cos_u2 * cos_lam)
+        sin_sigma = math.hypot(cos_u2 * sin_lam, cos_u1_sin_u2 - sin_u1_cos_u2 * cos_lam)
         if sin_sigma == 0.0:
             return 0.0, 0.0, 0.0
 
-        cos_sigma = sin_u1 * sin_u2 + cos_u1 * cos_u2 * cos_lam
+        cos_sigma = sin_u1_sin_u2 + cos_u1_cos_u2 * cos_lam
         sigma = math.atan2(sin_sigma, cos_sigma)
-        sin_alpha = (cos_u1 * cos_u2 * sin_lam) / sin_sigma
+        sin_alpha = (cos_u1_cos_u2 * sin_lam) / sin_sigma
         cos_sq_alpha = 1.0 - sin_alpha * sin_alpha
-        cos_2sigma_m = (
-            cos_sigma - (2.0 * sin_u1 * sin_u2) / cos_sq_alpha if cos_sq_alpha != 0.0 else 0.0
-        )
+        cos_2sigma_m = cos_sigma - (two_sin_u1_sin_u2 / cos_sq_alpha) if cos_sq_alpha != 0.0 else 0.0
 
         c_corr = (WGS84_F / 16.0) * cos_sq_alpha * (4.0 + WGS84_F * (4.0 - 3.0 * cos_sq_alpha))
         lam_prev = lam
@@ -99,15 +105,15 @@ def geodesic_wgs84_inverse(
     else:
         return _spherical_inverse_fallback(phi1, phi2, l_diff)
 
-    u_sq = cos_sq_alpha * (WGS84_A_M * WGS84_A_M - WGS84_B_M * WGS84_B_M) / (WGS84_B_M * WGS84_B_M)
+    u_sq = cos_sq_alpha * _WGS84_U_SQ_RATIO
     a_coef = 1.0 + (u_sq / 16384.0) * (4096.0 + u_sq * (-768.0 + u_sq * (320.0 - 175.0 * u_sq)))
     b_coef = (u_sq / 1024.0) * (256.0 + u_sq * (-128.0 + u_sq * (74.0 - 47.0 * u_sq)))
     delta_sigma = _vincenty_delta_sigma(b_coef, sin_sigma, cos_sigma, cos_2sigma_m)
 
     distance_km = (WGS84_B_M * a_coef * (sigma - delta_sigma)) / 1000.0
-    alpha1 = math.atan2(cos_u2 * sin_lam, cos_u1 * sin_u2 - sin_u1 * cos_u2 * cos_lam)
+    alpha1 = math.atan2(cos_u2 * sin_lam, cos_u1_sin_u2 - sin_u1_cos_u2 * cos_lam)
     azimut_ab = (math.degrees(alpha1) + 360.0) % 360.0
-    alpha2_reverse = math.atan2(-cos_u1 * sin_lam, cos_u2 * sin_u1 - sin_u2 * cos_u1 * cos_lam)
+    alpha2_reverse = math.atan2(-cos_u1 * sin_lam, sin_u1_cos_u2 - cos_u1_sin_u2 * cos_lam)
     azimut_ba = (math.degrees(alpha2_reverse) + 360.0) % 360.0
 
     return float(distance_km), round(azimut_ab, 2), round(azimut_ba, 2)
@@ -129,30 +135,32 @@ def geodesic_wgs84_direct(
     s_m = float(distance_km) * 1000.0
 
     sin_alpha1, cos_alpha1 = math.sin(alpha1), math.cos(alpha1)
-    tan_u1 = (1.0 - WGS84_F) * math.tan(phi1)
+    tan_u1 = _WGS84_ONE_MINUS_F * math.tan(phi1)
     cos_u1 = 1.0 / math.sqrt(1.0 + tan_u1 * tan_u1)
     sin_u1 = tan_u1 * cos_u1
 
     sigma1 = math.atan2(tan_u1, cos_alpha1)
+    two_sigma1 = 2.0 * sigma1
     sin_alpha = cos_u1 * sin_alpha1
     cos_sq_alpha = 1.0 - sin_alpha * sin_alpha
 
-    u_sq = cos_sq_alpha * (WGS84_A_M * WGS84_A_M - WGS84_B_M * WGS84_B_M) / (WGS84_B_M * WGS84_B_M)
+    u_sq = cos_sq_alpha * _WGS84_U_SQ_RATIO
     a_coef = 1.0 + (u_sq / 16384.0) * (4096.0 + u_sq * (-768.0 + u_sq * (320.0 - 175.0 * u_sq)))
     b_coef = (u_sq / 1024.0) * (256.0 + u_sq * (-128.0 + u_sq * (74.0 - 47.0 * u_sq)))
 
-    sigma = s_m / (WGS84_B_M * a_coef)
-    sin_sigma = math.sin(sigma)
-    cos_sigma = math.cos(sigma)
-    cos_2sigma_m = math.cos(2.0 * sigma1 + sigma)
+    base_sigma = s_m / (WGS84_B_M * a_coef)
+    sigma = base_sigma
+    sin_sigma = 0.0
+    cos_sigma = 1.0
+    cos_2sigma_m = 1.0
 
     for _ in range(200):
-        cos_2sigma_m = math.cos(2.0 * sigma1 + sigma)
+        cos_2sigma_m = math.cos(two_sigma1 + sigma)
         sin_sigma = math.sin(sigma)
         cos_sigma = math.cos(sigma)
         delta_sigma = _vincenty_delta_sigma(b_coef, sin_sigma, cos_sigma, cos_2sigma_m)
         sigma_prev = sigma
-        sigma = s_m / (WGS84_B_M * a_coef) + delta_sigma
+        sigma = base_sigma + delta_sigma
         if abs(sigma - sigma_prev) <= 1e-12:
             break
 

@@ -68,13 +68,13 @@ export const MultiHopBar: React.FC<MultiHopBarProps> = ({
             <span className="hidden sm:inline">Saltos</span>
           </span>
 
-          <div className="min-w-0">
+          <div className="min-w-[120px] max-w-[260px] flex-1">
             <DropdownSelect<number>
               ariaLabel="Seleccionar salto activo"
               headerLabel={`Saltos del proyecto (${hops.length})`}
               value={activeHopIndex}
               onChange={(val) => setActiveHopIndex(val)}
-              triggerClassName="min-w-[210px] max-w-[330px]"
+              className="w-full"
               options={resolvedHops.map((h) => ({
                 value: h.idx,
                 badge: (

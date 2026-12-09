@@ -1,12 +1,15 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import { Trees, Building2, Ban } from 'lucide-react';
 import { useObstacleEditor } from '../hooks/useObstacleEditor';
 import { ObstacleSummaryBar } from './ObstacleSummaryBar';
 import { ObstacleCriticalCards } from './ObstacleCriticalCards';
 import { ObstacleManualList } from './ObstacleManualList';
 import { ObstacleExclusionList } from './ObstacleExclusionList';
-import { ObstacleTableModal } from './ObstacleTableModal';
 import { Badge, SegmentedControl } from '../../../components/ui';
+
+const ObstacleTableModal = lazy(() =>
+  import('./ObstacleTableModal').then((m) => ({ default: m.ObstacleTableModal }))
+);
 
 export const ObstacleEditor: React.FC = () => {
   const {
@@ -185,51 +188,55 @@ export const ObstacleEditor: React.FC = () => {
       </div>
 
       {/* Modal Interactivo */}
-      <ObstacleTableModal
-        isOpen={isTableModalOpen}
-        onClose={() => setIsTableModalOpen(false)}
-        toastMessage={toastMessage}
-        setToastMessage={setToastMessage}
-        handleClearAllTrees={handleClearAllTrees}
-        handleClearAllBuildings={handleClearAllBuildings}
-        restoreAllPointTreeHeights={restoreAllPointTreeHeights}
-        restoreAllPointBuildingHeights={restoreAllPointBuildingHeights}
-        editedTreeCount={editedTreeCount}
-        editedBldgCount={editedBldgCount}
-        editedCount={editedCount}
-        bulkHeight={bulkHeight}
-        setBulkHeight={setBulkHeight}
-        handleApplyBulkHeightToTrees={handleApplyBulkHeightToTrees}
-        handleApplyHeightToSelected={handleApplyHeightToSelected}
-        selectedIndices={selectedIndices}
-        filteredPoints={filteredPoints}
-        handleSelectAllFiltered={handleSelectAllFiltered}
-        handleDeselectAll={handleDeselectAll}
-        handleRowCheckboxToggle={handleRowCheckboxToggle}
-        searchQuery={searchQuery}
-        setSearchQuery={setSearchQuery}
-        filterMode={filterMode}
-        setFilterMode={setFilterMode}
-        totalVegPoints={totalVegPoints}
-        totalBldgPoints={totalBldgPoints}
-        points={points}
-        selectedSampleIndex={selectedSampleIndex}
-        setSelectedSampleIndex={setSelectedSampleIndex}
-        pointTreeOverrides={pointTreeOverrides}
-        pointBuildingOverrides={pointBuildingOverrides}
-        draftHeights={draftHeights}
-        setDraftHeights={setDraftHeights}
-        draftBuildingHeights={draftBuildingHeights}
-        setDraftBuildingHeights={setDraftBuildingHeights}
-        handleHeightInputChange={handleHeightInputChange}
-        handleBuildingHeightInputChange={handleBuildingHeightInputChange}
-        setPointTreeHeight={setPointTreeHeight}
-        setPointBuildingHeight={setPointBuildingHeight}
-        restorePointTreeHeight={restorePointTreeHeight}
-        restorePointBuildingHeight={restorePointBuildingHeight}
-        handleApplyAllDrafts={handleApplyAllDrafts}
-        appliedToast={appliedToast}
-      />
+      {isTableModalOpen && (
+        <Suspense fallback={null}>
+          <ObstacleTableModal
+            isOpen={isTableModalOpen}
+            onClose={() => setIsTableModalOpen(false)}
+            toastMessage={toastMessage}
+            setToastMessage={setToastMessage}
+            handleClearAllTrees={handleClearAllTrees}
+            handleClearAllBuildings={handleClearAllBuildings}
+            restoreAllPointTreeHeights={restoreAllPointTreeHeights}
+            restoreAllPointBuildingHeights={restoreAllPointBuildingHeights}
+            editedTreeCount={editedTreeCount}
+            editedBldgCount={editedBldgCount}
+            editedCount={editedCount}
+            bulkHeight={bulkHeight}
+            setBulkHeight={setBulkHeight}
+            handleApplyBulkHeightToTrees={handleApplyBulkHeightToTrees}
+            handleApplyHeightToSelected={handleApplyHeightToSelected}
+            selectedIndices={selectedIndices}
+            filteredPoints={filteredPoints}
+            handleSelectAllFiltered={handleSelectAllFiltered}
+            handleDeselectAll={handleDeselectAll}
+            handleRowCheckboxToggle={handleRowCheckboxToggle}
+            searchQuery={searchQuery}
+            setSearchQuery={setSearchQuery}
+            filterMode={filterMode}
+            setFilterMode={setFilterMode}
+            totalVegPoints={totalVegPoints}
+            totalBldgPoints={totalBldgPoints}
+            points={points}
+            selectedSampleIndex={selectedSampleIndex}
+            setSelectedSampleIndex={setSelectedSampleIndex}
+            pointTreeOverrides={pointTreeOverrides}
+            pointBuildingOverrides={pointBuildingOverrides}
+            draftHeights={draftHeights}
+            setDraftHeights={setDraftHeights}
+            draftBuildingHeights={draftBuildingHeights}
+            setDraftBuildingHeights={setDraftBuildingHeights}
+            handleHeightInputChange={handleHeightInputChange}
+            handleBuildingHeightInputChange={handleBuildingHeightInputChange}
+            setPointTreeHeight={setPointTreeHeight}
+            setPointBuildingHeight={setPointBuildingHeight}
+            restorePointTreeHeight={restorePointTreeHeight}
+            restorePointBuildingHeight={restorePointBuildingHeight}
+            handleApplyAllDrafts={handleApplyAllDrafts}
+            appliedToast={appliedToast}
+          />
+        </Suspense>
+      )}
     </div>
   );
 };

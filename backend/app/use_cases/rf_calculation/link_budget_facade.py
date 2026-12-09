@@ -7,8 +7,10 @@ detrás de una interfaz limpia y unificada (`execute()`, `execute_full_simulatio
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Dict, List, Optional
 
+import numpy as np
 from sqlmodel import Session
 
 from app.api.v1.schemas.profile import ProfilePoint, ProfileRequest, ProfileResponse
@@ -25,11 +27,10 @@ from app.api.v1.schemas.rf import (
 from app.domain.entities import RFSimulationInput
 from app.domain.interfaces import CanopyProviderPort, ElevationProviderPort
 from app.domain.rf_math import (
-    calculate_bearing,
     calculate_profile_geometry,
     default_rx_sensitivity_for_bw,
     evaluate_rf_budget,
-    haversine_distance,
+    geodesic_wgs84_inverse,
 )
 from app.infrastructure.canopy.gee_adapter import GEECanopyAdapter
 from app.infrastructure.elevation.flyweight_cache import FlyweightElevationAdapter
@@ -72,7 +73,14 @@ class LinkBudgetFacade:
         bottleneck_mbps: Optional[float] = None
         all_pass_99_99 = True
 
+        radio_cache: Dict[int, Any] = {}
         for hop in request.hops:
+            db_radio = None
+            if hop.radio_id is not None:
+                if hop.radio_id not in radio_cache:
+                    radio_cache[hop.radio_id] = self.equipment_repo.get_radio(hop.radio_id)
+                db_radio = radio_cache[hop.radio_id]
+
             rf_req = RFBudgetRequest(
                 distancia_km=hop.distancia_km,
                 frecuencia_ghz=hop.frecuencia_ghz,
@@ -96,7 +104,7 @@ class LinkBudgetFacade:
                 noise_figure_db=hop.noise_figure_db,
                 modo_mcs_manual=hop.modo_mcs_manual,
             )
-            hop_budget = self.execute(rf_req)
+            hop_budget = evaluate_rf_budget(request=rf_req, db_radio=db_radio)
             hop_results.append(
                 HopRFBudgetResult(
                     hop_index=hop.hop_index,
@@ -142,15 +150,15 @@ class LinkBudgetFacade:
         )
 
     def execute_pmp(self, request: PmpBudgetRequest) -> PmpBudgetResponse:
-        """Evalúa todos los enlaces radiales entre una Estación Base (AP) y múltiples Suscriptores (CPEs)."""
+        """Evalúa en paralelo todos los enlaces radiales entre una Estación Base (AP) y múltiples CPEs."""
         ap = request.ap
-        results: List[PmpCpeBudgetResult] = []
-        cpes_despejados = 0
-        cpes_99_99 = 0
-        min_avail = 100.0
-        total_cap = 0.0
-
+        radio_ids = {ap.radio_id} if ap.radio_id is not None else set()
         for cpe in request.cpes:
+            if cpe.radio_id is not None:
+                radio_ids.add(cpe.radio_id)
+        preloaded_radios = {rid: self.equipment_repo.get_radio(rid) for rid in radio_ids}
+
+        def _eval_cpe(cpe: Any) -> PmpCpeBudgetResult:
             prof_req = ProfileRequest(
                 lat_a=ap.lat,
                 lon_a=ap.lon,
@@ -176,6 +184,7 @@ class LinkBudgetFacade:
                 else ap.sensibilidad_rx_dbm
             )
 
+            eff_radio_id = cpe.radio_id or ap.radio_id
             rf_req = RFBudgetRequest(
                 distancia_km=dist_km,
                 frecuencia_ghz=ap.frecuencia_ghz,
@@ -189,55 +198,77 @@ class LinkBudgetFacade:
                 sensibilidad_rx_dbm=sens_rx,
                 margen_disponibilidad_min_db=ap.margen_disponibilidad_min_db,
                 factor_k=ap.factor_k,
-                radio_id=cpe.radio_id or ap.radio_id,
+                radio_id=eff_radio_id,
             )
-            rf_res = self.execute(rf_req)
+            db_radio = preloaded_radios.get(eff_radio_id) if eff_radio_id is not None else None
+            rf_res = evaluate_rf_budget(request=rf_req, db_radio=db_radio)
 
             min_clr = float(prof_res.resumen_despeje.get("despeje_minimo_terreno_m", 0.0))
             obs_pts = int(prof_res.resumen_despeje.get("puntos_con_obstruccion", 0))
             estado_los = str(prof_res.resumen_despeje.get("estado_linea_vista", "DESPEJADO"))
 
-            if obs_pts == 0:
-                cpes_despejados += 1
-            if rf_res.cumple_99_99 and obs_pts == 0:
-                cpes_99_99 += 1
-            if rf_res.disponibilidad_estimada_pct < min_avail:
-                min_avail = rf_res.disponibilidad_estimada_pct
-            total_cap += rf_res.capacidad_util_mbps
-
-            results.append(
-                PmpCpeBudgetResult(
-                    cpe_id=cpe.cpe_id,
-                    cpe_name=cpe.name,
-                    ap_name=ap.name,
-                    lat=cpe.lat,
-                    lon=cpe.lon,
-                    height_m=cpe.height_m,
-                    distancia_km=prof_res.distancia_total_km,
-                    azimut_ap_cpe_deg=prof_res.azimut_ab_deg,
-                    azimut_cpe_ap_deg=prof_res.azimut_ba_deg,
-                    despeje_minimo_m=min_clr,
-                    puntos_obstruidos=obs_pts,
-                    estado_los=estado_los,
-                    fspl_db=rf_res.fspl_db,
-                    eirp_ap_dbm=rf_res.eirp_a_dbm,
-                    nivel_rx_dbm=rf_res.nivel_rx_dbm,
-                    sensibilidad_rx_dbm=rf_res.sensibilidad_rx_dbm,
-                    ruido_piso_dbm=rf_res.ruido_piso_dbm,
-                    fade_margin_db=rf_res.fade_margin_db,
-                    fade_margin_favorable_db=rf_res.fade_margin_favorable_db,
-                    fade_margin_desfavorable_db=rf_res.fade_margin_desfavorable_db,
-                    margen_requerido_99_99_db=rf_res.margen_requerido_99_99_db,
-                    disponibilidad_itu_pct=rf_res.disponibilidad_estimada_pct,
-                    tiempo_fuera_servicio_min_anual=rf_res.tiempo_fuera_servicio_min_anual,
-                    cumple_99_99=rf_res.cumple_99_99,
-                    modulacion_alcanzable=rf_res.modulacion_alcanzable,
-                    modo_mcs_alcanzable=rf_res.modo_mcs_alcanzable,
-                    capacidad_util_mbps=rf_res.capacidad_util_mbps,
-                    profile=prof_res,
-                    budget=rf_res,
-                )
+            return PmpCpeBudgetResult(
+                cpe_id=cpe.cpe_id,
+                cpe_name=cpe.name,
+                ap_name=ap.name,
+                lat=cpe.lat,
+                lon=cpe.lon,
+                height_m=cpe.height_m,
+                distancia_km=prof_res.distancia_total_km,
+                azimut_ap_cpe_deg=prof_res.azimut_ab_deg,
+                azimut_cpe_ap_deg=prof_res.azimut_ba_deg,
+                despeje_minimo_m=min_clr,
+                puntos_obstruidos=obs_pts,
+                estado_los=estado_los,
+                fspl_db=rf_res.fspl_db,
+                eirp_ap_dbm=rf_res.eirp_a_dbm,
+                nivel_rx_dbm=rf_res.nivel_rx_dbm,
+                sensibilidad_rx_dbm=rf_res.sensibilidad_rx_dbm,
+                ruido_piso_dbm=rf_res.ruido_piso_dbm,
+                fade_margin_db=rf_res.fade_margin_db,
+                fade_margin_favorable_db=rf_res.fade_margin_favorable_db,
+                fade_margin_desfavorable_db=rf_res.fade_margin_desfavorable_db,
+                margen_requerido_99_99_db=rf_res.margen_requerido_99_99_db,
+                disponibilidad_itu_pct=rf_res.disponibilidad_estimada_pct,
+                tiempo_fuera_servicio_min_anual=rf_res.tiempo_fuera_servicio_min_anual,
+                cumple_99_99=rf_res.cumple_99_99,
+                modulacion_alcanzable=rf_res.modulacion_alcanzable,
+                modo_mcs_alcanzable=rf_res.modo_mcs_alcanzable,
+                capacidad_util_mbps=rf_res.capacidad_util_mbps,
+                profile=prof_res,
+                budget=rf_res,
             )
+
+        cold_count = sum(
+            1
+            for cpe in request.cpes
+            if not self.elevation_provider.is_profile_cached(
+                lat_a=ap.lat,
+                lon_a=ap.lon,
+                lat_b=cpe.lat,
+                lon_b=cpe.lon,
+                samples=request.samples_per_cpe,
+                smooth=request.suavizado,
+            )
+        )
+        if cold_count > 1:
+            with ThreadPoolExecutor(max_workers=min(6, cold_count)) as pool:
+                results = list(pool.map(_eval_cpe, request.cpes))
+        else:
+            results = [_eval_cpe(c) for c in request.cpes]
+
+        cpes_despejados = 0
+        cpes_99_99 = 0
+        min_avail = 100.0
+        total_cap = 0.0
+        for item in results:
+            if item.puntos_obstruidos == 0:
+                cpes_despejados += 1
+            if item.cumple_99_99 and item.puntos_obstruidos == 0:
+                cpes_99_99 += 1
+            if item.disponibilidad_itu_pct < min_avail:
+                min_avail = item.disponibilidad_itu_pct
+            total_cap += item.capacidad_util_mbps
 
         total_cpes = len(results)
         avg_cap = round(total_cap / total_cpes, 1) if total_cpes > 0 else 0.0
@@ -270,10 +301,7 @@ class LinkBudgetFacade:
             samples=request.samples,
             smooth=request.suavizado,
         )
-        total_dist_km = haversine_distance(
-            request.lat_a, request.lon_a, request.lat_b, request.lon_b
-        )
-        az_ab, az_ba = calculate_bearing(
+        total_dist_km, az_ab, az_ba = geodesic_wgs84_inverse(
             request.lat_a, request.lon_a, request.lat_b, request.lon_b
         )
 
@@ -289,50 +317,70 @@ class LinkBudgetFacade:
             k_factor=request.factor_k,
         )
 
-        puntos: List[ProfilePoint] = []
-        min_clearance = float("inf")
-        obstructed_count = 0
+        clr_arr = geom["clearance_terrain_m"]
+        terr_arr = geom["terrain_curved_m"]
+        flow_arr = geom["fresnel_lower_m"]
+        fup_arr = geom["fresnel_upper_m"]
+        los_arr = geom["los_m"]
+        los_w_arr = geom["los_worst_m"]
 
-        for idx, pt in enumerate(elev_points):
-            clearance = round(float(geom["clearance_terrain_m"][idx]), 2)
-            terr_curved = round(float(geom["terrain_curved_m"][idx]), 2)
-            fresnel_low = round(float(geom["fresnel_lower_m"][idx]), 2)
-            cota_los = round(float(geom["los_m"][idx]), 2)
+        clearances = np.round(clr_arr, 2).tolist()
+        terr_curved_l = np.round(terr_arr, 2).tolist()
+        fresnel_low_l = np.round(flow_arr, 2).tolist()
+        fresnel_up_l = np.round(fup_arr, 2).tolist()
+        cota_los_l = np.round(los_arr, 2).tolist()
+        cota_los_w_l = np.round(los_w_arr, 2).tolist()
+        margen_los_l = np.round(los_arr - terr_arr, 2).tolist()
+        margen_fresnel_l = np.round(flow_arr - terr_arr, 2).tolist()
 
-            if clearance < min_clearance:
-                min_clearance = clearance
-            if clearance < 0:
-                obstructed_count += 1
+        min_clearance = float(np.min(clr_arr)) if len(clr_arr) > 0 else 0.0
+        obstructed_count = int(np.sum(np.asarray(clearances) < 0))
 
-            status_str = (
-                "🔴 Obstruye LOS"
-                if clearance < 0
-                else ("🟠 Invade Fresnel 60%" if (fresnel_low < terr_curved) else "🟢 Despejado")
+        puntos: List[ProfilePoint] = [
+            ProfilePoint.model_construct(
+                sample_index=idx,
+                distancia_km=pt["distancia_km"],
+                lat=pt["lat"],
+                lon=pt["lon"],
+                elevacion_terreno_m=pt["elevacion_m"],
+                cota_los_m=c_los,
+                cota_los_worst_m=c_los_w,
+                fresnel_superior_m=f_up,
+                fresnel_inferior_m=f_low,
+                altura_arbol_auto_m=0.0,
+                altura_arbol_m=0.0,
+                altura_edificio_auto_m=0.0,
+                altura_edificio_m=0.0,
+                presencia_edificio=0.0,
+                tipo_estructura=None,
+                cota_obstruccion_m=t_curv,
+                margen_los_m=m_los,
+                margen_fresnel_m=m_fres,
+                margen_despeje_m=clr,
+                status=(
+                    "🔴 Obstruye LOS"
+                    if clr < 0
+                    else ("🟠 Invade Fresnel 60%" if f_low < t_curv else "🟢 Despejado")
+                ),
             )
-
-            puntos.append(
-                ProfilePoint(
-                    sample_index=idx,
-                    distancia_km=pt["distancia_km"],
-                    lat=pt["lat"],
-                    lon=pt["lon"],
-                    elevacion_terreno_m=pt["elevacion_m"],
-                    cota_los_m=cota_los,
-                    cota_los_worst_m=round(float(geom["los_worst_m"][idx]), 2),
-                    fresnel_superior_m=round(float(geom["fresnel_upper_m"][idx]), 2),
-                    fresnel_inferior_m=fresnel_low,
-                    altura_arbol_m=0.0,
-                    cota_obstruccion_m=terr_curved,
-                    margen_los_m=round(cota_los - terr_curved, 2),
-                    margen_fresnel_m=round(fresnel_low - terr_curved, 2),
-                    margen_despeje_m=clearance,
-                    status=status_str,
+            for idx, (pt, clr, t_curv, f_low, f_up, c_los, c_los_w, m_los, m_fres) in enumerate(
+                zip(
+                    elev_points,
+                    clearances,
+                    terr_curved_l,
+                    fresnel_low_l,
+                    fresnel_up_l,
+                    cota_los_l,
+                    cota_los_w_l,
+                    margen_los_l,
+                    margen_fresnel_l,
                 )
             )
+        ]
 
         resumen = {
             "distancia_km": round(total_dist_km, 3),
-            "despeje_minimo_terreno_m": round(min_clearance if min_clearance != float("inf") else 0.0, 2),
+            "despeje_minimo_terreno_m": round(min_clearance, 2),
             "puntos_con_obstruccion": obstructed_count,
             "estado_linea_vista": "DESPEJADO" if obstructed_count == 0 else "OBSTRUIDO POR TERRENO",
         }

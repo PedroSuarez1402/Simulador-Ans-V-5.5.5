@@ -13,6 +13,7 @@ from app.core.security import (
     create_access_token,
     create_oauth_state_token,
     get_current_user_and_claims,
+    get_shadow_user_sync,
     verify_oauth_state_token,
 )
 from app.infrastructure.database.models.user import User
@@ -283,16 +284,19 @@ def set_password(
     """Permite crear la contraseña tras el primer ingreso con Google o cambiar la existente."""
     user, claims = user_and_claims
     auth_method = str(claims.get("auth_method", "password"))
+    db_user = session.get(User, user.id) if user.id is not None else None
+    target_user = db_user or user
 
     try:
         updated_user = set_or_update_user_password(
             session=session,
-            user=user,
+            user=target_user,
             new_password=payload.password,
             confirm_password=payload.confirm_password,
             current_password=payload.current_password,
             auth_method=auth_method,
         )
+        get_shadow_user_sync().invalidate_email(updated_user.email)
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

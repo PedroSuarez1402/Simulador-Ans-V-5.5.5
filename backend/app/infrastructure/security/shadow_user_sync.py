@@ -5,7 +5,7 @@ import threading
 import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Dict, Optional
+from typing import Dict, Optional, Tuple
 
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
@@ -20,7 +20,37 @@ SHADOW_SYNC_CACHE_TTL_SECONDS = 300.0
 @dataclass(frozen=True)
 class _CachedShadowEntry:
     user_id: int
+    email: str
+    nombre: str
+    foto_url: Optional[str]
+    cargo: Optional[str]
+    is_active: bool
+    has_password: bool
+    ultimo_acceso: datetime
+    created_at: datetime
+    updated_at: datetime
     expires_at: float
+
+    def to_user(self) -> User:
+        return User.model_construct(
+            id=self.user_id,
+            email=self.email,
+            nombre=self.nombre,
+            foto_url=self.foto_url,
+            cargo=self.cargo,
+            password_hash="__cached__" if self.has_password else None,
+            is_active=self.is_active,
+            ultimo_acceso=self.ultimo_acceso,
+            created_at=self.created_at,
+            updated_at=self.updated_at,
+        )
+
+
+def _db_key_for_session(session: Session) -> str:
+    try:
+        return str(getattr(session.get_bind(), "url", "default"))
+    except Exception:
+        return "default"
 
 
 class ShadowUserSyncService:
@@ -29,21 +59,56 @@ class ShadowUserSyncService:
     def __init__(self, cache_ttl_seconds: float = SHADOW_SYNC_CACHE_TTL_SECONDS) -> None:
         self._cache_ttl = cache_ttl_seconds
         self._lock = threading.Lock()
-        self._cache: Dict[str, _CachedShadowEntry] = {}
-        self._email_locks: Dict[str, threading.Lock] = {}
+        self._cache: Dict[Tuple[str, str], _CachedShadowEntry] = {}
+        self._email_locks: Dict[Tuple[str, str], threading.Lock] = {}
 
     def clear_cache(self) -> None:
         """Limpia la caché en memoria de usuarios sincronizados."""
         with self._lock:
             self._cache.clear()
 
-    def _get_email_lock(self, clean_email: str) -> threading.Lock:
+    def invalidate_email(self, email: str) -> None:
+        """Invalida las entradas en caché asociadas a un correo tras actualización de perfil."""
+        clean_email = (email or "").strip().lower()
+        if not clean_email:
+            return
         with self._lock:
-            lock = self._email_locks.get(clean_email)
+            keys = [k for k in self._cache if k[1] == clean_email]
+            for k in keys:
+                self._cache.pop(k, None)
+
+    def _get_email_lock(self, cache_key: Tuple[str, str]) -> threading.Lock:
+        with self._lock:
+            lock = self._email_locks.get(cache_key)
             if lock is None:
                 lock = threading.Lock()
-                self._email_locks[clean_email] = lock
+                self._email_locks[cache_key] = lock
             return lock
+
+    def get_cached_user(
+        self,
+        db_key: str,
+        email: str,
+        full_name: Optional[str] = None,
+        avatar_url: Optional[str] = None,
+    ) -> Optional[User]:
+        """Retorna el `User` cacheado en memoria sin abrir conexión MySQL si coincide el perfil."""
+        clean_email = (email or "").strip().lower()
+        if not clean_email:
+            return None
+
+        now_mono = time.monotonic()
+        with self._lock:
+            cached = self._cache.get((db_key, clean_email))
+        if cached is None or cached.expires_at <= now_mono:
+            return None
+
+        if full_name and full_name.strip() and cached.nombre != full_name.strip()[:200]:
+            return None
+        resolved_avatar = (avatar_url or "").strip()[:512] or None
+        if resolved_avatar and cached.foto_url != resolved_avatar:
+            return None
+        return cached.to_user()
 
     def resolve_local_user(
         self,
@@ -57,26 +122,18 @@ class ShadowUserSyncService:
         if not clean_email:
             raise ValueError("El email del usuario SSO no puede estar vacío.")
 
-        now_mono = time.monotonic()
-        with self._lock:
-            cached = self._cache.get(clean_email)
+        db_key = _db_key_for_session(session)
+        cache_key = (db_key, clean_email)
 
-        if cached and cached.expires_at > now_mono:
-            local_user = session.get(User, cached.user_id)
-            if local_user is not None:
-                return local_user
-            with self._lock:
-                self._cache.pop(clean_email, None)
+        hit = self.get_cached_user(db_key, clean_email, full_name=full_name, avatar_url=avatar_url)
+        if hit is not None:
+            return hit
 
-        email_lock = self._get_email_lock(clean_email)
+        email_lock = self._get_email_lock(cache_key)
         with email_lock:
-            now_mono = time.monotonic()
-            with self._lock:
-                cached = self._cache.get(clean_email)
-            if cached and cached.expires_at > now_mono:
-                local_user = session.get(User, cached.user_id)
-                if local_user is not None:
-                    return local_user
+            hit = self.get_cached_user(db_key, clean_email, full_name=full_name, avatar_url=avatar_url)
+            if hit is not None:
+                return hit
 
             user = self._upsert_user(
                 session=session,
@@ -85,11 +142,22 @@ class ShadowUserSyncService:
                 avatar_url=avatar_url,
             )
             if user.id is not None:
+                now_utc = datetime.now(timezone.utc)
+                entry = _CachedShadowEntry(
+                    user_id=int(user.id),
+                    email=user.email,
+                    nombre=user.nombre,
+                    foto_url=user.foto_url,
+                    cargo=user.cargo,
+                    is_active=bool(user.is_active),
+                    has_password=bool(user.password_hash),
+                    ultimo_acceso=user.ultimo_acceso or now_utc,
+                    created_at=user.created_at or now_utc,
+                    updated_at=user.updated_at or now_utc,
+                    expires_at=time.monotonic() + self._cache_ttl,
+                )
                 with self._lock:
-                    self._cache[clean_email] = _CachedShadowEntry(
-                        user_id=int(user.id),
-                        expires_at=time.monotonic() + self._cache_ttl,
-                    )
+                    self._cache[cache_key] = entry
             return user
 
     @staticmethod

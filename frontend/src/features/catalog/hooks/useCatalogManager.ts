@@ -14,12 +14,10 @@ import {
 } from '../../../services/api';
 import { Antenna, Radio } from '../../../types';
 import {
-  ALGCOM_UHP6500_VARIANTS,
   INITIAL_ANTENNA_FORM,
   INITIAL_RADIO_FORM,
   AntennaFormData,
   RadioFormData,
-  UhpVariantPreset,
 } from '../components/catalogConstants';
 import { extractMcsPair } from '../components/catalogHelpers';
 
@@ -185,91 +183,6 @@ export function useCatalogManager() {
       notas: a.notas || '',
     });
     setShowModal(true);
-  };
-
-  const handleApplyUhp6500Variant = (v: UhpVariantPreset) => {
-    setAntennaForm((prev) => ({
-      ...prev,
-      fabricante: 'ALGcom',
-      modelo: v.modelo,
-      ganancia_dbi: v.ganancia_high_dbi,
-      ganancia_low_dbi: v.ganancia_low_dbi,
-      ganancia_mid_dbi: v.ganancia_mid_dbi,
-      ganancia_high_dbi: v.ganancia_high_dbi,
-      beamwidth_deg: v.beamwidth_deg,
-      diametro_m: v.diametro_m,
-      frec_min_ghz: 5.9,
-      frec_max_ghz: 7.125,
-      polarizacion: 'Doble Polarización (V/H o +/-45°)',
-      relacion_frente_espalda_db: v.relacion_frente_espalda_db,
-      aislamiento_puertos_db: 30.0,
-      vswr: v.vswr,
-      tipo_conector: 'SMA Hembra Reverso',
-      blindaje_radomo: 'Sí — Reflector Deep Dish',
-      peso_kg: v.peso_kg,
-      notas: `Familia ALGcom UHP-6500 (${v.modelo}): Ø ${v.diametro_m}m | Ganancia ${v.ganancia_low_dbi}/${v.ganancia_mid_dbi}/${v.ganancia_high_dbi} dBi | Haz ${v.beamwidth_deg}°.`,
-    }));
-  };
-
-  const handleRegisterAllUhp6500Variants = async () => {
-    setBusy(true);
-    let saved = 0;
-    try {
-      for (const v of ALGCOM_UHP6500_VARIANTS) {
-        const payload = {
-          fabricante: 'ALGcom',
-          modelo: v.modelo,
-          ganancia_dbi: v.ganancia_high_dbi,
-          ganancia_low_dbi: v.ganancia_low_dbi,
-          ganancia_mid_dbi: v.ganancia_mid_dbi,
-          ganancia_high_dbi: v.ganancia_high_dbi,
-          beamwidth_deg: v.beamwidth_deg,
-          diametro_m: v.diametro_m,
-          frec_min_ghz: 5.9,
-          frec_max_ghz: 7.125,
-          polarizacion: 'Doble Polarización (V/H o +/-45°)',
-          relacion_frente_espalda_db: v.relacion_frente_espalda_db,
-          aislamiento_puertos_db: 30.0,
-          vswr: v.vswr,
-          tipo_conector: 'SMA Hembra Reverso',
-          blindaje_radomo: 'Sí — Reflector Deep Dish',
-          peso_kg: v.peso_kg,
-          viento_operacional_kmh: 110.0,
-          viento_supervivencia_kmh: 200.0,
-          archivo_origen: 'ALGcom_UHP-6500_DS.pdf',
-          notas: `Familia ALGcom UHP-6500 (${v.modelo}): Ø ${v.diametro_m}m | Ganancia ${v.ganancia_low_dbi}/${v.ganancia_mid_dbi}/${v.ganancia_high_dbi} dBi | Haz ${v.beamwidth_deg}°.`,
-        };
-        const existing = antennas.find((a) => a.modelo === v.modelo);
-        if (existing) {
-          await updateAntenna(existing.id, payload);
-        } else {
-          await createAntenna(payload);
-        }
-        saved++;
-      }
-
-      if (editingId !== null) {
-        const currentAnt = antennas.find((a) => a.id === editingId);
-        if (currentAnt && currentAnt.modelo.toUpperCase().includes('DS')) {
-          try {
-            await deleteAntenna(editingId);
-          } catch {
-            // Ignorar si ya fue eliminado
-          }
-        }
-      }
-
-      await initCatalog();
-      setShowModal(false);
-      notify(
-        'success',
-        `Se registraron las ${saved} variantes de la familia ALGcom UHP-6500 (27-03 a 38-18) como registros independientes.`
-      );
-    } catch (err: any) {
-      notify('error', err?.response?.data?.detail || 'Error al registrar la familia UHP-6500.');
-    } finally {
-      setBusy(false);
-    }
   };
 
   const handleSaveManual = async (e: React.FormEvent) => {
@@ -620,8 +533,6 @@ export function useCatalogManager() {
     handleOpenEditRadio,
     handleOpenNewAntenna,
     handleOpenEditAntenna,
-    handleApplyUhp6500Variant,
-    handleRegisterAllUhp6500Variants,
     handleSaveManual,
     handleDelete,
     handlePdfUpload,

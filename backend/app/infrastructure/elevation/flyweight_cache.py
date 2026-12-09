@@ -17,13 +17,15 @@ SOLUCIÓN (PATRÓN FLYWEIGHT):
 
 from collections import OrderedDict
 from dataclasses import dataclass
-from functools import lru_cache
 import threading
 from typing import Any, Dict, List, Optional, Tuple
 
 from app.domain.entities import GeoPoint
 from app.domain.interfaces import ElevationProviderPort
-from app.infrastructure.elevation.dem_provider import get_elevation_profile
+from app.infrastructure.elevation.dem_provider import (
+    get_elevation_profile,
+    is_elevation_cached,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,7 +58,45 @@ class ElevationFlyweightFactory:
     @classmethod
     def make_tile_key(cls, lat: float, lon: float, decimals: int = 4) -> str:
         """Calcula la clave canónica de grilla geográfica (por defecto 4 decimales ≈ 11m)."""
-        return GeoPoint(lat=lat, lon=lon).rounded_tile_key(decimals=decimals)
+        return f"{round(float(lat), decimals):.{decimals}f},{round(float(lon), decimals):.{decimals}f}"
+
+    @classmethod
+    def register_tiles_batch(
+        cls,
+        coords_and_elevs: List[Tuple[float, float, float]],
+        decimals: int = 4,
+    ) -> List[ElevationTileFlyweight]:
+        """Registra o recupera un lote de celdas topográficas adquiriendo el lock una sola vez."""
+        prepared = [
+            (
+                f"{round(float(lat), decimals):.{decimals}f},{round(float(lon), decimals):.{decimals}f}",
+                round(float(lat), decimals),
+                round(float(lon), decimals),
+                round(float(elev_m), 2),
+            )
+            for lat, lon, elev_m in coords_and_elevs
+        ]
+        result: List[ElevationTileFlyweight] = []
+        with cls._lock:
+            for key, lat_g, lon_g, elev_g in prepared:
+                existing = cls._tile_pool.get(key)
+                if existing is not None:
+                    cls._tile_pool.move_to_end(key)
+                    cls._hits += 1
+                    result.append(existing)
+                    continue
+                cls._misses += 1
+                flyweight = ElevationTileFlyweight(
+                    tile_key=key,
+                    lat_grid=lat_g,
+                    lon_grid=lon_g,
+                    elevation_m=elev_g,
+                )
+                cls._tile_pool[key] = flyweight
+                if len(cls._tile_pool) > cls._MAX_TILES:
+                    cls._tile_pool.popitem(last=False)
+                result.append(flyweight)
+        return result
 
     @classmethod
     def get_or_create_tile(
@@ -118,10 +158,18 @@ class ElevationFlyweightFactory:
             cls._tile_pool.clear()
             cls._hits = 0
             cls._misses = 0
-        _cached_profile_query.cache_clear()
+        with _INFLIGHT_PROFILE_LOCK:
+            _PROFILE_CACHE.clear()
 
 
-@lru_cache(maxsize=256)
+_MAX_PROFILE_CACHE = 256
+_PROFILE_CACHE: "OrderedDict[Tuple[Any, ...], Tuple[Tuple[float, float, float, float], ...]]" = (
+    OrderedDict()
+)
+_INFLIGHT_PROFILE_LOCK = threading.Lock()
+_INFLIGHT_PROFILES: Dict[Tuple[Any, ...], threading.Event] = {}
+
+
 def _cached_profile_query(
     lat_a_r: float,
     lon_a_r: float,
@@ -131,7 +179,14 @@ def _cached_profile_query(
     provider: str,
     smooth: bool,
 ) -> Tuple[Tuple[float, float, float, float], ...]:
-    """Caché funcional en memoria (`functools.lru_cache`) para trayectorias completas redondeadas."""
+    """Consulta y registra en la caché LRU acotada de trayectorias completas."""
+    key_tuple = (lat_a_r, lon_a_r, lat_b_r, lon_b_r, samples, provider, smooth)
+    with _INFLIGHT_PROFILE_LOCK:
+        hit = _PROFILE_CACHE.get(key_tuple)
+        if hit is not None:
+            _PROFILE_CACHE.move_to_end(key_tuple)
+            return hit
+
     raw_points = get_elevation_profile(
         lat_a=lat_a_r,
         lon_a=lon_a_r,
@@ -141,22 +196,53 @@ def _cached_profile_query(
         provider=provider,
         smooth=smooth,
     )
-    compact: List[Tuple[float, float, float, float]] = []
-    for pt in raw_points:
-        tile = ElevationFlyweightFactory.get_or_create_tile(
-            lat=pt["lat"],
-            lon=pt["lon"],
-            elevation_m=pt["elevacion_m"],
+    tiles = ElevationFlyweightFactory.register_tiles_batch(
+        [(pt["lat"], pt["lon"], pt["elevacion_m"]) for pt in raw_points]
+    )
+    compact = tuple(
+        (
+            float(pt["distancia_km"]),
+            float(pt["lat"]),
+            float(pt["lon"]),
+            tile.elevation_m,
         )
-        compact.append(
-            (
-                float(pt["distancia_km"]),
-                float(pt["lat"]),
-                float(pt["lon"]),
-                tile.elevation_m,
-            )
-        )
-    return tuple(compact)
+        for pt, tile in zip(raw_points, tiles)
+    )
+    with _INFLIGHT_PROFILE_LOCK:
+        _PROFILE_CACHE[key_tuple] = compact
+        _PROFILE_CACHE.move_to_end(key_tuple)
+        if len(_PROFILE_CACHE) > _MAX_PROFILE_CACHE:
+            _PROFILE_CACHE.popitem(last=False)
+    return compact
+
+
+def _fetch_cached_profile_single_flight(
+    key_tuple: Tuple[float, float, float, float, int, str, bool],
+) -> Tuple[Tuple[float, float, float, float], ...]:
+    """Coalescing single-flight para evitar llamadas externas duplicadas bajo concurrencia."""
+    with _INFLIGHT_PROFILE_LOCK:
+        hit = _PROFILE_CACHE.get(key_tuple)
+        if hit is not None:
+            _PROFILE_CACHE.move_to_end(key_tuple)
+            return hit
+        wait_event = _INFLIGHT_PROFILES.get(key_tuple)
+        leader_event: Optional[threading.Event] = None
+        if wait_event is None:
+            leader_event = threading.Event()
+            _INFLIGHT_PROFILES[key_tuple] = leader_event
+
+    if wait_event is not None:
+        wait_event.wait(timeout=35.0)
+        return _cached_profile_query(*key_tuple)
+
+    own_event = leader_event or threading.Event()
+    try:
+        return _cached_profile_query(*key_tuple)
+    finally:
+        own_event.set()
+        with _INFLIGHT_PROFILE_LOCK:
+            if _INFLIGHT_PROFILES.get(key_tuple) is own_event:
+                _INFLIGHT_PROFILES.pop(key_tuple, None)
 
 
 class FlyweightElevationAdapter(ElevationProviderPort):
@@ -165,6 +251,48 @@ class FlyweightElevationAdapter(ElevationProviderPort):
     def __init__(self, provider: str = "open_meteo", decimals: int = 5) -> None:
         self.provider = provider
         self.decimals = decimals
+
+    def _build_key_tuple(
+        self,
+        lat_a: float,
+        lon_a: float,
+        lat_b: float,
+        lon_b: float,
+        samples: int,
+        smooth: bool,
+    ) -> Tuple[float, float, float, float, int, str, bool]:
+        return (
+            round(float(lat_a), self.decimals),
+            round(float(lon_a), self.decimals),
+            round(float(lat_b), self.decimals),
+            round(float(lon_b), self.decimals),
+            int(samples),
+            self.provider,
+            bool(smooth),
+        )
+
+    def is_profile_cached(
+        self,
+        lat_a: float,
+        lon_a: float,
+        lat_b: float,
+        lon_b: float,
+        samples: int = 100,
+        smooth: bool = True,
+    ) -> bool:
+        """Retorna True si el tramo ya existe en `_PROFILE_CACHE` o `_ELEVATION_CACHE`."""
+        key_tuple = self._build_key_tuple(lat_a, lon_a, lat_b, lon_b, samples, smooth)
+        with _INFLIGHT_PROFILE_LOCK:
+            if key_tuple in _PROFILE_CACHE:
+                return True
+        return is_elevation_cached(
+            lat_a=lat_a,
+            lon_a=lon_a,
+            lat_b=lat_b,
+            lon_b=lon_b,
+            samples=samples,
+            provider=self.provider,
+        )
 
     def fetch_profile(
         self,
@@ -190,24 +318,20 @@ class FlyweightElevationAdapter(ElevationProviderPort):
                 provider=self.provider,
                 smooth=smooth,
             )
-            result: List[Dict[str, float]] = []
-            for pt in raw_points:
-                tile = ElevationFlyweightFactory.get_or_create_tile(
-                    lat=pt["lat"],
-                    lon=pt["lon"],
-                    elevation_m=pt["elevacion_m"],
-                )
-                result.append(
-                    {
-                        "distancia_km": float(pt["distancia_km"]),
-                        "lat": float(pt["lat"]),
-                        "lon": float(pt["lon"]),
-                        "elevacion_m": tile.elevation_m,
-                    }
-                )
-            return result
+            tiles = ElevationFlyweightFactory.register_tiles_batch(
+                [(pt["lat"], pt["lon"], pt["elevacion_m"]) for pt in raw_points]
+            )
+            return [
+                {
+                    "distancia_km": float(pt["distancia_km"]),
+                    "lat": float(pt["lat"]),
+                    "lon": float(pt["lon"]),
+                    "elevacion_m": tile.elevation_m,
+                }
+                for pt, tile in zip(raw_points, tiles)
+            ]
 
-        compact_tuple = _cached_profile_query(
+        key_tuple = (
             round(float(lat_a), self.decimals),
             round(float(lon_a), self.decimals),
             round(float(lat_b), self.decimals),
@@ -216,6 +340,7 @@ class FlyweightElevationAdapter(ElevationProviderPort):
             self.provider,
             bool(smooth),
         )
+        compact_tuple = _fetch_cached_profile_single_flight(key_tuple)
         return [
             {
                 "distancia_km": dist_km,

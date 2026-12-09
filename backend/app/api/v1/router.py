@@ -13,6 +13,7 @@ from app.api.v1.endpoints import (
     elevation,
     geo,
     import_export,
+    projects,
     radios,
     report,
     rf,
@@ -38,6 +39,11 @@ api_router.include_router(
     catalog.router,
     prefix="/catalog",
     tags=["Catálogo"],
+)
+api_router.include_router(
+    projects.router,
+    prefix="/projects",
+    tags=["Proyectos"],
 )
 
 # Registro de rutas de cálculo de ingeniería de enlace, interoperabilidad y reportes ejecutivos

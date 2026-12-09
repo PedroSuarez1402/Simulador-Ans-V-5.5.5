@@ -8,6 +8,7 @@ import {
 import {
   computeCanopyProfile,
   computePmpBudget,
+  isAbortError,
 } from '../../services/api';
 import {
   StoreGet,
@@ -29,6 +30,15 @@ import {
   buildHopSelectionPatch,
   snapshotActiveHopState,
 } from '../helpers/ptpGraphMutations';
+
+let activePmpController: AbortController | null = null;
+
+export function abortActivePmpRequest(): void {
+  if (activePmpController) {
+    activePmpController.abort();
+    activePmpController = null;
+  }
+}
 
 // Crea el slice de topología y multipunto PMP con aislamiento de estado.
 export const createTopologySlice = (set: StoreSet, get: StoreGet): TopologySlice => ({
@@ -398,6 +408,12 @@ export const createTopologySlice = (set: StoreSet, get: StoreGet): TopologySlice
       };
     });
 
+    if (activePmpController) {
+      activePmpController.abort();
+    }
+    const controller = new AbortController();
+    activePmpController = controller;
+
     set((curr) => ({
       loadingPmp: true,
       pmpError: null,
@@ -406,27 +422,32 @@ export const createTopologySlice = (set: StoreSet, get: StoreGet): TopologySlice
     }));
 
     try {
-      const pmpResp = await computePmpBudget({
-        ap: {
-          name: pmpAp.name.trim() || 'Estación Base (AP)',
-          lat: pmpAp.lat,
-          lon: pmpAp.lon,
-          height_m: pmpAp.height_m || 30.0,
-          radio_id: selectedRadioAId,
-          antenna_id: selectedAntennaAId,
-          antenna_gain_dbi: gainAp,
-          potencia_tx_dbm: txPowerDbm,
-          frecuencia_ghz: freqGhz,
-          ancho_canal_mhz: channelMhz,
-          perdidas_adicionales_db: additionalLossesDb,
-          factor_k: factorK,
-          margen_disponibilidad_min_db: minFadeMarginDb,
-          sensibilidad_rx_dbm: sensAp,
+      const pmpResp = await computePmpBudget(
+        {
+          ap: {
+            name: pmpAp.name.trim() || 'Estación Base (AP)',
+            lat: pmpAp.lat,
+            lon: pmpAp.lon,
+            height_m: pmpAp.height_m || 30.0,
+            radio_id: selectedRadioAId,
+            antenna_id: selectedAntennaAId,
+            antenna_gain_dbi: gainAp,
+            potencia_tx_dbm: txPowerDbm,
+            frecuencia_ghz: freqGhz,
+            ancho_canal_mhz: channelMhz,
+            perdidas_adicionales_db: additionalLossesDb,
+            factor_k: factorK,
+            margen_disponibilidad_min_db: minFadeMarginDb,
+            sensibilidad_rx_dbm: sensAp,
+          },
+          cpes: cpeInputs,
+          samples_per_cpe: Math.min(256, Math.max(64, samples)),
+          suavizado: smoothing,
         },
-        cpes: cpeInputs,
-        samples_per_cpe: Math.min(256, Math.max(64, samples)),
-        suavizado: smoothing,
-      });
+        controller.signal
+      );
+
+      if (controller.signal.aborted) return;
 
       const latestState = get();
       const activeResult =
@@ -443,24 +464,28 @@ export const createTopologySlice = (set: StoreSet, get: StoreGet): TopologySlice
         activeProfile.puntos.length > 0
       ) {
         try {
-          const canopyRes = await computeCanopyProfile({
-            puntos: activeProfile.puntos,
-            exclusiones: exclusionZones.map((z) => ({
-              inicio_km: z.inicio_km,
-              fin_km: z.fin_km,
-            })),
-            sobreescrituras_puntuales: pointTreeOverrides,
-            sobreescrituras_edificios_puntuales: pointBuildingOverrides,
-            obstaculos_manuales: obstacles
-              .filter((o) => o.activo)
-              .map((o) => ({
-                distancia_km: o.distancia_km,
-                altura_m: o.altura_m,
-                ancho_m: o.ancho_m,
-                nombre: o.nombre,
+          const canopyRes = await computeCanopyProfile(
+            {
+              puntos: activeProfile.puntos,
+              exclusiones: exclusionZones.map((z) => ({
+                inicio_km: z.inicio_km,
+                fin_km: z.fin_km,
               })),
-            ee_project: eeProject,
-          });
+              sobreescrituras_puntuales: pointTreeOverrides,
+              sobreescrituras_edificios_puntuales: pointBuildingOverrides,
+              obstaculos_manuales: obstacles
+                .filter((o) => o.activo)
+                .map((o) => ({
+                  distancia_km: o.distancia_km,
+                  altura_m: o.altura_m,
+                  ancho_m: o.ancho_m,
+                  nombre: o.nombre,
+                })),
+              ee_project: eeProject,
+            },
+            controller.signal
+          );
+          if (controller.signal.aborted) return;
           activeProfile = {
             ...activeProfile,
             puntos: canopyRes.puntos,
@@ -493,6 +518,7 @@ export const createTopologySlice = (set: StoreSet, get: StoreGet): TopologySlice
         budget: curr.topologyMode === 'PMP' ? (activeResult?.budget ?? null) : curr.budget,
       }));
     } catch (err: any) {
+      if (isAbortError(err) || controller.signal.aborted) return;
       console.error('Error calculando sector PMP:', err);
       const msg =
         err?.response?.data?.detail ||
@@ -503,6 +529,10 @@ export const createTopologySlice = (set: StoreSet, get: StoreGet): TopologySlice
         loadingProfile: curr.topologyMode === 'PMP' ? false : curr.loadingProfile,
         profileError: curr.topologyMode === 'PMP' ? msg : curr.profileError,
       }));
+    } finally {
+      if (activePmpController === controller) {
+        activePmpController = null;
+      }
     }
   },
 });

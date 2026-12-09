@@ -73,5 +73,26 @@ def init_db() -> None:
                             )
                         )
                     conn.commit()
+            if engine.dialect.name in ("mysql", "mariadb"):
+                proj_indexes = {idx["name"]: idx for idx in inspector.get_indexes("projects")}
+                proj_uniques = {
+                    uc.get("name") for uc in inspector.get_unique_constraints("projects")
+                }
+                with engine.connect() as conn:
+                    name_idx = proj_indexes.get("ix_projects_nombre")
+                    if name_idx and name_idx.get("unique"):
+                        conn.execute(text("ALTER TABLE projects DROP INDEX ix_projects_nombre;"))
+                        conn.execute(text("CREATE INDEX ix_projects_nombre ON projects (nombre);"))
+                    if (
+                        "uq_projects_user_nombre" not in proj_uniques
+                        and "uq_projects_user_nombre" not in proj_indexes
+                    ):
+                        conn.execute(
+                            text(
+                                "ALTER TABLE projects ADD CONSTRAINT uq_projects_user_nombre "
+                                "UNIQUE (user_id, nombre);"
+                            )
+                        )
+                    conn.commit()
     except Exception:
         pass

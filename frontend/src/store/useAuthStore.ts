@@ -7,6 +7,9 @@ import {
   setCoreAccountPassword,
 } from '../services/api';
 import { buildPortalLoginRedirectUrl } from '../config/suiteConfig';
+import { useLinkStore } from './useLinkStore';
+import { resolveWorkspaceUserScope } from './persistence/workspaceStorageAdapter';
+import { reattachDetachedProfile } from '../utils/workspaceTabSync';
 
 interface AuthState {
   user: AuthUser | null;
@@ -22,6 +25,7 @@ interface AuthState {
   mandatoryPasswordSetup: boolean;
 
   initializeAuth: () => Promise<void>;
+  reconcileSsoSession: () => Promise<void>;
   savePassword: (
     password: string,
     confirmPassword: string,
@@ -51,6 +55,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
     try {
       const session = await fetchCoreSsoSession();
+      const userScope = resolveWorkspaceUserScope(session.user);
+      if (!userScope) {
+        throw new Error('Identidad SSO inválida sin identificador de usuario.');
+      }
+      await useLinkStore.getState().activateWorkspaceForUser(userScope);
       set({
         user: session.user,
         permissions: session.permissions,
@@ -61,11 +70,49 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         mandatoryPasswordSetup: false,
       });
     } catch {
+      useLinkStore.getState().deactivateWorkspaceSession();
       set({
         user: null,
         permissions: [],
         isAuthenticated: false,
         initializing: false,
+        authError: null,
+        isPasswordModalOpen: false,
+        mandatoryPasswordSetup: false,
+      });
+    }
+  },
+
+  // Detecta en vivo si el usuario cambió de cuenta o cerró sesión en otra pestaña del Portal SSO.
+  reconcileSsoSession: async () => {
+    if (get().initializing) return;
+
+    try {
+      const session = await fetchCoreSsoSession();
+      const nextScope = resolveWorkspaceUserScope(session.user);
+      if (!nextScope) {
+        throw new Error('Identidad SSO inválida.');
+      }
+
+      const currentScope = resolveWorkspaceUserScope(get().user);
+      if (currentScope !== nextScope) {
+        reattachDetachedProfile();
+        await useLinkStore.getState().activateWorkspaceForUser(nextScope);
+      }
+
+      set({
+        user: session.user,
+        permissions: session.permissions,
+        isAuthenticated: true,
+        authError: null,
+      });
+    } catch {
+      reattachDetachedProfile();
+      useLinkStore.getState().deactivateWorkspaceSession();
+      set({
+        user: null,
+        permissions: [],
+        isAuthenticated: false,
         authError: null,
         isPasswordModalOpen: false,
         mandatoryPasswordSetup: false,
@@ -115,6 +162,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       // Continuar limpieza local y redirección aunque falle la red
     } finally {
       localStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
+      reattachDetachedProfile();
+      useLinkStore.getState().deactivateWorkspaceSession();
       set({
         user: null,
         permissions: [],

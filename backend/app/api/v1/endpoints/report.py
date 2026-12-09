@@ -13,6 +13,10 @@ from app.core.security import require_permission
 from app.domain.permissions import RADIO_MODULE_ACCESS, RADIO_REPORTS_EXPORT
 from app.infrastructure.database.models.antenna import Antenna
 from app.infrastructure.database.models.radio import Radio
+from app.infrastructure.repositories.catalog_cache import (
+    get_cached_antenna_by_id,
+    get_cached_radio_by_id,
+)
 from app.api.v1.schemas.report import (
     BOMItemSchema,
     ChainDefaultBOMRequest,
@@ -51,15 +55,15 @@ def get_default_bom(
     session: Session = Depends(get_session),
 ) -> List[BOMItemSchema]:
     """Devuelve la Lista de Materiales (BOM) sugerida para logística y compras."""
-    radio_a: Optional[Radio] = session.get(Radio, request.radio_a_id) if request.radio_a_id else None
+    radio_a: Optional[Radio] = get_cached_radio_by_id(session, request.radio_a_id) if request.radio_a_id else None
     radio_b: Optional[Radio] = (
-        session.get(Radio, request.radio_b_id)
+        get_cached_radio_by_id(session, request.radio_b_id)
         if (not request.symmetric and request.radio_b_id)
         else radio_a
     )
-    antenna_a: Optional[Antenna] = session.get(Antenna, request.antenna_a_id) if request.antenna_a_id else None
+    antenna_a: Optional[Antenna] = get_cached_antenna_by_id(session, request.antenna_a_id) if request.antenna_a_id else None
     antenna_b: Optional[Antenna] = (
-        session.get(Antenna, request.antenna_b_id)
+        get_cached_antenna_by_id(session, request.antenna_b_id)
         if (not request.symmetric and request.antenna_b_id)
         else antenna_a
     )
@@ -134,15 +138,15 @@ def create_link_kmz_3d(
     session: Session = Depends(get_session),
 ) -> Response:
     """Genera el archivo .kmz 3D para visualización interactiva en Google Earth Pro y Google Earth Web."""
-    radio_a: Optional[Radio] = session.get(Radio, request.radio_a_id) if request.radio_a_id else None
+    radio_a: Optional[Radio] = get_cached_radio_by_id(session, request.radio_a_id) if request.radio_a_id else None
     radio_b: Optional[Radio] = (
-        session.get(Radio, request.radio_b_id)
+        get_cached_radio_by_id(session, request.radio_b_id)
         if (not request.symmetric and request.radio_b_id)
         else radio_a
     )
-    antenna_a: Optional[Antenna] = session.get(Antenna, request.antenna_a_id) if request.antenna_a_id else None
+    antenna_a: Optional[Antenna] = get_cached_antenna_by_id(session, request.antenna_a_id) if request.antenna_a_id else None
     antenna_b: Optional[Antenna] = (
-        session.get(Antenna, request.antenna_b_id)
+        get_cached_antenna_by_id(session, request.antenna_b_id)
         if (not request.symmetric and request.antenna_b_id)
         else antenna_a
     )

@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { useLinkStore } from '../store/useLinkStore';
 import { LinkStoreState } from '../store/types/linkStoreTypes';
+import { getActiveWorkspaceUserScope } from '../store/persistence/workspaceStorageAdapter';
 
 export type DetachedWorkspaceMode = 'profile' | 'map';
 
@@ -8,6 +9,10 @@ const CHANNEL_NAME = 'anslinks_workspace_sync';
 const STORAGE_SYNC_KEY = 'anslinks_workspace_sync_msg';
 const DEFAULT_SYNC_TIMEOUT_MS = 450;
 const MAX_SEEN_IDS = 60;
+
+const buildScopedChannelName = (userScope: string): string => `${CHANNEL_NAME}::${userScope}`;
+const buildScopedStorageSyncKey = (userScope: string): string =>
+  `${STORAGE_SYNC_KEY}::${userScope}`;
 
 // Claves críticas del estado sincronizadas entre pestañas sin disparar recálculos HTTP redundantes.
 const SYNCED_STATE_KEYS = [
@@ -54,6 +59,7 @@ type SyncedStatePayload = Pick<LinkStoreState, SyncedStateKey>;
 interface WorkspaceSyncMessage {
   id: string;
   senderId: string;
+  userScope: string;
   type: 'REQUEST_SYNC' | 'STATE_SYNC' | 'DETACHED_OPENED' | 'DETACHED_CLOSED';
   mode?: DetachedWorkspaceMode;
   payload?: SyncedStatePayload;
@@ -61,6 +67,7 @@ interface WorkspaceSyncMessage {
 
 export interface InitWorkspaceTabSyncOptions {
   isDetached: boolean;
+  userScope: string;
   onInitialSyncTimeout?: () => void;
   timeoutMs?: number;
 }
@@ -143,15 +150,18 @@ const emitOneShotSyncSignal = (
   mode: DetachedWorkspaceMode
 ) => {
   if (typeof window === 'undefined') return;
+  const userScope = getActiveWorkspaceUserScope();
+  if (!userScope) return;
   const message: WorkspaceSyncMessage = {
     id: createUniqueId(),
     senderId: TAB_ID,
+    userScope,
     type,
     mode,
   };
   if (typeof BroadcastChannel !== 'undefined') {
     try {
-      const channel = new BroadcastChannel(CHANNEL_NAME);
+      const channel = new BroadcastChannel(buildScopedChannelName(userScope));
       channel.postMessage(message);
       channel.close();
       return;
@@ -160,7 +170,7 @@ const emitOneShotSyncSignal = (
     }
   }
   try {
-    window.localStorage.setItem(STORAGE_SYNC_KEY, JSON.stringify(message));
+    window.localStorage.setItem(buildScopedStorageSyncKey(userScope), JSON.stringify(message));
   } catch {
     // Ignora restricciones de storage.
   }
@@ -255,7 +265,13 @@ const parseStorageMessage = (rawValue: string | null): WorkspaceSyncMessage | nu
   if (!rawValue) return null;
   try {
     const parsed = JSON.parse(rawValue) as Partial<WorkspaceSyncMessage>;
-    if (!parsed || typeof parsed.id !== 'string' || typeof parsed.senderId !== 'string') {
+    if (
+      !parsed ||
+      typeof parsed.id !== 'string' ||
+      typeof parsed.senderId !== 'string' ||
+      typeof parsed.userScope !== 'string' ||
+      !parsed.userScope
+    ) {
       return null;
     }
     if (
@@ -277,9 +293,13 @@ const parseStorageMessage = (rawValue: string | null): WorkspaceSyncMessage | nu
  * usando BroadcastChannel y localStorage (`storage` event) como respaldo.
  */
 export function initWorkspaceTabSync(options: InitWorkspaceTabSyncOptions): () => void {
-  if (typeof window === 'undefined') {
+  if (typeof window === 'undefined' || !options.userScope) {
     return () => undefined;
   }
+
+  const scopedUser = options.userScope.trim().toLowerCase();
+  const scopedChannelName = buildScopedChannelName(scopedUser);
+  const scopedStorageKey = buildScopedStorageSyncKey(scopedUser);
 
   let isSyncingFromRemote = false;
   let hasReceivedInitialSync = false;
@@ -299,7 +319,7 @@ export function initWorkspaceTabSync(options: InitWorkspaceTabSyncOptions): () =
   let channel: BroadcastChannel | null = null;
   if (typeof BroadcastChannel !== 'undefined') {
     try {
-      channel = new BroadcastChannel(CHANNEL_NAME);
+      channel = new BroadcastChannel(scopedChannelName);
     } catch {
       channel = null;
     }
@@ -313,6 +333,7 @@ export function initWorkspaceTabSync(options: InitWorkspaceTabSyncOptions): () =
     const message: WorkspaceSyncMessage = {
       id: createUniqueId(),
       senderId: TAB_ID,
+      userScope: scopedUser,
       type,
       mode,
       payload,
@@ -328,7 +349,7 @@ export function initWorkspaceTabSync(options: InitWorkspaceTabSyncOptions): () =
     }
 
     try {
-      window.localStorage.setItem(STORAGE_SYNC_KEY, JSON.stringify(message));
+      window.localStorage.setItem(scopedStorageKey, JSON.stringify(message));
     } catch {
       // Ignora silenciosamente errores de cuota o acceso restringido a storage.
     }
@@ -342,7 +363,12 @@ export function initWorkspaceTabSync(options: InitWorkspaceTabSyncOptions): () =
   };
 
   const handleIncomingMessage = (msg: WorkspaceSyncMessage | null) => {
-    if (!msg || msg.senderId === TAB_ID || !markMessageSeen(msg.id)) {
+    if (
+      !msg ||
+      msg.senderId === TAB_ID ||
+      msg.userScope !== scopedUser ||
+      !markMessageSeen(msg.id)
+    ) {
       return;
     }
 
@@ -383,7 +409,7 @@ export function initWorkspaceTabSync(options: InitWorkspaceTabSyncOptions): () =
   };
 
   const onStorageEvent = (event: StorageEvent) => {
-    if (event.key !== STORAGE_SYNC_KEY || !event.newValue) return;
+    if (event.key !== scopedStorageKey || !event.newValue) return;
     handleIncomingMessage(parseStorageMessage(event.newValue));
   };
 

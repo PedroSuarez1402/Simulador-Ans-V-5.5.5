@@ -1,4 +1,4 @@
-import type Plotly from 'plotly.js-dist-min';
+import type * as Plotly from 'plotly.js';
 import { ProfilePoint, ManualObstacle, TerrainExtensionPoint, SiteConfig } from '../../../types';
 
 /** Desplazamiento en píxeles (respecto a la punta de la antena) de una etiqueta de sitio arrastrable. */

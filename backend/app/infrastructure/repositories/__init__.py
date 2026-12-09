@@ -4,5 +4,10 @@ from app.infrastructure.repositories.equipment_repository import (
     EquipmentRepository,
     SQLModelEquipmentRepository,
 )
+from app.infrastructure.repositories.project_repository import SQLModelProjectRepository
 
-__all__ = ["EquipmentRepository", "SQLModelEquipmentRepository"]
+__all__ = [
+    "EquipmentRepository",
+    "SQLModelEquipmentRepository",
+    "SQLModelProjectRepository",
+]

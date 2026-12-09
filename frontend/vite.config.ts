@@ -10,6 +10,38 @@ export default defineConfig(({ mode }) => {
   return {
     base: normalizedBase,
     plugins: [react()],
+    optimizeDeps: {
+      include: ['plotly.js-basic-dist-min', 'react-plotly.js/factory'],
+    },
+    build: {
+      rollupOptions: {
+        output: {
+          manualChunks(id: string) {
+            if (!id.includes('node_modules')) return undefined;
+            if (id.includes('plotly.js') || id.includes('react-plotly.js')) {
+              return 'vendor-plotly';
+            }
+            if (id.includes('leaflet') || id.includes('react-leaflet')) {
+              return 'vendor-leaflet';
+            }
+            if (id.includes('lucide-react')) {
+              return 'vendor-icons';
+            }
+            if (
+              id.includes('node_modules/react/') ||
+              id.includes('node_modules/react-dom/') ||
+              id.includes('node_modules/zustand/') ||
+              id.includes('node_modules\\react\\') ||
+              id.includes('node_modules\\react-dom\\') ||
+              id.includes('node_modules\\zustand\\')
+            ) {
+              return 'vendor-react';
+            }
+            return undefined;
+          },
+        },
+      },
+    },
     server: {
       port: 5173,
       proxy: {

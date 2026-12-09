@@ -2,6 +2,7 @@
 
 from datetime import datetime, timezone
 from typing import Optional
+from sqlalchemy import UniqueConstraint
 from sqlmodel import Field, Relationship, SQLModel
 from app.infrastructure.database.models.antenna import Antenna
 from app.infrastructure.database.models.radio import Radio
@@ -17,9 +18,9 @@ class ProjectBase(SQLModel):
 
     nombre: str = Field(
         index=True,
-        unique=True,
+        unique=False,
         max_length=150,
-        description="Nombre descriptivo único del proyecto o radioenlace PTP",
+        description="Nombre descriptivo del proyecto o radioenlace PTP (único por propietario)",
     )
     descripcion: Optional[str] = Field(
         default=None,
@@ -123,6 +124,9 @@ class Project(ProjectBase, table=True):
     """Entidad de base de datos para la tabla 'projects'."""
 
     __tablename__ = "projects"
+    __table_args__ = (
+        UniqueConstraint("user_id", "nombre", name="uq_projects_user_nombre"),
+    )
 
     id: Optional[int] = Field(default=None, primary_key=True)
     created_at: datetime = Field(default_factory=get_utc_now)

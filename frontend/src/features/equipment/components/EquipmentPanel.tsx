@@ -1,10 +1,13 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import { Check, Table2, Zap } from 'lucide-react';
 import { Badge, Button } from '../../../components/ui';
 import { useEquipmentPanel } from '../hooks/useEquipmentPanel';
 import { EquipmentSelectors } from './EquipmentSelectors';
 import { EquipmentBudgetSummary } from './EquipmentBudgetSummary';
-import { EquipmentMcsModal } from './EquipmentMcsModal';
+
+const EquipmentMcsModal = lazy(() =>
+  import('./EquipmentMcsModal').then((m) => ({ default: m.EquipmentMcsModal }))
+);
 
 // Panel principal de configuración de radios, antenas y presupuesto de enlace RF
 export const EquipmentPanel: React.FC = () => {
@@ -170,16 +173,20 @@ export const EquipmentPanel: React.FC = () => {
         />
       </div>
 
-      <EquipmentMcsModal
-        isOpen={showMcsModal}
-        onClose={() => setShowMcsModal(false)}
-        radioA={radioA}
-        channelMhz={channelMhz}
-        budget={budget}
-        mcsRows={mcsRows}
-        selectedMcsMode={selectedMcsMode}
-        onSelectMcsMode={selectMcsMode}
-      />
+      {showMcsModal && (
+        <Suspense fallback={null}>
+          <EquipmentMcsModal
+            isOpen={showMcsModal}
+            onClose={() => setShowMcsModal(false)}
+            radioA={radioA}
+            channelMhz={channelMhz}
+            budget={budget}
+            mcsRows={mcsRows}
+            selectedMcsMode={selectedMcsMode}
+            onSelectMcsMode={selectMcsMode}
+          />
+        </Suspense>
+      )}
     </div>
   );
 };

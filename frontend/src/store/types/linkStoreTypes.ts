@@ -175,13 +175,21 @@ export interface ProjectSlice {
   ) => void;
 }
 
+// Definición del ciclo de vida aislado por usuario del espacio de trabajo.
+export interface WorkspaceSessionSlice {
+  activeWorkspaceScope: string | null;
+  activateWorkspaceForUser: (userScope: string) => Promise<void>;
+  deactivateWorkspaceSession: () => void;
+}
+
 // Estado global integrado que unifica todas las rebanadas (slices) del store.
 export type LinkStoreState = TopologySlice &
   SiteSlice &
   EquipmentSlice &
   CalculationSlice &
   ObstacleSlice &
-  ProjectSlice;
+  ProjectSlice &
+  WorkspaceSessionSlice;
 
 // Función de mutación de estado compatible con Zustand para los slices.
 export type StoreSet = StoreApi<LinkStoreState>['setState'];

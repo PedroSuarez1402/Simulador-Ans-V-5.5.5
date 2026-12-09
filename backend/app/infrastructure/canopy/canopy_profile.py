@@ -8,17 +8,16 @@ from app.infrastructure.canopy.gee_sampler import sample_canopy_and_buildings_ge
 from app.infrastructure.canopy.osm_client import classify_structure_type
 
 
-def apply_exclusions_and_overrides(
-    distances_km: List[float],
+def _apply_exclusions_array(
+    x: np.ndarray,
     heights: List[float],
     exclusions: Optional[List[Dict[str, Any]]] = None,
     overrides: Optional[List[Dict[str, Any]]] = None,
     point_overrides: Optional[Dict[int, float]] = None,
     sample_indices: Optional[List[int]] = None,
-) -> List[float]:
-    """Aplica exclusiones por tramos kilométricos y sobreescrituras manuales de altura."""
-    x = np.array(distances_km, dtype=float)
-    h = np.array(heights, dtype=float)
+) -> np.ndarray:
+    """Versión vectorizada interna que retorna arreglo numpy sin redondeos por elemento."""
+    h = np.asarray(heights, dtype=np.float64).copy()
 
     if exclusions:
         for ex in exclusions:
@@ -46,14 +45,34 @@ def apply_exclusions_and_overrides(
                 continue
 
     if point_overrides:
-        idx_list = sample_indices if sample_indices is not None else list(range(len(h)))
+        idx_list = sample_indices if sample_indices is not None else range(len(h))
         for pos, s_idx in enumerate(idx_list):
             if int(s_idx) in point_overrides:
                 h[pos] = max(0.0, float(point_overrides[int(s_idx)]))
             elif str(s_idx) in point_overrides:
                 h[pos] = max(0.0, float(point_overrides[str(s_idx)]))  # type: ignore
 
-    return [round(float(val), 2) for val in h]
+    return np.round(h, 2)
+
+
+def apply_exclusions_and_overrides(
+    distances_km: List[float],
+    heights: List[float],
+    exclusions: Optional[List[Dict[str, Any]]] = None,
+    overrides: Optional[List[Dict[str, Any]]] = None,
+    point_overrides: Optional[Dict[int, float]] = None,
+    sample_indices: Optional[List[int]] = None,
+) -> List[float]:
+    """Aplica exclusiones por tramos kilométricos y sobreescrituras manuales de altura."""
+    x = np.asarray(distances_km, dtype=np.float64)
+    return _apply_exclusions_array(
+        x,
+        heights,
+        exclusions=exclusions,
+        overrides=overrides,
+        point_overrides=point_overrides,
+        sample_indices=sample_indices,
+    ).tolist()
 
 
 def _apply_manual_obstacles(
@@ -119,58 +138,82 @@ def compute_combined_canopy_profile(
                 lats, lons, project_id=project_id
             )
 
-    adjusted_canopy = apply_exclusions_and_overrides(
-        dists, auto_canopy, exclusions=exclusions, overrides=overrides,
-        point_overrides=point_overrides, sample_indices=s_indices,
+    x_arr = np.asarray(dists, dtype=np.float64)
+    tree_arr = _apply_exclusions_array(
+        x_arr,
+        auto_canopy,
+        exclusions=exclusions,
+        overrides=overrides,
+        point_overrides=point_overrides,
+        sample_indices=s_indices,
     )
-    adjusted_buildings = apply_exclusions_and_overrides(
-        dists, auto_buildings, exclusions=exclusions, overrides=None,
-        point_overrides=point_building_overrides, sample_indices=s_indices,
+    bldg_arr = _apply_exclusions_array(
+        x_arr,
+        auto_buildings,
+        exclusions=exclusions,
+        overrides=None,
+        point_overrides=point_building_overrides,
+        sample_indices=s_indices,
     )
 
-    x_arr = np.array(dists, dtype=float)
-    elev_arr = np.array(
-        [p.get("elevacion_terreno_m", p.get("elevacion_m", 0.0)) for p in points],
-        dtype=float,
-    )
-    tree_arr = np.array(adjusted_canopy, dtype=float)
-    bldg_arr = np.array(adjusted_buildings, dtype=float)
+    elev_raw = [p.get("elevacion_terreno_m", p.get("elevacion_m", 0.0)) for p in points]
+    elev_arr = np.asarray(elev_raw, dtype=np.float64)
     _apply_manual_obstacles(x_arr, bldg_arr, b_types, manual_obstacles)
 
     total_dist = float(x_arr[-1]) if len(x_arr) > 0 else 0.0
-    d1, d2 = x_arr, np.maximum(total_dist - x_arr, 0.0)
-    bulge_k = (d1 * d2) / (2.0 * EARTH_RADIUS_KM * 1.333) * 1000.0
-    bulge_worst = (d1 * d2) / (2.0 * EARTH_RADIUS_KM * 0.667) * 1000.0
+    d1_d2 = x_arr * np.maximum(total_dist - x_arr, 0.0)
+    bulge_k = d1_d2 / (2.0 * EARTH_RADIUS_KM * 1.333) * 1000.0
+    bulge_worst = d1_d2 / (2.0 * EARTH_RADIUS_KM * 0.667) * 1000.0
+    max_obs = np.maximum(tree_arr, bldg_arr)
 
-    combined_obs_top = elev_arr + bulge_k + np.maximum(tree_arr, bldg_arr)
-    combined_obs_worst = elev_arr + bulge_worst + np.maximum(tree_arr, bldg_arr)
+    combined_obs_top = elev_arr + bulge_k + max_obs
+    combined_obs_worst = elev_arr + bulge_worst + max_obs
+
+    los_arr = np.asarray([p.get("cota_los_m", 0.0) for p in points], dtype=np.float64)
+    fresnel_arr = np.asarray([p.get("fresnel_inferior_m", 0.0) for p in points], dtype=np.float64)
+
+    cota_top_r = np.round(combined_obs_top, 2)
+    cota_worst_r = np.round(combined_obs_worst, 2)
+    margen_los_r = np.round(los_arr - combined_obs_worst, 2)
+    margen_fresnel_r = np.round(fresnel_arr - cota_top_r, 2)
+    margen_despeje_r = np.minimum(margen_los_r, margen_fresnel_r)
+
+    cota_top_list = cota_top_r.tolist()
+    cota_worst_list = cota_worst_r.tolist()
+    margen_los_list = margen_los_r.tolist()
+    margen_fresnel_list = margen_fresnel_r.tolist()
+    margen_despeje_list = margen_despeje_r.tolist()
+    tree_r = np.round(tree_arr, 2).tolist()
+    bldg_r = np.round(bldg_arr, 2).tolist()
+    auto_c_r = np.round(np.asarray(auto_canopy, dtype=np.float64), 2).tolist()
+    auto_b_r = np.round(np.asarray(auto_buildings, dtype=np.float64), 2).tolist()
+    b_pres_r = np.round(np.asarray(b_presences, dtype=np.float64), 3).tolist()
 
     out_points = []
     for idx, p in enumerate(points):
         pt = dict(p)
-        pt["elevacion_terreno_m"] = pt.get("elevacion_terreno_m", pt.get("elevacion_m", 0.0))
-        cota_top = round(float(combined_obs_top[idx]), 2)
-        tree_h = round(float(tree_arr[idx]), 2)
-        bldg_h = round(float(bldg_arr[idx]), 2)
+        pt["elevacion_terreno_m"] = elev_raw[idx]
+        cota_top = cota_top_list[idx]
+        tree_h = tree_r[idx]
+        bldg_h = bldg_r[idx]
+        b_p = b_pres_r[idx]
+        margen_los = margen_los_list[idx]
+        margen_fresnel = margen_fresnel_list[idx]
 
-        pt["altura_arbol_auto_m"] = round(float(auto_canopy[idx]), 2)
+        pt["altura_arbol_auto_m"] = auto_c_r[idx]
         pt["altura_arbol_m"] = tree_h
-        pt["altura_edificio_auto_m"] = round(float(auto_buildings[idx]), 2)
+        pt["altura_edificio_auto_m"] = auto_b_r[idx]
         pt["altura_edificio_m"] = bldg_h
-        pt["presencia_edificio"] = round(float(b_presences[idx]), 3)
+        pt["presencia_edificio"] = b_p
         pt["tipo_estructura"] = (
             b_types[idx]
-            or (classify_structure_type(bldg_h, max(0.5, float(b_presences[idx]))) if bldg_h > 0.5 else None)
+            or (classify_structure_type(bldg_h, max(0.5, b_p)) if bldg_h > 0.5 else None)
         )
         pt["cota_obstruccion_m"] = cota_top
-
-        margen_los = round(float(pt.get("cota_los_m", 0.0)) - float(combined_obs_worst[idx]), 2)
-        margen_fresnel = round(float(pt.get("fresnel_inferior_m", 0.0)) - cota_top, 2)
-
-        pt["cota_los_worst_m"] = round(float(combined_obs_worst[idx]), 2)
+        pt["cota_los_worst_m"] = cota_worst_list[idx]
         pt["margen_los_m"] = margen_los
         pt["margen_fresnel_m"] = margen_fresnel
-        pt["margen_despeje_m"] = min(margen_los, margen_fresnel)
+        pt["margen_despeje_m"] = margen_despeje_list[idx]
         pt["status"] = (
             "🔴 Obstruye LOS"
             if margen_los < 0

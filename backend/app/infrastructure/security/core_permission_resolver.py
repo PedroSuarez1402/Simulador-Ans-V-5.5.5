@@ -1,5 +1,6 @@
 """Resolutor en tiempo real de permisos RBAC contra Redis o `/api/core/auth/me`."""
 
+import hashlib
 import json
 import logging
 import threading
@@ -18,6 +19,13 @@ logger = logging.getLogger(__name__)
 RBAC_INVALIDATION_CHANNEL = "ans:rbac:invalidated"
 HTTP_MICRO_CACHE_TTL_SECONDS = 5.0
 REDIS_LOCAL_CACHE_TTL_SECONDS = 30.0
+MAX_HTTP_ME_CACHE_ENTRIES = 2048
+
+HttpMeCacheKey = Tuple[str, int, str]
+
+
+def _token_fingerprint(raw_token: str) -> str:
+    return hashlib.sha256((raw_token or "").encode("utf-8")).hexdigest()[:16]
 
 
 class CoreAuthSessionError(Exception):
@@ -66,13 +74,14 @@ class CorePermissionResolver:
 
         self._lock = threading.Lock()
         self._redis_role_cache: Dict[int, _RedisRoleCacheEntry] = {}
-        self._http_me_cache: Dict[str, _HttpMeCacheEntry] = {}
-        self._in_flight_me: Dict[str, _InFlightMeSlot] = {}
+        self._http_me_cache: Dict[HttpMeCacheKey, _HttpMeCacheEntry] = {}
+        self._in_flight_me: Dict[HttpMeCacheKey, _InFlightMeSlot] = {}
 
         self._redis_client: Optional[RedisRespClient] = None
         self._redis_available = False
         self._redis_initialized = False
         self._fallback_logged = False
+        self._http_client: Optional[httpx.Client] = None
         self._test_resolver_override: Optional[
             Callable[[CoreSsoClaims, str], ResolvedCoreAccess]
         ] = None
@@ -93,12 +102,24 @@ class CorePermissionResolver:
             self._in_flight_me.clear()
 
     def close(self) -> None:
-        """Cierra conexiones abiertas de Redis Pub/Sub si existen."""
+        """Cierra conexiones abiertas de Redis Pub/Sub y el pool HTTP persistente."""
         with self._lock:
             self._redis_available = False
             if self._redis_client is not None:
                 self._redis_client.close()
                 self._redis_client = None
+            if self._http_client is not None:
+                self._http_client.close()
+                self._http_client = None
+
+    def _get_http_client(self) -> httpx.Client:
+        with self._lock:
+            if self._http_client is None or self._http_client.is_closed:
+                self._http_client = httpx.Client(
+                    timeout=self._timeout_seconds,
+                    limits=httpx.Limits(max_connections=64, max_keepalive_connections=32),
+                )
+            return self._http_client
 
     def resolve_access(self, claims: CoreSsoClaims, raw_token: str) -> ResolvedCoreAccess:
         """Obtiene permisos efectivos y estado activo del usuario autenticado."""
@@ -117,7 +138,7 @@ class CorePermissionResolver:
                     user_status=True,
                 )
 
-        return self._resolve_via_core_me(claims.sub, raw_token)
+        return self._resolve_via_core_me(claims.sub, claims.role_id, raw_token)
 
     def _ensure_redis_initialized(self) -> None:
         with self._lock:
@@ -192,22 +213,25 @@ class CorePermissionResolver:
             self._log_fallback(f"Error leyendo Redis ({exc}); degradando resolución RBAC a /auth/me.")
             return None
 
-    def _resolve_via_core_me(self, core_user_id: str, raw_token: str) -> ResolvedCoreAccess:
+    def _resolve_via_core_me(
+        self, core_user_id: str, role_id: int, raw_token: str
+    ) -> ResolvedCoreAccess:
         now = time.monotonic()
         leader = False
         slot: Optional[_InFlightMeSlot] = None
+        cache_key: HttpMeCacheKey = (core_user_id, int(role_id), _token_fingerprint(raw_token))
 
         with self._lock:
-            cached = self._http_me_cache.get(core_user_id)
+            cached = self._http_me_cache.get(cache_key)
             if cached and cached.expires_at > now:
                 return cached.access
 
-            existing_slot = self._in_flight_me.get(core_user_id)
+            existing_slot = self._in_flight_me.get(cache_key)
             if existing_slot is not None:
                 slot = existing_slot
             else:
                 slot = _InFlightMeSlot()
-                self._in_flight_me[core_user_id] = slot
+                self._in_flight_me[cache_key] = slot
                 leader = True
 
         if not leader:
@@ -219,10 +243,12 @@ class CorePermissionResolver:
             raise CoreAuthSessionError("Timeout esperando resolución de permisos en ans-core.")
 
         try:
-            access = self._fetch_core_me(core_user_id, raw_token)
+            access = self._fetch_core_me(cache_key, raw_token)
             slot.result = access
             with self._lock:
-                self._http_me_cache[core_user_id] = _HttpMeCacheEntry(
+                if len(self._http_me_cache) >= MAX_HTTP_ME_CACHE_ENTRIES:
+                    self._http_me_cache.clear()
+                self._http_me_cache[cache_key] = _HttpMeCacheEntry(
                     access=access,
                     expires_at=time.monotonic() + self._http_cache_ttl,
                 )
@@ -232,22 +258,23 @@ class CorePermissionResolver:
             raise
         finally:
             with self._lock:
-                if self._in_flight_me.get(core_user_id) is slot:
-                    self._in_flight_me.pop(core_user_id, None)
+                if self._in_flight_me.get(cache_key) is slot:
+                    self._in_flight_me.pop(cache_key, None)
             slot.event.set()
 
-    def _fetch_core_me(self, core_user_id: str, raw_token: str) -> ResolvedCoreAccess:
+    def _fetch_core_me(self, cache_key: HttpMeCacheKey, raw_token: str) -> ResolvedCoreAccess:
         endpoint = f"{self._core_api_url}/auth/me"
+        headers = {
+            "Authorization": f"Bearer {raw_token}",
+            "Cookie": f"ans_access_token={raw_token}",
+            "Cache-Control": "no-store",
+        }
         try:
-            with httpx.Client(timeout=self._timeout_seconds) as client:
-                response = client.get(
-                    endpoint,
-                    headers={
-                        "Authorization": f"Bearer {raw_token}",
-                        "Cookie": f"ans_access_token={raw_token}",
-                        "Cache-Control": "no-store",
-                    },
-                )
+            if isinstance(httpx.Client, type):
+                response = self._get_http_client().get(endpoint, headers=headers)
+            else:
+                with httpx.Client(timeout=self._timeout_seconds) as client:
+                    response = client.get(endpoint, headers=headers)
         except Exception as exc:
             raise CoreAuthSessionError(
                 f"No se pudo validar permisos en ans-core ({endpoint}): {exc}"
@@ -255,7 +282,7 @@ class CorePermissionResolver:
 
         if response.status_code == 401:
             with self._lock:
-                self._http_me_cache.pop(core_user_id, None)
+                self._http_me_cache.pop(cache_key, None)
             raise CoreAuthSessionError("Sesión SSO inválida o revocada en ans-core.")
 
         if response.status_code != 200:

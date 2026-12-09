@@ -47,6 +47,18 @@ class ElevationProviderPort(ABC):
         """Retorna la lista de muestras con lat, lon, distancia_km y elevacion_m."""
         raise NotImplementedError
 
+    def is_profile_cached(
+        self,
+        lat_a: float,
+        lon_a: float,
+        lat_b: float,
+        lon_b: float,
+        samples: int = 100,
+        smooth: bool = True,
+    ) -> bool:
+        """Indica si el perfil topográfico ya reside en caché local sin requerir I/O remoto."""
+        return False
+
 
 class CanopyProviderPort(ABC):
     """Puerto abstracto para enriquecimiento de perfiles con arborización y edificios 2.5D."""
@@ -84,4 +96,43 @@ class EquipmentRepositoryPort(ABC):
         symmetric: bool = True,
     ) -> Tuple[Optional[Any], Optional[Any], Optional[Any], Optional[Any]]:
         """Resuelve `(radio_a, radio_b, antenna_a, antenna_b)` respetando simetría de enlace."""
+        raise NotImplementedError
+
+
+class ProjectRepositoryPort(ABC):
+    """Puerto abstracto para persistencia de proyectos estrictamente aislados por propietario."""
+
+    @abstractmethod
+    def list_by_owner(self, owner_user_id: int) -> List[Any]:
+        """Lista únicamente los proyectos cuyo `user_id` coincide con `owner_user_id`."""
+        raise NotImplementedError
+
+    @abstractmethod
+    def get_by_id_for_owner(self, project_id: int, owner_user_id: int) -> Optional[Any]:
+        """Recupera un proyecto solo si pertenece al usuario propietario."""
+        raise NotImplementedError
+
+    @abstractmethod
+    def get_by_name_for_owner(self, nombre: str, owner_user_id: int) -> Optional[Any]:
+        """Busca un proyecto por nombre exclusivamente dentro del ámbito del propietario."""
+        raise NotImplementedError
+
+    @abstractmethod
+    def create_for_owner(self, owner_user_id: int, project_data: Dict[str, Any]) -> Any:
+        """Crea un proyecto forzando la propiedad hacia `owner_user_id`."""
+        raise NotImplementedError
+
+    @abstractmethod
+    def update_for_owner(
+        self,
+        project_id: int,
+        owner_user_id: int,
+        updates: Dict[str, Any],
+    ) -> Optional[Any]:
+        """Actualiza un proyecto únicamente si pertenece a `owner_user_id`."""
+        raise NotImplementedError
+
+    @abstractmethod
+    def delete_for_owner(self, project_id: int, owner_user_id: int) -> bool:
+        """Elimina un proyecto únicamente si pertenece a `owner_user_id`."""
         raise NotImplementedError

@@ -100,8 +100,7 @@ def resolve_antenna_altitudes_amsl(
     return alt_a, alt_b, has_explicit
 
 
-def calculate_itu_p530_multipath(
-    fade_margin_db: float,
+def precompute_itu_p530_context(
     distancia_km: float,
     frecuencia_ghz: float,
     altitud_a_m: float = 657.0,
@@ -110,8 +109,8 @@ def calculate_itu_p530_multipath(
     factor_k: float = 1.333,
     min_req_margin_db: float = 27.28,
     has_explicit_heights: bool = True,
-) -> Tuple[float, float, float, float, float]:
-    """Calcula `(p0_fraction, disponibilidad_pct, margen_req_99_99_db, inclinacion_mrad, h_l_m)` ITU-R P.530-17."""
+) -> Tuple[float, float, float, float]:
+    """Precalcula los factores geográficos constantes de ITU-R P.530-17 por enlace."""
     d = max(0.1, float(distancia_km))
     f = max(0.1, float(frecuencia_ghz))
     h_e = max(0.0, float(altitud_a_m))
@@ -131,17 +130,52 @@ def calculate_itu_p530_multipath(
     else:
         effective_factor = max(raw_factor, 1.0e-7)
 
-    p0_fraction = min(1.0, max(1.0e-6, effective_factor * (10.0 ** (-float(fade_margin_db) / 10.0))))
     margen_req_99_99 = round(10.0 * math.log10(effective_factor / 1.0e-4), 2)
-    disponibilidad_pct = round(min(99.9999, max(0.0, (1.0 - p0_fraction) * 100.0)), 4)
+    return effective_factor, float(margen_req_99_99), round(eps_p_mrad, 3), round(h_l_m, 1)
 
+
+def evaluate_itu_p530_with_context(
+    effective_factor: float,
+    margen_req_99_99: float,
+    eps_p_mrad: float,
+    h_l_m: float,
+    fade_margin_db: float,
+) -> Tuple[float, float, float, float, float]:
+    """Evalúa P0 y disponibilidad ITU-R P.530-17 reutilizando el contexto geográfico precalculado."""
+    p0_fraction = min(1.0, max(1.0e-6, effective_factor * (10.0 ** (-float(fade_margin_db) / 10.0))))
+    disponibilidad_pct = round(min(99.9999, max(0.0, (1.0 - p0_fraction) * 100.0)), 4)
     return (
         float(p0_fraction),
-        round(disponibilidad_pct, 4),
-        float(margen_req_99_99),
-        round(eps_p_mrad, 3),
-        round(h_l_m, 1),
+        disponibilidad_pct,
+        margen_req_99_99,
+        eps_p_mrad,
+        h_l_m,
     )
+
+
+def calculate_itu_p530_multipath(
+    fade_margin_db: float,
+    distancia_km: float,
+    frecuencia_ghz: float,
+    altitud_a_m: float = 657.0,
+    altitud_b_m: float = 335.0,
+    k_geo: float = 3.6e-7,
+    factor_k: float = 1.333,
+    min_req_margin_db: float = 27.28,
+    has_explicit_heights: bool = True,
+) -> Tuple[float, float, float, float, float]:
+    """Calcula `(p0_fraction, disponibilidad_pct, margen_req_99_99_db, inclinacion_mrad, h_l_m)` ITU-R P.530-17."""
+    ctx = precompute_itu_p530_context(
+        distancia_km=distancia_km,
+        frecuencia_ghz=frecuencia_ghz,
+        altitud_a_m=altitud_a_m,
+        altitud_b_m=altitud_b_m,
+        k_geo=k_geo,
+        factor_k=factor_k,
+        min_req_margin_db=min_req_margin_db,
+        has_explicit_heights=has_explicit_heights,
+    )
+    return evaluate_itu_p530_with_context(*ctx, fade_margin_db=fade_margin_db)
 
 
 def classify_rx_level_viability(nivel_rx_dbm: float) -> Tuple[str, str]:

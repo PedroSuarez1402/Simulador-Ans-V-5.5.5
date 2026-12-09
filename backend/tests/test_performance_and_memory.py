@@ -368,3 +368,127 @@ def test_rf_formulas_exactness():
     assert "N" in dms_lat
     dec_lat = format_decimal_cardinal(4.711, is_lat=True)
     assert dec_lat.endswith("N")
+
+
+def test_conditional_thread_pool_skips_threads_on_warm_cache_and_uses_on_cold(monkeypatch):
+    """Multi-Hop y PMP deben evitar ThreadPoolExecutor en caché caliente y usarlo solo si hay >= 2 tramos fríos."""
+    from concurrent.futures import ThreadPoolExecutor as RealThreadPoolExecutor
+    from unittest.mock import patch
+
+    import numpy as np
+    from fastapi.testclient import TestClient
+
+    from app.api.v1.schemas.profile import ChainHopPairSchema, ChainProfileRequest, SiteNodeSchema
+    from app.api.v1.schemas.rf import PmpApInput, PmpBudgetRequest, PmpCpeInput
+    from app.core.responses import ORJSONResponse
+    from app.domain.interfaces import ElevationProviderPort
+    from app.infrastructure.elevation.flyweight_cache import FlyweightElevationAdapter
+    from app.use_cases.elevation_profile.elevation_profile_facade import ElevationProfileFacade
+    from app.use_cases.rf_calculation.link_budget_facade import LinkBudgetFacade
+
+    class _ConfigurableProvider(ElevationProviderPort):
+        def __init__(self, warm: bool) -> None:
+            self.warm = warm
+
+        def is_profile_cached(self, *_args, **_kwargs) -> bool:
+            return self.warm
+
+        def fetch_profile(
+            self,
+            lat_a: float,
+            lon_a: float,
+            lat_b: float,
+            lon_b: float,
+            samples: int = 20,
+            smooth: bool = True,
+        ):
+            return [
+                {
+                    "distancia_km": round(i * 0.5, 4),
+                    "lat": lat_a + i * 0.001,
+                    "lon": lon_a + i * 0.001,
+                    "elevacion_m": 2200.0 + (i % 3) * 2.0,
+                }
+                for i in range(max(2, samples))
+            ]
+
+    sites_3 = [
+        SiteNodeSchema(name="A", lat=4.60, lon=-74.10, height_m=20.0),
+        SiteNodeSchema(name="B", lat=4.65, lon=-74.05, height_m=25.0),
+        SiteNodeSchema(name="C", lat=4.70, lon=-74.00, height_m=20.0),
+    ]
+    chain_req = ChainProfileRequest(
+        sites=sites_3,
+        hops=[
+            ChainHopPairSchema(hop_index=0, site_from=sites_3[0], site_to=sites_3[1]),
+            ChainHopPairSchema(hop_index=1, site_from=sites_3[1], site_to=sites_3[2]),
+        ],
+        samples_per_hop=12,
+    )
+    pmp_req = PmpBudgetRequest(
+        ap=PmpApInput(name="AP", lat=4.60, lon=-74.10, height_m=30.0),
+        cpes=[
+            PmpCpeInput(cpe_id="c1", name="CPE1", lat=4.63, lon=-74.08),
+            PmpCpeInput(cpe_id="c2", name="CPE2", lat=4.66, lon=-74.05),
+        ],
+        samples_per_cpe=12,
+    )
+
+    # 1. Warm PMP -> no debe abrir ThreadPoolExecutor
+    pmp_warm_facade = LinkBudgetFacade(elevation_provider=_ConfigurableProvider(warm=True))
+    with patch(
+        "app.use_cases.rf_calculation.link_budget_facade.ThreadPoolExecutor",
+        side_effect=AssertionError("No debe abrir hilos si el caché está caliente"),
+    ):
+        pmp_res = pmp_warm_facade.execute_pmp(pmp_req)
+        assert pmp_res.total_cpes == 2
+
+    # 2. Cold PMP (>= 2 CPEs fríos) -> sí debe abrir ThreadPoolExecutor
+    pmp_cold_facade = LinkBudgetFacade(elevation_provider=_ConfigurableProvider(warm=False))
+    pool_calls = {"pmp": 0, "chain": 0}
+
+    def _counting_pool(*args, **kwargs):
+        pool_calls["pmp"] += 1
+        return RealThreadPoolExecutor(*args, **kwargs)
+
+    with patch("app.use_cases.rf_calculation.link_budget_facade.ThreadPoolExecutor", side_effect=_counting_pool):
+        pmp_cold_facade.execute_pmp(pmp_req)
+    assert pool_calls["pmp"] == 1
+
+    # 3. Warm Multi-Hop vs Cold Multi-Hop
+    stub = _ConfigurableProvider(warm=True)
+    monkeypatch.setattr(FlyweightElevationAdapter, "fetch_profile", lambda _s, **kw: stub.fetch_profile(**kw))
+    monkeypatch.setattr(FlyweightElevationAdapter, "is_profile_cached", lambda _s, **kw: stub.warm)
+
+    elev_facade = ElevationProfileFacade()
+    with patch(
+        "app.use_cases.elevation_profile.elevation_profile_facade.ThreadPoolExecutor",
+        side_effect=AssertionError("No debe abrir hilos si Multi-Hop ya está en caché"),
+    ):
+        chain_res = elev_facade.execute_chain_profile(chain_req)
+        assert chain_res.total_hops == 2
+
+    stub.warm = False
+
+    def _counting_chain_pool(*args, **kwargs):
+        pool_calls["chain"] += 1
+        return RealThreadPoolExecutor(*args, **kwargs)
+
+    with patch(
+        "app.use_cases.elevation_profile.elevation_profile_facade.ThreadPoolExecutor",
+        side_effect=_counting_chain_pool,
+    ):
+        elev_facade.execute_chain_profile(chain_req)
+    assert pool_calls["chain"] == 1
+
+    # 4. ORJSONResponse soporta claves int, numpy y FastAPI /ping
+    raw_bytes = ORJSONResponse({1: np.float64(12.5), "arr": np.array([1, 2])}).body
+    assert b'"1":12.5' in raw_bytes and b'"arr":[1,2]' in raw_bytes
+
+    from app.main import app
+
+    assert app.router.default_response_class is ORJSONResponse
+    with TestClient(app) as client:
+        ping_res = client.get("/ping")
+        assert ping_res.status_code == 200
+        assert ping_res.json()["status"] == "ok"

@@ -14,7 +14,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlmodel import Session
 
 from app.core.config import settings
-from app.core.database import get_session
+from app.core.database import engine
 from app.infrastructure.database.models.user import User
 from app.infrastructure.security.core_jwt_verifier import (
     SSO_COOKIE_NAME,
@@ -224,9 +224,8 @@ def verify_oauth_state_token(state: str) -> Dict[str, Any]:
 def get_current_sso_context(
     request: Request,
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme),
-    session: Session = Depends(get_session),
 ) -> AuthenticatedSsoContext:
-    """Valida cookie/Bearer RS256 contra `ans-core`, resuelve RBAC y sincroniza usuario local."""
+    """Valida cookie/Bearer RS256 contra `ans-core`, resuelve RBAC y sincroniza usuario local sin retener sesión MySQL."""
     auth_header = (
         f"Bearer {credentials.credentials}"
         if credentials and credentials.credentials
@@ -257,16 +256,32 @@ def get_current_sso_context(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    local_user = _shadow_user_sync.resolve_local_user(
-        session=session,
+    db_key = str(getattr(engine, "url", "default"))
+    local_user = _shadow_user_sync.get_cached_user(
+        db_key=db_key,
         email=claims.email,
         full_name=access.full_name,
         avatar_url=access.avatar_url,
     )
+    if local_user is None:
+        with Session(engine) as session:
+            local_user = _shadow_user_sync.resolve_local_user(
+                session=session,
+                email=claims.email,
+                full_name=access.full_name,
+                avatar_url=access.avatar_url,
+            )
     if local_user.id is None or not local_user.is_active:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Usuario inactivo o no sincronizado en Radio Enlaces.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    if local_user.email.strip().lower() != claims.email.strip().lower():
+        _shadow_user_sync.invalidate_email(claims.email)
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Desajuste de identidad SSO; vuelve a iniciar sesión.",
             headers={"WWW-Authenticate": "Bearer"},
         )
 

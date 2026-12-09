@@ -8,6 +8,11 @@ from app.core.database import get_session
 from app.core.security import require_permission
 from app.domain.permissions import RADIO_CATALOG_MANAGE, RADIO_MODULE_ACCESS
 from app.infrastructure.database.models.radio import Radio
+from app.infrastructure.repositories.catalog_cache import (
+    get_cached_radio_by_id,
+    get_cached_radios,
+    invalidate_radios_cache,
+)
 from app.api.v1.schemas.radio import RadioCreate, RadioRead, RadioUpdate
 
 router = APIRouter()
@@ -27,24 +32,19 @@ def list_radios(
     search: Optional[str] = Query(None, description="Buscar término en fabricante o modelo"),
     session: Session = Depends(get_session),
 ) -> List[Radio]:
-    """Lista todos los radios registrados con filtros opcionales."""
-    statement = select(Radio)
-
+    """Lista todos los radios registrados desde caché en memoria con filtros opcionales."""
+    radios = get_cached_radios(session)
     if fabricante:
-        statement = statement.where(Radio.fabricante.ilike(f"%{fabricante}%"))
-
+        fab_low = fabricante.lower()
+        radios = [r for r in radios if fab_low in (r.fabricante or "").lower()]
     if search:
-        search_term = f"%{search}%"
-        statement = statement.where(
-            or_(
-                Radio.fabricante.ilike(search_term),
-                Radio.modelo.ilike(search_term),
-            )
-        )
-
-    statement = statement.offset(skip).limit(limit)
-    radios = session.exec(statement).all()
-    return list(radios)
+        term = search.lower()
+        radios = [
+            r
+            for r in radios
+            if term in (r.fabricante or "").lower() or term in (r.modelo or "").lower()
+        ]
+    return radios[skip : skip + limit]
 
 
 @router.post(
@@ -72,6 +72,7 @@ def create_radio(
     session.add(db_radio)
     session.commit()
     session.refresh(db_radio)
+    invalidate_radios_cache()
     return db_radio
 
 
@@ -87,7 +88,7 @@ def get_radio(
     session: Session = Depends(get_session),
 ) -> Radio:
     """Busca y retorna un radio por su ID."""
-    db_radio = session.get(Radio, radio_id)
+    db_radio = get_cached_radio_by_id(session, radio_id)
     if not db_radio:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -142,6 +143,7 @@ def update_radio(
     session.add(db_radio)
     session.commit()
     session.refresh(db_radio)
+    invalidate_radios_cache()
     return db_radio
 
 
@@ -166,6 +168,7 @@ def delete_radio(
 
     session.delete(db_radio)
     session.commit()
+    invalidate_radios_cache()
     return {
         "status": "ok",
         "message": f"Radio '{db_radio.modelo}' (ID {radio_id}) eliminado exitosamente.",

@@ -18,14 +18,28 @@ import {
   normalizePtpGraph,
   recalculateProfileHeights,
 } from './helpers/linkStoreHelpers';
-import { createTopologySlice } from './slices/topologySlice';
+import { buildBlankWorkspacePatch } from './helpers/workspaceResetHelper';
+import {
+  getActiveWorkspaceUserScope,
+  pauseWorkspaceWrites,
+  setActiveWorkspaceUserScope,
+  workspaceStorageAdapter,
+} from './persistence/workspaceStorageAdapter';
+import { createTopologySlice, abortActivePmpRequest } from './slices/topologySlice';
 import { createSiteSlice } from './slices/siteSlice';
 import { createEquipmentSlice } from './slices/equipmentSlice';
-import { createCalculationSlice } from './slices/calculationSlice';
+import { createCalculationSlice, abortActiveCalculationRequests } from './slices/calculationSlice';
+import { abortActiveChainRequest } from './helpers/chainCalculationRunner';
 import { createObstacleSlice } from './slices/obstacleSlice';
 import { createProjectSlice } from './slices/projectSlice';
 
-// Store global consolidado con persistencia local y composición modular por slices.
+const abortAllPendingCalculations = (): void => {
+  abortActiveCalculationRequests();
+  abortActiveChainRequest();
+  abortActivePmpRequest();
+};
+
+// Store global consolidado con persistencia local aislada por usuario SSO y composición modular por slices.
 export const useLinkStore = create<LinkStoreState>()(
   persist(
     (set, get) => ({
@@ -35,10 +49,56 @@ export const useLinkStore = create<LinkStoreState>()(
       ...createCalculationSlice(set, get),
       ...createObstacleSlice(set, get),
       ...createProjectSlice(set, get),
+
+      activeWorkspaceScope: null,
+
+      // Activa el ámbito local del usuario autenticado cargando exclusivamente su borrador.
+      activateWorkspaceForUser: async (rawScope: string) => {
+        const userScope = rawScope.trim().toLowerCase();
+        if (!userScope) return;
+        if (
+          get().activeWorkspaceScope === userScope &&
+          getActiveWorkspaceUserScope() === userScope
+        ) {
+          return;
+        }
+
+        abortAllPendingCalculations();
+        pauseWorkspaceWrites(true);
+        setActiveWorkspaceUserScope(null);
+
+        try {
+          set({
+            ...buildBlankWorkspacePatch(get().radios, get().antennas),
+            activeWorkspaceScope: null,
+          });
+          setActiveWorkspaceUserScope(userScope);
+          await useLinkStore.persist.rehydrate();
+          set({ activeWorkspaceScope: userScope });
+        } finally {
+          pauseWorkspaceWrites(false);
+        }
+      },
+
+      // Limpia el lienzo en memoria al cerrar sesión sin borrar los borradores guardados de otros usuarios.
+      deactivateWorkspaceSession: () => {
+        abortAllPendingCalculations();
+        pauseWorkspaceWrites(true);
+        setActiveWorkspaceUserScope(null);
+        try {
+          set({
+            ...buildBlankWorkspacePatch(get().radios, get().antennas),
+            activeWorkspaceScope: null,
+          });
+        } finally {
+          pauseWorkspaceWrites(false);
+        }
+      },
     }),
     {
       name: LINK_WORKSPACE_STORAGE_KEY,
-      storage: createJSONStorage(() => localStorage),
+      skipHydration: true,
+      storage: createJSONStorage(() => workspaceStorageAdapter),
       // Filtra las propiedades persistibles para evitar guardar estados temporales de carga.
       partialize: (state) => ({
         topologyMode: state.topologyMode,

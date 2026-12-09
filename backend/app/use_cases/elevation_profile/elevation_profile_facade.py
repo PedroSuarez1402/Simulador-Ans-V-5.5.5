@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import List
+from concurrent.futures import ThreadPoolExecutor
+from typing import Any, List, Tuple
 
 from app.api.v1.schemas.profile import (
     ChainHopProfileResponse,
@@ -44,7 +45,11 @@ class ElevationProfileFacade:
             else [(i, sites[i], sites[i + 1], None, None) for i in range(len(sites) - 1)]
         )
 
-        for hop_idx, site_from, site_to, hop_freq, hop_k in hop_pairs:
+        provider = FlyweightElevationAdapter(provider=request.provider or "Auto")
+        link_facade = LinkBudgetFacade(elevation_provider=provider)
+
+        def _calc_hop(hop_tuple: Tuple[int, Any, Any, Any, Any]) -> ChainHopProfileResponse:
+            hop_idx, site_from, site_to, hop_freq, hop_k = hop_tuple
             hop_req = ProfileRequest(
                 lat_a=site_from.lat,
                 lon_a=site_from.lon,
@@ -58,8 +63,34 @@ class ElevationProfileFacade:
                 provider=request.provider,
                 suavizado=request.suavizado,
             )
+            hop_profile = link_facade.execute_profile(hop_req)
+            return ChainHopProfileResponse(
+                hop_index=hop_idx,
+                site_from=site_from,
+                site_to=site_to,
+                profile=hop_profile,
+            )
 
-            hop_profile = self.execute_profile(hop_req)
+        cold_count = sum(
+            1
+            for _, site_from, site_to, _, _ in hop_pairs
+            if not provider.is_profile_cached(
+                lat_a=site_from.lat,
+                lon_a=site_from.lon,
+                lat_b=site_to.lat,
+                lon_b=site_to.lon,
+                samples=request.samples_per_hop,
+                smooth=request.suavizado,
+            )
+        )
+        if cold_count > 1:
+            with ThreadPoolExecutor(max_workers=min(6, cold_count)) as pool:
+                hop_responses = list(pool.map(_calc_hop, hop_pairs))
+        else:
+            hop_responses = [_calc_hop(hop) for hop in hop_pairs]
+
+        for h_resp in hop_responses:
+            hop_profile = h_resp.profile
             total_dist_km += hop_profile.distancia_total_km
 
             clearance = hop_profile.resumen_despeje.get("despeje_minimo_terreno_m", 0.0)
@@ -71,15 +102,6 @@ class ElevationProfileFacade:
                 any_obstructed = True
             elif any(p.status.startswith("🟠") for p in hop_profile.puntos):
                 any_fresnel_warn = True
-
-            hop_responses.append(
-                ChainHopProfileResponse(
-                    hop_index=hop_idx,
-                    site_from=site_from,
-                    site_to=site_to,
-                    profile=hop_profile,
-                )
-            )
 
         if any_obstructed:
             estado_global = "OBSTRUIDO POR TERRENO"

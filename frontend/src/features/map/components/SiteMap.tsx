@@ -1,5 +1,5 @@
 import React from 'react';
-import { MapContainer } from 'react-leaflet';
+import { MapContainer, ZoomControl } from 'react-leaflet';
 import { ResizableContainer } from '../../../components/ui';
 import { getDetachedWorkspaceMode } from '../../../utils/workspaceTabSync';
 import { useSiteMap } from '../hooks/useSiteMap';
@@ -91,7 +91,9 @@ export const SiteMap: React.FC<SiteMapProps> = ({
         zoom={validPositions.length > 0 ? 12 : DEFAULT_COLOMBIA_ZOOM}
         style={{ width: '100%', height: '100%' }}
         scrollWheelZoom={true}
+        zoomControl={false}
       >
+        <ZoomControl position="bottomright" />
         <LeafletResizer />
         <MapBaseLayers />
         <MapViewportController validPositions={validPositions} />

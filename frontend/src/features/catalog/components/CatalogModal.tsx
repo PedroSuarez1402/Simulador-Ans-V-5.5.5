@@ -1,5 +1,5 @@
 import React from 'react';
-import { AntennaFormData, RadioFormData, UhpVariantPreset } from './catalogConstants';
+import { AntennaFormData, RadioFormData } from './catalogConstants';
 import { RadioFormFields } from './RadioFormFields';
 import { AntennaFormFields } from './AntennaFormFields';
 import { Button, Modal } from '../../../components/ui';
@@ -15,8 +15,6 @@ export interface CatalogModalProps {
   setAntennaForm: React.Dispatch<React.SetStateAction<AntennaFormData>>;
   onSaveManual: (e: React.FormEvent) => void;
   onClose: () => void;
-  onApplyUhp6500Variant: (v: UhpVariantPreset) => void;
-  onRegisterAllUhp6500Variants: () => void;
 }
 
 export const CatalogModal: React.FC<CatalogModalProps> = ({
@@ -30,8 +28,6 @@ export const CatalogModal: React.FC<CatalogModalProps> = ({
   setAntennaForm,
   onSaveManual,
   onClose,
-  onApplyUhp6500Variant,
-  onRegisterAllUhp6500Variants,
 }) => {
   const modalTitle = `${editingId !== null ? '✏️ Editar' : '➕ Registrar'} ${
     activeTab === 'radios' ? 'Equipo de Radio' : 'Antena Directiva'
@@ -46,9 +42,6 @@ export const CatalogModal: React.FC<CatalogModalProps> = ({
           <AntennaFormFields
             antennaForm={antennaForm}
             setAntennaForm={setAntennaForm}
-            onApplyUhp6500Variant={onApplyUhp6500Variant}
-            onRegisterAllUhp6500Variants={onRegisterAllUhp6500Variants}
-            busy={busy}
           />
         )}
 

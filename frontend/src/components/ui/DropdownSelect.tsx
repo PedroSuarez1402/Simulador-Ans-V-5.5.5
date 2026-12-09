@@ -16,6 +16,7 @@ export interface DropdownSelectProps<T extends string | number> {
   placeholder?: string;
   headerLabel?: string;
   renderValue?: (selected: DropdownOption<T> | undefined) => React.ReactNode;
+  className?: string;
   triggerClassName?: string;
   menuClassName?: string;
   ariaLabel?: string;
@@ -33,6 +34,7 @@ export function DropdownSelect<T extends string | number>({
   placeholder = 'Seleccionar...',
   headerLabel,
   renderValue,
+  className = '',
   triggerClassName = '',
   menuClassName = '',
   ariaLabel,
@@ -67,7 +69,7 @@ export function DropdownSelect<T extends string | number>({
   const selectedOption = options.find((opt) => opt.value === value);
 
   return (
-    <div className="relative" ref={containerRef}>
+    <div className={`relative min-w-0 ${className}`.trim()} ref={containerRef}>
       <button
         type="button"
         aria-label={ariaLabel}
@@ -75,7 +77,7 @@ export function DropdownSelect<T extends string | number>({
         aria-expanded={open}
         title={title}
         onClick={() => setOpen((prev) => !prev)}
-        className={`inline-flex items-center justify-between gap-2 h-7 px-2.5 rounded-lg border text-xs transition-all cursor-pointer select-none ${
+        className={`flex w-full max-w-full items-center justify-between gap-1.5 h-7 px-2 rounded-lg border text-xs transition-all cursor-pointer select-none ${
           open
             ? 'bg-white dark:bg-slate-900 border-blue-500 dark:border-sky-500 ring-2 ring-blue-500/20 dark:ring-sky-500/20 text-slate-900 dark:text-white'
             : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-700 hover:border-slate-400 dark:hover:border-slate-600 text-slate-800 dark:text-slate-100 shadow-2xs'

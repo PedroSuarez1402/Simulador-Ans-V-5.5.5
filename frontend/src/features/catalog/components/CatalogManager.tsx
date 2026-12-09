@@ -51,8 +51,6 @@ export const CatalogManager: React.FC = () => {
     handleOpenEditRadio,
     handleOpenNewAntenna,
     handleOpenEditAntenna,
-    handleApplyUhp6500Variant,
-    handleRegisterAllUhp6500Variants,
     handleSaveManual,
     handleDelete,
     handlePdfUpload,
@@ -176,8 +174,6 @@ export const CatalogManager: React.FC = () => {
           setAntennaForm={setAntennaForm}
           onSaveManual={handleSaveManual}
           onClose={() => setShowModal(false)}
-          onApplyUhp6500Variant={handleApplyUhp6500Variant}
-          onRegisterAllUhp6500Variants={handleRegisterAllUhp6500Variants}
         />
       )}
     </div>

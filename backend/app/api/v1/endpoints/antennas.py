@@ -8,6 +8,11 @@ from app.core.database import get_session
 from app.core.security import require_permission
 from app.domain.permissions import RADIO_CATALOG_MANAGE, RADIO_MODULE_ACCESS
 from app.infrastructure.database.models.antenna import Antenna
+from app.infrastructure.repositories.catalog_cache import (
+    get_cached_antenna_by_id,
+    get_cached_antennas,
+    invalidate_antennas_cache,
+)
 from app.api.v1.schemas.antenna import AntennaCreate, AntennaRead, AntennaUpdate
 
 router = APIRouter()
@@ -28,27 +33,21 @@ def list_antennas(
     search: Optional[str] = Query(None, description="Buscar término en fabricante o modelo"),
     session: Session = Depends(get_session),
 ) -> List[Antenna]:
-    """Lista todas las antenas registradas con filtros opcionales."""
-    statement = select(Antenna)
-
+    """Lista todas las antenas registradas desde caché en memoria con filtros opcionales."""
+    antennas = get_cached_antennas(session)
     if fabricante:
-        statement = statement.where(Antenna.fabricante.ilike(f"%{fabricante}%"))
-
+        fab_low = fabricante.lower()
+        antennas = [a for a in antennas if fab_low in (a.fabricante or "").lower()]
     if ganancia_min_dbi is not None:
-        statement = statement.where(Antenna.ganancia_dbi >= ganancia_min_dbi)
-
+        antennas = [a for a in antennas if a.ganancia_dbi >= ganancia_min_dbi]
     if search:
-        search_term = f"%{search}%"
-        statement = statement.where(
-            or_(
-                Antenna.fabricante.ilike(search_term),
-                Antenna.modelo.ilike(search_term),
-            )
-        )
-
-    statement = statement.offset(skip).limit(limit)
-    antennas = session.exec(statement).all()
-    return list(antennas)
+        term = search.lower()
+        antennas = [
+            a
+            for a in antennas
+            if term in (a.fabricante or "").lower() or term in (a.modelo or "").lower()
+        ]
+    return antennas[skip : skip + limit]
 
 
 @router.post(
@@ -75,6 +74,7 @@ def create_antenna(
     session.add(db_antenna)
     session.commit()
     session.refresh(db_antenna)
+    invalidate_antennas_cache()
     return db_antenna
 
 
@@ -90,7 +90,7 @@ def get_antenna(
     session: Session = Depends(get_session),
 ) -> Antenna:
     """Busca y retorna una antena por su ID."""
-    db_antenna = session.get(Antenna, antenna_id)
+    db_antenna = get_cached_antenna_by_id(session, antenna_id)
     if not db_antenna:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -145,6 +145,7 @@ def update_antenna(
     session.add(db_antenna)
     session.commit()
     session.refresh(db_antenna)
+    invalidate_antennas_cache()
     return db_antenna
 
 
@@ -169,6 +170,7 @@ def delete_antenna(
 
     session.delete(db_antenna)
     session.commit()
+    invalidate_antennas_cache()
     return {
         "status": "ok",
         "message": f"Antena '{db_antenna.modelo}' (ID {antenna_id}) eliminada exitosamente.",

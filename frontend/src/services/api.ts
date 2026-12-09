@@ -5,6 +5,17 @@ import { getCoreApiUrl, getRadioApiBaseUrl } from '../config/suiteConfig';
 
 export const AUTH_TOKEN_STORAGE_KEY = 'anslinks_auth_token_v2';
 
+export function isAbortError(error: unknown): boolean {
+  if (axios.isCancel(error)) return true;
+  if (!error || typeof error !== 'object') return false;
+  const errObj = error as { name?: string; code?: string };
+  return (
+    errObj.name === 'AbortError' ||
+    errObj.name === 'CanceledError' ||
+    errObj.code === 'ERR_CANCELED'
+  );
+}
+
 const api = axios.create({
   baseURL: getRadioApiBaseUrl(),
   withCredentials: true,
@@ -291,70 +302,79 @@ export async function downloadCatalogTemplate(
 // SERVICIOS DE SIMULACIÓN TOPOGRÁFICA, VEGETACIÓN Y PRESUPUESTO RF
 // =============================================================================
 
-export async function computeElevationProfile(params: {
-  lat_a: number;
-  lon_a: number;
-  altura_a_m: number;
-  lat_b: number;
-  lon_b: number;
-  altura_b_m: number;
-  frecuencia_ghz: number;
-  factor_k: number;
-  samples: number;
-  provider?: string;
-  suavizado?: boolean;
-}): Promise<ProfileResponse> {
-  const res = await api.post<ProfileResponse>('/elevation/profile', params);
+export async function computeElevationProfile(
+  params: {
+    lat_a: number;
+    lon_a: number;
+    altura_a_m: number;
+    lat_b: number;
+    lon_b: number;
+    altura_b_m: number;
+    frecuencia_ghz: number;
+    factor_k: number;
+    samples: number;
+    provider?: string;
+    suavizado?: boolean;
+  },
+  signal?: AbortSignal
+): Promise<ProfileResponse> {
+  const res = await api.post<ProfileResponse>('/elevation/profile', params, { signal });
   return res.data;
 }
 
-export async function computeCanopyProfile(params: {
-  puntos: ProfilePoint[];
-  exclusiones?: Array<{ inicio_km: number; fin_km: number }>;
-  sobreescrituras?: Array<{ inicio_km: number; fin_km: number; altura_m: number; activo: boolean }>;
-  sobreescrituras_puntuales?: Record<number, number>;
-  sobreescrituras_edificios_puntuales?: Record<number, number>;
-  obstaculos_manuales?: Array<{
-    distancia_km: number;
-    altura_m: number;
-    ancho_m: number;
-    nombre: string;
-    activo?: boolean;
-  }>;
-  ee_project?: string;
-}): Promise<{
+export async function computeCanopyProfile(
+  params: {
+    puntos: ProfilePoint[];
+    exclusiones?: Array<{ inicio_km: number; fin_km: number }>;
+    sobreescrituras?: Array<{ inicio_km: number; fin_km: number; altura_m: number; activo: boolean }>;
+    sobreescrituras_puntuales?: Record<number, number>;
+    sobreescrituras_edificios_puntuales?: Record<number, number>;
+    obstaculos_manuales?: Array<{
+      distancia_km: number;
+      altura_m: number;
+      ancho_m: number;
+      nombre: string;
+      activo?: boolean;
+    }>;
+    ee_project?: string;
+  },
+  signal?: AbortSignal
+): Promise<{
   puntos: ProfilePoint[];
   total_obstrucciones_los: number;
   total_intrusiones_fresnel: number;
   estado_general: string;
 }> {
-  const res = await api.post('/canopy/profile', params);
+  const res = await api.post('/canopy/profile', params, { signal });
   return res.data;
 }
 
-export async function computeRFBudget(params: {
-  distancia_km: number;
-  frecuencia_ghz: number;
-  potencia_tx_dbm: number;
-  ganancia_antena_a_dbi: number;
-  ganancia_antena_b_dbi: number;
-  perdidas_adicionales_db: number;
-  perdida_cable_a_db?: number | null;
-  perdida_cable_b_db?: number | null;
-  perdida_exceso_db?: number;
-  altitud_a_m?: number | null;
-  altitud_b_m?: number | null;
-  sensibilidad_rx_dbm: number;
-  margen_disponibilidad_min_db?: number;
-  ancho_canal_mhz?: number;
-  factor_k?: number;
-  k_geo?: number;
-  radio_id?: number | null;
-  sensibilidad_rx_map?: Record<string, any> | null;
-  throughput_radio_gbps?: number | null;
-  modo_mcs_manual?: string | null;
-}): Promise<RFBudgetResponse> {
-  const res = await api.post<RFBudgetResponse>('/rf/budget', params);
+export async function computeRFBudget(
+  params: {
+    distancia_km: number;
+    frecuencia_ghz: number;
+    potencia_tx_dbm: number;
+    ganancia_antena_a_dbi: number;
+    ganancia_antena_b_dbi: number;
+    perdidas_adicionales_db: number;
+    perdida_cable_a_db?: number | null;
+    perdida_cable_b_db?: number | null;
+    perdida_exceso_db?: number;
+    altitud_a_m?: number | null;
+    altitud_b_m?: number | null;
+    sensibilidad_rx_dbm: number;
+    margen_disponibilidad_min_db?: number;
+    ancho_canal_mhz?: number;
+    factor_k?: number;
+    k_geo?: number;
+    radio_id?: number | null;
+    sensibilidad_rx_map?: Record<string, any> | null;
+    throughput_radio_gbps?: number | null;
+    modo_mcs_manual?: string | null;
+  },
+  signal?: AbortSignal
+): Promise<RFBudgetResponse> {
+  const res = await api.post<RFBudgetResponse>('/rf/budget', params, { signal });
   return res.data;
 }
 
@@ -457,29 +477,35 @@ export async function downloadLinkKmz3D(params: {
 // SERVICIOS PARA ENLACES ENCADENADOS MULTI-SALTO (A -> B -> C ...)
 // =============================================================================
 
-export async function computeChainProfile(params: {
-  sites: ValidatedSiteConfig[];
-  hops?: {
-    hop_index: number;
-    site_from: ValidatedSiteConfig;
-    site_to: ValidatedSiteConfig;
-    frecuencia_ghz?: number;
-    factor_k?: number;
-  }[];
-  frecuencia_ghz: number;
-  factor_k: number;
-  samples_per_hop: number;
-  provider?: string;
-  suavizado?: boolean;
-}): Promise<ChainProfileResponse> {
-  const res = await api.post<ChainProfileResponse>('/elevation/chain-profile', params);
+export async function computeChainProfile(
+  params: {
+    sites: ValidatedSiteConfig[];
+    hops?: {
+      hop_index: number;
+      site_from: ValidatedSiteConfig;
+      site_to: ValidatedSiteConfig;
+      frecuencia_ghz?: number;
+      factor_k?: number;
+    }[];
+    frecuencia_ghz: number;
+    factor_k: number;
+    samples_per_hop: number;
+    provider?: string;
+    suavizado?: boolean;
+  },
+  signal?: AbortSignal
+): Promise<ChainProfileResponse> {
+  const res = await api.post<ChainProfileResponse>('/elevation/chain-profile', params, { signal });
   return res.data;
 }
 
-export async function computeChainRFBudget(params: {
-  hops: HopRFBudgetInput[];
-}): Promise<ChainRFBudgetResponse> {
-  const res = await api.post<ChainRFBudgetResponse>('/rf/chain-budget', params);
+export async function computeChainRFBudget(
+  params: {
+    hops: HopRFBudgetInput[];
+  },
+  signal?: AbortSignal
+): Promise<ChainRFBudgetResponse> {
+  const res = await api.post<ChainRFBudgetResponse>('/rf/chain-budget', params, { signal });
   return res.data;
 }
 
@@ -540,32 +566,39 @@ export async function importKmzPlacemarks(file: File): Promise<KmzPlacemark[]> {
   return res.data;
 }
 
-export async function computePmpBudget(params: {
-  ap: PmpApInput;
-  cpes: PmpCpeInput[];
-  samples_per_cpe?: number;
-  provider?: string;
-  suavizado?: boolean;
-}): Promise<PmpBudgetResponse> {
-  const res = await api.post<PmpBudgetResponse>('/rf/pmp-budget', params);
+export async function computePmpBudget(
+  params: {
+    ap: PmpApInput;
+    cpes: PmpCpeInput[];
+    samples_per_cpe?: number;
+    provider?: string;
+    suavizado?: boolean;
+  },
+  signal?: AbortSignal
+): Promise<PmpBudgetResponse> {
+  const res = await api.post<PmpBudgetResponse>('/rf/pmp-budget', params, { signal });
   return res.data;
 }
 
 
-export async function fetchTerrainExtension(params: {
-  lat_base: number;
-  lon_base: number;
-  azimuth: number;
-  start_dist_km: number;
-  end_dist_km: number;
-  distancia_total_enlace: number;
-  direction: 'backward' | 'forward';
-  k_factor?: number;
-  samples?: number;
-  provider?: string;
-}): Promise<TerrainExtensionResponse> {
+export async function fetchTerrainExtension(
+  params: {
+    lat_base: number;
+    lon_base: number;
+    azimuth: number;
+    start_dist_km: number;
+    end_dist_km: number;
+    distancia_total_enlace: number;
+    direction: 'backward' | 'forward';
+    k_factor?: number;
+    samples?: number;
+    provider?: string;
+  },
+  signal?: AbortSignal
+): Promise<TerrainExtensionResponse> {
   const res = await api.get<TerrainExtensionResponse>('/geo/terrain-extension', {
     params,
+    signal,
   });
   return res.data;
 }

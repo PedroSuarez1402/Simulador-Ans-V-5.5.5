@@ -4,8 +4,9 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from app.domain.constants import DEFAULT_MCS_PROFILE, EXTENDED_MCS_PROFILE_4096QAM
 from app.domain.itu_multipath import (
-    calculate_itu_p530_multipath,
     classify_rx_level_viability,
+    evaluate_itu_p530_with_context,
+    precompute_itu_p530_context,
 )
 
 
@@ -20,9 +21,21 @@ def build_mcs_results_table(
     alt_a_m: float,
     alt_b_m: float,
     has_explicit_heights: bool,
+    itu_context: Optional[Tuple[float, float, float, float]] = None,
 ) -> Tuple[List[Any], Optional[Any]]:
     """Construye la tabla MCS completa con disponibilidad, receive_time y capacidad neta."""
     from app.api.v1.schemas.rf import MCSModeResult
+
+    ctx = itu_context or precompute_itu_p530_context(
+        distancia_km=request.distancia_km,
+        frecuencia_ghz=request.frecuencia_ghz,
+        altitud_a_m=alt_a_m,
+        altitud_b_m=alt_b_m,
+        k_geo=request.k_geo,
+        factor_k=request.factor_k,
+        min_req_margin_db=request.margen_disponibilidad_min_db,
+        has_explicit_heights=has_explicit_heights,
+    )
 
     has_4096qam = (mcs_max_dbm is not None) or (mcs_curve_dict is not None)
     active_table = EXTENDED_MCS_PROFILE_4096QAM if has_4096qam else DEFAULT_MCS_PROFILE
@@ -44,21 +57,7 @@ def build_mcs_results_table(
 
         fm_modo = round((nivel_rx_dbm - umbral_modo) - total_perdidas_extra, 2)
         alcanzable = fm_modo >= 0.0
-        disp_modo = (
-            calculate_itu_p530_multipath(
-                fade_margin_db=fm_modo,
-                distancia_km=request.distancia_km,
-                frecuencia_ghz=request.frecuencia_ghz,
-                altitud_a_m=alt_a_m,
-                altitud_b_m=alt_b_m,
-                k_geo=request.k_geo,
-                factor_k=request.factor_k,
-                min_req_margin_db=request.margen_disponibilidad_min_db,
-                has_explicit_heights=has_explicit_heights,
-            )[1]
-            if alcanzable
-            else 0.0
-        )
+        disp_modo = evaluate_itu_p530_with_context(*ctx, fade_margin_db=fm_modo)[1] if alcanzable else 0.0
 
         if throughput_gbps and throughput_gbps > 0:
             max_mbps = throughput_gbps * 1000.0 * min(1.0, request.ancho_canal_mhz / 160.0)

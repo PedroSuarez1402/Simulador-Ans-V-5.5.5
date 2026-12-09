@@ -12,6 +12,11 @@ from app.core.security import require_permission
 from app.domain.permissions import RADIO_CATALOG_MANAGE, RADIO_MODULE_ACCESS
 from app.infrastructure.database.models.antenna import Antenna
 from app.infrastructure.database.models.radio import Radio
+from app.infrastructure.repositories.catalog_cache import (
+    invalidate_all_catalog_caches,
+    invalidate_antennas_cache,
+    invalidate_radios_cache,
+)
 from app.infrastructure.parsers.pdf_parser import (
     generate_template_bytes,
     parse_antenna_pdf_bytes,
@@ -144,6 +149,10 @@ async def parse_datasheet_pdf(
                     session.add(Antenna(**item))
                     saved_count += 1
         session.commit()
+        if kind == "radios":
+            invalidate_radios_cache()
+        else:
+            invalidate_antennas_cache()
 
     return {
         "status": "ok",
@@ -254,6 +263,10 @@ async def import_bulk_catalog(
                 added += 1
 
     session.commit()
+    if kind == "radios":
+        invalidate_radios_cache()
+    else:
+        invalidate_antennas_cache()
     return {
         "status": "ok",
         "kind": kind,
@@ -352,6 +365,7 @@ def seed_catalog(session: Session = Depends(get_session)) -> Dict[str, Any]:
             session.rollback()
             return {"status": "error", "message": f"Error al sembrar antenas: {e}"}
 
+    invalidate_all_catalog_caches()
     return {
         "status": "ok",
         "message": "Siembra completada con éxito.",

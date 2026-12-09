@@ -432,14 +432,23 @@ export function useProfileChart(onPointClick?: (pointIndex: number, km: number, 
       const bulge = ((km * Math.max(totalDist - km, 0)) / (2.0 * earthRadiusKm * kEff)) * 1000.0;
 
       if (km <= points[0].distancia_km) return points[0].elevacion_terreno_m + bulge;
-      if (km >= points[points.length - 1].distancia_km) return points[points.length - 1].elevacion_terreno_m + bulge;
+      const lastIdx = points.length - 1;
+      if (km >= points[lastIdx].distancia_km) return points[lastIdx].elevacion_terreno_m + bulge;
 
-      for (let i = 0; i < points.length - 1; i++) {
-        const p1 = points[i];
-        const p2 = points[i + 1];
-        if (km >= p1.distancia_km && km <= p2.distancia_km) {
-          const ratio = (km - p1.distancia_km) / (p2.distancia_km - p1.distancia_km || 1);
-          return p1.elevacion_terreno_m + ratio * (p2.elevacion_terreno_m - p1.elevacion_terreno_m) + bulge;
+      let lo = 0;
+      let hi = lastIdx - 1;
+      while (lo <= hi) {
+        const mid = (lo + hi) >> 1;
+        if (points[mid].distancia_km <= km) {
+          if (km <= points[mid + 1].distancia_km) {
+            const p1 = points[mid];
+            const p2 = points[mid + 1];
+            const ratio = (km - p1.distancia_km) / (p2.distancia_km - p1.distancia_km || 1);
+            return p1.elevacion_terreno_m + ratio * (p2.elevacion_terreno_m - p1.elevacion_terreno_m) + bulge;
+          }
+          lo = mid + 1;
+        } else {
+          hi = mid - 1;
         }
       }
       return points[0].elevacion_terreno_m + bulge;
@@ -452,13 +461,21 @@ export function useProfileChart(onPointClick?: (pointIndex: number, km: number, 
         const pt = e.points[0];
         const clickedKm = Number(pt.x);
         if (!Number.isNaN(clickedKm) && points.length > 0) {
-          let closest = points[0];
-          let minDiff = Math.abs(points[0].distancia_km - clickedKm);
-          for (const p of points) {
-            const diff = Math.abs(p.distancia_km - clickedKm);
-            if (diff < minDiff) {
-              minDiff = diff;
-              closest = p;
+          let lo = 0;
+          let hi = points.length - 1;
+          while (lo < hi) {
+            const mid = (lo + hi) >> 1;
+            if (points[mid].distancia_km < clickedKm) {
+              lo = mid + 1;
+            } else {
+              hi = mid;
+            }
+          }
+          let closest = points[lo];
+          if (lo > 0) {
+            const prev = points[lo - 1];
+            if (Math.abs(prev.distancia_km - clickedKm) < Math.abs(closest.distancia_km - clickedKm)) {
+              closest = prev;
             }
           }
           setSelectedSampleIndex(closest.sample_index);

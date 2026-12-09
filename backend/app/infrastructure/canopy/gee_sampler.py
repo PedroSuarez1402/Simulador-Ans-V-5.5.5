@@ -1,6 +1,7 @@
 """Muestreo satelital en Google Earth Engine (ETH 10m, Google Open Buildings 2.5D y respaldo GEDI)."""
 
 import logging
+import threading
 from typing import Dict, List, Optional, Tuple
 
 from app.core.config import settings
@@ -12,6 +13,14 @@ from app.infrastructure.canopy.osm_client import (
 )
 
 logger = logging.getLogger(__name__)
+_CANOPY_INFLIGHT_LOCK = threading.Lock()
+_CANOPY_INFLIGHT: Dict[
+    str,
+    Tuple[
+        threading.Event,
+        Optional[Tuple[List[float], List[float], List[float], List[Optional[str]]]],
+    ],
+] = {}
 
 OPEN_BUILDINGS_25D_ASSET = "GOOGLE/Research/open-buildings-temporal/v1"
 
@@ -64,6 +73,58 @@ def sample_canopy_and_buildings_gee(
     elif cached_canopy is not None and cached_buildings is None:
         _CANOPY_CACHE.invalidate(cache_key)
 
+    leader_event: Optional[threading.Event] = None
+    wait_event: Optional[threading.Event] = None
+    with _CANOPY_INFLIGHT_LOCK:
+        cached_canopy = _CANOPY_CACHE.get(cache_key)
+        cached_buildings = _BUILDINGS_CACHE.get(cache_key)
+        if cached_canopy is not None and cached_buildings is not None:
+            b_h, b_p, b_t = cached_buildings
+            return list(cached_canopy), list(b_h), list(b_p), list(b_t)
+        inflight = _CANOPY_INFLIGHT.get(cache_key)
+        if inflight is not None:
+            wait_event = inflight[0]
+        else:
+            leader_event = threading.Event()
+            _CANOPY_INFLIGHT[cache_key] = (leader_event, None)
+
+    if wait_event is not None:
+        wait_event.wait(timeout=35.0)
+        cached_canopy = _CANOPY_CACHE.get(cache_key)
+        cached_buildings = _BUILDINGS_CACHE.get(cache_key)
+        if cached_canopy is not None and cached_buildings is not None:
+            b_h, b_p, b_t = cached_buildings
+            return list(cached_canopy), list(b_h), list(b_p), list(b_t)
+        with _CANOPY_INFLIGHT_LOCK:
+            done_holder = _CANOPY_INFLIGHT.get(cache_key)
+            if done_holder and done_holder[1] is not None:
+                c_res, bh_res, bp_res, bt_res = done_holder[1]
+                return list(c_res), list(bh_res), list(bp_res), list(bt_res)
+
+    own_event = leader_event or threading.Event()
+    if leader_event is None:
+        with _CANOPY_INFLIGHT_LOCK:
+            _CANOPY_INFLIGHT[cache_key] = (own_event, None)
+
+    try:
+        result = _sample_canopy_and_buildings_uncached(latitudes, longitudes, proj, cache_key, n)
+        with _CANOPY_INFLIGHT_LOCK:
+            _CANOPY_INFLIGHT[cache_key] = (own_event, result)
+        return result
+    finally:
+        own_event.set()
+        with _CANOPY_INFLIGHT_LOCK:
+            if _CANOPY_INFLIGHT.get(cache_key, (None,))[0] is own_event:
+                _CANOPY_INFLIGHT.pop(cache_key, None)
+
+
+def _sample_canopy_and_buildings_uncached(
+    latitudes: List[float],
+    longitudes: List[float],
+    proj: str,
+    cache_key: str,
+    n: int,
+) -> Tuple[List[float], List[float], List[float], List[Optional[str]]]:
     ok, msg = ee_initialize(proj)
     if not ok:
         logger.warning(f"No se pudo inicializar GEE con proyecto '{proj}': {msg}")

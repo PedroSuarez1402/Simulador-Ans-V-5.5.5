@@ -1,11 +1,11 @@
-import React, { useEffect, useState } from 'react';
-import { DetachedWorkspace } from './components/DetachedWorkspace';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { focusDetachedProfile, getDetachedWorkspaceMode, initWorkspaceTabSync, reattachDetachedProfile, useDetachedProfileState,
 } from './utils/workspaceTabSync';
 import { AlertCircle, CheckCircle2, CornerDownLeft, ExternalLink } from 'lucide-react';
 import { Button } from './components/ui';
-import { hasValidCpeCoords, useLinkStore } from './store/useLinkStore';
+import { useLinkStore, hasValidCpeCoords } from './store/useLinkStore';
 import { useAuthStore } from './store/useAuthStore';
+import { resolveWorkspaceUserScope } from './store/persistence/workspaceStorageAdapter';
 import { AppNavbar } from './components/AppNavbar';
 import { ModuleAccessDeniedScreen } from './components/ModuleAccessDeniedScreen';
 import { LinkHeader } from './features/sites';
@@ -13,14 +13,26 @@ import { SiteMap } from './features/map';
 import { ProfileChart } from './features/profile';
 import { EquipmentPanel } from './features/equipment';
 import { ObstacleEditor } from './features/obstacles';
-import { CatalogManager } from './features/catalog';
-import { ReportModal } from './features/report';
-import { KmzImportModal } from './components/KmzImportModal';
-import { SetPasswordModal } from './components/SetPasswordModal';
 import { AppViewMode, useProjectIO } from './features/project/hooks/useProjectIO';
 import { buildPortalLoginRedirectUrl, RADIO_PERMISSIONS } from './config/suiteConfig';
 import { areAllHopsValid, hasValidSiteCoords } from './types';
 import ansLogo from './assets/ans-logo.png';
+
+const DetachedWorkspace = lazy(() =>
+  import('./components/DetachedWorkspace').then((m) => ({ default: m.DetachedWorkspace }))
+);
+const CatalogManager = lazy(() =>
+  import('./features/catalog').then((m) => ({ default: m.CatalogManager }))
+);
+const ReportModal = lazy(() =>
+  import('./features/report').then((m) => ({ default: m.ReportModal }))
+);
+const KmzImportModal = lazy(() =>
+  import('./components/KmzImportModal').then((m) => ({ default: m.KmzImportModal }))
+);
+const SetPasswordModal = lazy(() =>
+  import('./components/SetPasswordModal').then((m) => ({ default: m.SetPasswordModal }))
+);
 
 // Componente raíz que coordina autenticación SSO, permisos RBAC, vistas de simulación y modales globales
 export const App: React.FC = () => {
@@ -29,11 +41,14 @@ export const App: React.FC = () => {
     hasPermission,
     isAuthenticated,
     initializing,
+    isPasswordModalOpen,
     initializeAuth,
+    reconcileSsoSession,
     logout,
   } = useAuthStore();
   const { initCatalog } = useLinkStore();
   const canAccessModule = hasPermission(RADIO_PERMISSIONS.MODULE_ACCESS);
+  const userScope = resolveWorkspaceUserScope(user);
 
   const [viewMode, setViewMode] = useState<AppViewMode>('split');
   const [isReportModalOpen, setIsReportModalOpen] = useState(false);
@@ -56,15 +71,31 @@ export const App: React.FC = () => {
     handleQuickExportKmz,
   } = useProjectIO(viewMode, setViewMode);
 
-  // Inicializa la sesión SSO contra ans-core y escucha expiraciones HTTP 401
+  // Inicializa la sesión SSO contra ans-core, escucha 401 y detecta cambios de cuenta al volver a la pestaña
   useEffect(() => {
     void initializeAuth();
+    let lastReconcileAt = 0;
+
     const handleUnauthorized = () => {
       void logout();
     };
+    const handleForegroundSwitch = () => {
+      if (document.visibilityState === 'hidden') return;
+      const now = Date.now();
+      if (now - lastReconcileAt < 1500) return;
+      lastReconcileAt = now;
+      void reconcileSsoSession();
+    };
+
     window.addEventListener('anslinks:unauthorized', handleUnauthorized);
-    return () => window.removeEventListener('anslinks:unauthorized', handleUnauthorized);
-  }, [initializeAuth, logout]);
+    window.addEventListener('focus', handleForegroundSwitch);
+    document.addEventListener('visibilitychange', handleForegroundSwitch);
+    return () => {
+      window.removeEventListener('anslinks:unauthorized', handleUnauthorized);
+      window.removeEventListener('focus', handleForegroundSwitch);
+      document.removeEventListener('visibilitychange', handleForegroundSwitch);
+    };
+  }, [initializeAuth, reconcileSsoSession, logout]);
 
   // Sin doble login: si no hay sesión SSO activa, redirige limpiamente al Portal Login
   useEffect(() => {
@@ -73,9 +104,9 @@ export const App: React.FC = () => {
     }
   }, [initializing, isAuthenticated, user]);
 
-  // Carga el catálogo RF, sincroniza pestañas y recalcula la topología si posee radio.module.access
+  // Carga el catálogo RF, sincroniza pestañas por usuario y recalcula la topología si posee radio.module.access
   useEffect(() => {
-    if (!isAuthenticated || !canAccessModule) return;
+    if (!isAuthenticated || !canAccessModule || !userScope) return;
 
     const triggerInitialRecalculate = async () => {
       await initCatalog();
@@ -101,13 +132,14 @@ export const App: React.FC = () => {
 
     const cleanupSync = initWorkspaceTabSync({
       isDetached: Boolean(detachedMode),
+      userScope,
       onInitialSyncTimeout: () => {
         void triggerInitialRecalculate();
       },
     });
 
     return cleanupSync;
-  }, [isAuthenticated, canAccessModule, initCatalog]);
+  }, [isAuthenticated, canAccessModule, userScope, initCatalog]);
 
   if (initializing || !isAuthenticated || !user) {
     return (
@@ -141,7 +173,11 @@ export const App: React.FC = () => {
 
   const detachedMode = getDetachedWorkspaceMode();
   if (detachedMode) {
-    return <DetachedWorkspace mode={detachedMode} />;
+    return (
+      <Suspense fallback={<div className="min-h-screen bg-slate-950" />}>
+        <DetachedWorkspace mode={detachedMode} />
+      </Suspense>
+    );
   }
 
   return (
@@ -195,7 +231,15 @@ export const App: React.FC = () => {
 
       <main className="flex-1 max-w-[1920px] w-full mx-auto px-3 py-2.5 flex flex-col gap-3">
         {viewMode === 'catalog' ? (
-          <CatalogManager />
+          <Suspense
+            fallback={
+              <div className="py-12 text-center text-xs text-slate-500 dark:text-slate-400">
+                Cargando gestor de catálogo RF...
+              </div>
+            }
+          >
+            <CatalogManager />
+          </Suspense>
         ) : (
           <>
             <section>
@@ -276,16 +320,28 @@ export const App: React.FC = () => {
         </span>
       </footer>
 
-      <KmzImportModal
-        isOpen={kmzModalOpen}
-        onClose={() => setKmzModalOpen(false)}
-        placemarks={kmzPlacemarks}
-        filename={kmzFilename}
-      />
+      {kmzModalOpen && (
+        <Suspense fallback={null}>
+          <KmzImportModal
+            isOpen={kmzModalOpen}
+            onClose={() => setKmzModalOpen(false)}
+            placemarks={kmzPlacemarks}
+            filename={kmzFilename}
+          />
+        </Suspense>
+      )}
 
-      <ReportModal isOpen={isReportModalOpen} onClose={() => setIsReportModalOpen(false)} />
+      {isReportModalOpen && (
+        <Suspense fallback={null}>
+          <ReportModal isOpen={isReportModalOpen} onClose={() => setIsReportModalOpen(false)} />
+        </Suspense>
+      )}
 
-      <SetPasswordModal />
+      {isPasswordModalOpen && (
+        <Suspense fallback={null}>
+          <SetPasswordModal />
+        </Suspense>
+      )}
     </div>
   );
 };

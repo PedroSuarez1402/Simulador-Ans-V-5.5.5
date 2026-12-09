@@ -7,6 +7,7 @@ import {
   computeCanopyProfile,
   computeChainProfile,
   computeChainRFBudget,
+  isAbortError,
 } from '../../services/api';
 import { resolveAntennaGainDbi } from '../../utils/rfUtils';
 import { StoreGet, StoreSet } from '../types/linkStoreTypes';
@@ -17,6 +18,34 @@ import {
 } from './linkStoreHelpers';
 import { getHopEndpoints } from './ptpGraphHelpers';
 import { snapshotActiveHopState } from './ptpGraphMutations';
+
+let activeChainController: AbortController | null = null;
+
+export function abortActiveChainRequest(): void {
+  if (activeChainController) {
+    activeChainController.abort();
+    activeChainController = null;
+  }
+}
+
+async function runWithConcurrencyLimit<T, R>(
+  items: T[],
+  limit: number,
+  worker: (item: T, index: number) => Promise<R>
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let nextIdx = 0;
+  const workerCount = Math.min(limit, items.length);
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (nextIdx < items.length) {
+        const currentIdx = nextIdx++;
+        results[currentIdx] = await worker(items[currentIdx], currentIdx);
+      }
+    })
+  );
+  return results;
+}
 
 // Orquestador asíncrono para recalcular perfil topográfico, dosel/edificios y presupuesto RF multi-salto usando la configuración propia de cada salto.
 export async function executeChainRecalculation(
@@ -74,21 +103,35 @@ export async function executeChainRecalculation(
       height_m: n.height_m,
     }));
 
+  if (activeChainController) {
+    activeChainController.abort();
+  }
+  const controller = new AbortController();
+  activeChainController = controller;
+
   set({ loadingChain: true, chainError: null });
   try {
-    const chainProf = await computeChainProfile({
-      sites:
-        validNodes.length >= 2
-          ? validNodes
-          : [explicitHopsPayload[0].site_from, explicitHopsPayload[0].site_to],
-      hops: explicitHopsPayload,
-      frecuencia_ghz: state.freqGhz,
-      factor_k: state.factorK,
-      samples_per_hop: 100,
-    });
+    const chainProf = await computeChainProfile(
+      {
+        sites:
+          validNodes.length >= 2
+            ? validNodes
+            : [explicitHopsPayload[0].site_from, explicitHopsPayload[0].site_to],
+        hops: explicitHopsPayload,
+        frecuencia_ghz: state.freqGhz,
+        factor_k: state.factorK,
+        samples_per_hop: 100,
+      },
+      controller.signal
+    );
 
-    const enrichedHops = await Promise.all(
-      chainProf.hops.map(async (h) => {
+    if (controller.signal.aborted) return;
+
+    const enrichedHops = await runWithConcurrencyLimit(
+      chainProf.hops,
+      4,
+      async (h) => {
+        if (controller.signal.aborted) return h;
         const hopEq = resolveHopEquipment(
           { ...state, hopEquipmentByIndex: snapped.hopEquipmentByIndex },
           h.hop_index
@@ -117,24 +160,27 @@ export async function executeChainRecalculation(
         const pts = h.profile?.puntos || [];
         if (pts.length === 0) return h;
         try {
-          const canopyRes = await computeCanopyProfile({
-            puntos: pts,
-            exclusiones: hopObs.exclusionZones.map((z) => ({
-              inicio_km: z.inicio_km,
-              fin_km: z.fin_km,
-            })),
-            sobreescrituras_puntuales: hopObs.pointTreeOverrides,
-            sobreescrituras_edificios_puntuales: hopObs.pointBuildingOverrides,
-            obstaculos_manuales: hopObs.obstacles
-              .filter((o) => o.activo)
-              .map((o) => ({
-                distancia_km: o.distancia_km,
-                altura_m: o.altura_m,
-                ancho_m: o.ancho_m,
-                nombre: o.nombre,
+          const canopyRes = await computeCanopyProfile(
+            {
+              puntos: pts,
+              exclusiones: hopObs.exclusionZones.map((z) => ({
+                inicio_km: z.inicio_km,
+                fin_km: z.fin_km,
               })),
-            ee_project: state.eeProject,
-          });
+              sobreescrituras_puntuales: hopObs.pointTreeOverrides,
+              sobreescrituras_edificios_puntuales: hopObs.pointBuildingOverrides,
+              obstaculos_manuales: hopObs.obstacles
+                .filter((o) => o.activo)
+                .map((o) => ({
+                  distancia_km: o.distancia_km,
+                  altura_m: o.altura_m,
+                  ancho_m: o.ancho_m,
+                  nombre: o.nombre,
+                })),
+              ee_project: state.eeProject,
+            },
+            controller.signal
+          );
           return {
             ...h,
             profile: {
@@ -147,11 +193,13 @@ export async function executeChainRecalculation(
               },
             },
           };
-        } catch {
+        } catch (innerErr) {
+          if (isAbortError(innerErr)) throw innerErr;
           return h;
         }
-      })
+      }
     );
+    if (controller.signal.aborted) return;
     chainProf.hops = enrichedHops;
 
     const hopInputs = chainProf.hops.map((h) => {
@@ -204,7 +252,8 @@ export async function executeChainRecalculation(
       };
     });
 
-    const chainBudg = await computeChainRFBudget({ hops: hopInputs });
+    const chainBudg = await computeChainRFBudget({ hops: hopInputs }, controller.signal);
+    if (controller.signal.aborted) return;
 
     set({
       chainProfile: chainProf,
@@ -212,10 +261,15 @@ export async function executeChainRecalculation(
       loadingChain: false,
     });
   } catch (err: any) {
+    if (isAbortError(err) || controller.signal.aborted) return;
     console.error('Error calculando cadena multi-salto:', err);
     set({
       loadingChain: false,
       chainError: err?.response?.data?.detail || 'Error calculando cadena multi-salto.',
     });
+  } finally {
+    if (activeChainController === controller) {
+      activeChainController = null;
+    }
   }
 }

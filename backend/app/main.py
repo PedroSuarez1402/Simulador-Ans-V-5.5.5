@@ -9,11 +9,13 @@ from typing import Any, AsyncGenerator, Dict
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 
 import app.infrastructure.database.models  # noqa: F401 - Registra modelos SQLModel (Radio, Antenna, Project, User)
 from app.api.v1.router import api_router
 from app.core.config import settings
 from app.core.database import init_db
+from app.core.responses import ORJSONResponse
 from app.core.security import close_sso_security_resources
 
 
@@ -35,6 +37,7 @@ app = FastAPI(
     docs_url="/docs",
     redoc_url="/redoc",
     openapi_url=f"{settings.API_V1_STR}/openapi.json",
+    default_response_class=ORJSONResponse,
     lifespan=lifespan,
 )
 
@@ -46,13 +49,14 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.add_middleware(GZipMiddleware, minimum_size=1000)
 
 # Registro del enrutador modular v1
 app.include_router(api_router, prefix=settings.API_V1_STR)
 
 
 @app.get("/", tags=["General"], summary="Información del estado del servicio")
-def read_root() -> Dict[str, Any]:
+async def read_root() -> Dict[str, Any]:
     """Retorna información general de la API, versión y enlaces a la documentación interactiva."""
     return {
         "title": settings.PROJECT_NAME,
@@ -64,7 +68,7 @@ def read_root() -> Dict[str, Any]:
 
 
 @app.get("/ping", tags=["Health Check"], summary="Endpoint de prueba de conectividad")
-def ping() -> Dict[str, str]:
+async def ping() -> Dict[str, str]:
     """Endpoint de verificación básica (Health Check) para comprobar que el backend responde."""
     return {
         "status": "ok",

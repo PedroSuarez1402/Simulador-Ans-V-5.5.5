@@ -6,6 +6,7 @@ import {
   computeCanopyProfile,
   computeElevationProfile,
   computeRFBudget,
+  isAbortError,
 } from '../../services/api';
 import {
   CalculationSlice,
@@ -18,6 +19,20 @@ import {
   syncActiveHopProfileToChain,
 } from '../helpers/linkStoreHelpers';
 import { resolveAntennaGainDbi } from '../../utils/rfUtils';
+
+let activeProfileController: AbortController | null = null;
+let activeBudgetController: AbortController | null = null;
+
+export function abortActiveCalculationRequests(): void {
+  if (activeProfileController) {
+    activeProfileController.abort();
+    activeProfileController = null;
+  }
+  if (activeBudgetController) {
+    activeBudgetController.abort();
+    activeBudgetController = null;
+  }
+}
 
 // Crea el slice de ejecución y almacenamiento de perfiles de terreno y balances RF aislados por salto.
 export const createCalculationSlice = (set: StoreSet, get: StoreGet): CalculationSlice => ({
@@ -72,36 +87,50 @@ export const createCalculationSlice = (set: StoreSet, get: StoreGet): Calculatio
       return;
     }
 
+    if (activeProfileController) {
+      activeProfileController.abort();
+    }
+    const controller = new AbortController();
+    activeProfileController = controller;
+
     set({ loadingProfile: true, profileError: null });
     try {
-      const baseProfile = await computeElevationProfile({
-        lat_a: siteA.lat,
-        lon_a: siteA.lon,
-        altura_a_m: siteA.height_m,
-        lat_b: siteB.lat,
-        lon_b: siteB.lon,
-        altura_b_m: siteB.height_m,
-        frecuencia_ghz: freqGhz,
-        factor_k: factorK,
-        samples: samples,
-        suavizado: smoothing,
-      });
+      const baseProfile = await computeElevationProfile(
+        {
+          lat_a: siteA.lat,
+          lon_a: siteA.lon,
+          altura_a_m: siteA.height_m,
+          lat_b: siteB.lat,
+          lon_b: siteB.lon,
+          altura_b_m: siteB.height_m,
+          frecuencia_ghz: freqGhz,
+          factor_k: factorK,
+          samples: samples,
+          suavizado: smoothing,
+        },
+        controller.signal
+      );
 
-      const canopyResult = await computeCanopyProfile({
-        puntos: baseProfile.puntos,
-        exclusiones: exclusionZones.map((z) => ({ inicio_km: z.inicio_km, fin_km: z.fin_km })),
-        sobreescrituras_puntuales: pointTreeOverrides,
-        sobreescrituras_edificios_puntuales: pointBuildingOverrides,
-        obstaculos_manuales: obstacles
-          .filter((o) => o.activo)
-          .map((o) => ({
-            distancia_km: o.distancia_km,
-            altura_m: o.altura_m,
-            ancho_m: o.ancho_m,
-            nombre: o.nombre,
-          })),
-        ee_project: eeProject,
-      });
+      const canopyResult = await computeCanopyProfile(
+        {
+          puntos: baseProfile.puntos,
+          exclusiones: exclusionZones.map((z) => ({ inicio_km: z.inicio_km, fin_km: z.fin_km })),
+          sobreescrituras_puntuales: pointTreeOverrides,
+          sobreescrituras_edificios_puntuales: pointBuildingOverrides,
+          obstaculos_manuales: obstacles
+            .filter((o) => o.activo)
+            .map((o) => ({
+              distancia_km: o.distancia_km,
+              altura_m: o.altura_m,
+              ancho_m: o.ancho_m,
+              nombre: o.nombre,
+            })),
+          ee_project: eeProject,
+        },
+        controller.signal
+      );
+
+      if (controller.signal.aborted) return;
 
       const fullProfile: ProfileResponse = {
         ...baseProfile,
@@ -138,6 +167,7 @@ export const createCalculationSlice = (set: StoreSet, get: StoreGet): Calculatio
         get().recalculateBudget();
       }
     } catch (err: any) {
+      if (isAbortError(err) || controller.signal.aborted) return;
       console.error('Error calculando perfil:', err);
       if (get().activeHopIndex === targetHopIdx) {
         set({
@@ -146,6 +176,10 @@ export const createCalculationSlice = (set: StoreSet, get: StoreGet): Calculatio
             err?.response?.data?.detail ||
             'Error consultando perfil de elevación. Verifica las coordenadas e intenta nuevamente.',
         });
+      }
+    } finally {
+      if (activeProfileController === controller) {
+        activeProfileController = null;
       }
     }
   },
@@ -168,22 +202,33 @@ export const createCalculationSlice = (set: StoreSet, get: StoreGet): Calculatio
       return get().recalculateProfile();
     }
 
+    if (activeProfileController) {
+      activeProfileController.abort();
+    }
+    const controller = new AbortController();
+    activeProfileController = controller;
+
     try {
-      const canopyResult = await computeCanopyProfile({
-        puntos: profile.puntos,
-        exclusiones: exclusionZones.map((z) => ({ inicio_km: z.inicio_km, fin_km: z.fin_km })),
-        sobreescrituras_puntuales: pointTreeOverrides,
-        sobreescrituras_edificios_puntuales: pointBuildingOverrides,
-        obstaculos_manuales: obstacles
-          .filter((o) => o.activo)
-          .map((o) => ({
-            distancia_km: o.distancia_km,
-            altura_m: o.altura_m,
-            ancho_m: o.ancho_m,
-            nombre: o.nombre,
-          })),
-        ee_project: eeProject,
-      });
+      const canopyResult = await computeCanopyProfile(
+        {
+          puntos: profile.puntos,
+          exclusiones: exclusionZones.map((z) => ({ inicio_km: z.inicio_km, fin_km: z.fin_km })),
+          sobreescrituras_puntuales: pointTreeOverrides,
+          sobreescrituras_edificios_puntuales: pointBuildingOverrides,
+          obstaculos_manuales: obstacles
+            .filter((o) => o.activo)
+            .map((o) => ({
+              distancia_km: o.distancia_km,
+              altura_m: o.altura_m,
+              ancho_m: o.ancho_m,
+              nombre: o.nombre,
+            })),
+          ee_project: eeProject,
+        },
+        controller.signal
+      );
+
+      if (controller.signal.aborted) return;
 
       const updatedProfile: ProfileResponse = {
         ...profile,
@@ -223,7 +268,12 @@ export const createCalculationSlice = (set: StoreSet, get: StoreGet): Calculatio
         get().recalculateBudget();
       }
     } catch (err) {
+      if (isAbortError(err) || controller.signal.aborted) return;
       console.error('Error actualizando canopia:', err);
+    } finally {
+      if (activeProfileController === controller) {
+        activeProfileController = null;
+      }
     }
   },
 
@@ -281,26 +331,37 @@ export const createCalculationSlice = (set: StoreSet, get: StoreGet): Calculatio
     const altA = elevA + Number(get().siteA.height_m || 25.0);
     const altB = elevB + Number(get().siteB.height_m || 30.0);
 
+    if (activeBudgetController) {
+      activeBudgetController.abort();
+    }
+    const controller = new AbortController();
+    activeBudgetController = controller;
+
     set({ loadingBudget: true, budgetError: null, rxSensitivityDbm: autoRxSens });
     try {
-      const budgetRes = await computeRFBudget({
-        distancia_km: distance,
-        frecuencia_ghz: freqGhz,
-        potencia_tx_dbm: txPowerDbm,
-        ganancia_antena_a_dbi: gainA,
-        ganancia_antena_b_dbi: gainB,
-        perdidas_adicionales_db: additionalLossesDb,
-        altitud_a_m: altA,
-        altitud_b_m: altB,
-        sensibilidad_rx_dbm: autoRxSens,
-        margen_disponibilidad_min_db: minFadeMarginDb,
-        ancho_canal_mhz: channelMhz,
-        factor_k: factorK,
-        radio_id: selectedRadioAId,
-        sensibilidad_rx_map: rA?.sensibilidad_rx_dbm ?? null,
-        throughput_radio_gbps: effectiveTpGbps,
-        modo_mcs_manual: selectedMcsMode ?? null,
-      });
+      const budgetRes = await computeRFBudget(
+        {
+          distancia_km: distance,
+          frecuencia_ghz: freqGhz,
+          potencia_tx_dbm: txPowerDbm,
+          ganancia_antena_a_dbi: gainA,
+          ganancia_antena_b_dbi: gainB,
+          perdidas_adicionales_db: additionalLossesDb,
+          altitud_a_m: altA,
+          altitud_b_m: altB,
+          sensibilidad_rx_dbm: autoRxSens,
+          margen_disponibilidad_min_db: minFadeMarginDb,
+          ancho_canal_mhz: channelMhz,
+          factor_k: factorK,
+          radio_id: selectedRadioAId,
+          sensibilidad_rx_map: rA?.sensibilidad_rx_dbm ?? null,
+          throughput_radio_gbps: effectiveTpGbps,
+          modo_mcs_manual: selectedMcsMode ?? null,
+        },
+        controller.signal
+      );
+
+      if (controller.signal.aborted) return;
 
       set((state) => {
         const isStillActiveHop =
@@ -315,12 +376,17 @@ export const createCalculationSlice = (set: StoreSet, get: StoreGet): Calculatio
         };
       });
     } catch (err: any) {
+      if (isAbortError(err) || controller.signal.aborted) return;
       console.error('Error calculando presupuesto RF:', err);
       if (get().activeHopIndex === targetHopIdx) {
         set({
           loadingBudget: false,
           budgetError: err?.response?.data?.detail || 'Error en cálculo de balance RF.',
         });
+      }
+    } finally {
+      if (activeBudgetController === controller) {
+        activeBudgetController = null;
       }
     }
   },

@@ -10,25 +10,25 @@ from sqlmodel import Session
 from app.domain.interfaces import EquipmentRepositoryPort
 from app.infrastructure.database.models.antenna import Antenna
 from app.infrastructure.database.models.radio import Radio
+from app.infrastructure.repositories.catalog_cache import (
+    get_cached_antenna_by_id,
+    get_cached_radio_by_id,
+)
 
 
 class SQLModelEquipmentRepository(EquipmentRepositoryPort):
-    """Implementación concreta del repositorio de equipamiento RF con SQLModel."""
+    """Implementación concreta del repositorio de equipamiento RF con SQLModel y caché."""
 
     def __init__(self, session: Optional[Session]) -> None:
         self.session = session
 
     def get_radio(self, radio_id: Optional[int]) -> Optional[Radio]:
-        """Obtiene una entidad `Radio` por ID o `None` si no aplica."""
-        if self.session is None or radio_id is None:
-            return None
-        return self.session.get(Radio, radio_id)
+        """Obtiene una entidad `Radio` por ID desde caché o DB."""
+        return get_cached_radio_by_id(self.session, radio_id)
 
     def get_antenna(self, antenna_id: Optional[int]) -> Optional[Antenna]:
-        """Obtiene una entidad `Antenna` por ID o `None` si no aplica."""
-        if self.session is None or antenna_id is None:
-            return None
-        return self.session.get(Antenna, antenna_id)
+        """Obtiene una entidad `Antenna` por ID desde caché o DB."""
+        return get_cached_antenna_by_id(self.session, antenna_id)
 
     def resolve_pair(
         self,
