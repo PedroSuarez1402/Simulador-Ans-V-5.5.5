@@ -156,7 +156,7 @@ export function mutateActiveEndpointInGraph(
   const currentSide = side === 'A' ? state.siteA : state.siteB;
   const nextEndpoint = { ...currentSide, ...updates };
 
-  // Nombre y coordenadas pertenecen al nodo geográfico; la altura de montaje pertenece exclusivamente al salto activo.
+  // Nombre, coordenadas y última altura del nodo se sincronizan en el grafo; cada salto conserva su montaje independiente en hops[].
   const nextNodes = state.nodes.map((n, idx) =>
     idx === targetIdx
       ? {
@@ -164,6 +164,7 @@ export function mutateActiveEndpointInGraph(
           name: nextEndpoint.name,
           lat: nextEndpoint.lat,
           lon: nextEndpoint.lon,
+          height_m: nextEndpoint.height_m,
         }
       : n
   );
@@ -284,13 +285,19 @@ export function computeBranchedHopTransition(
   if (existingHopIdx >= 0) return { existingHopIdx };
 
   const snapped = snapshotActiveHopState(state);
+  const resolvedFromHeight =
+    nextNodes.find((n) => n.id === resolvedFromId)?.height_m ?? defaultNewHeight;
+  const resolvedToHeight =
+    toNodeId !== 'NEW'
+      ? (nextNodes.find((n) => n.id === resolvedToId)?.height_m ?? defaultNewHeight)
+      : defaultNewHeight;
   const newHopEdge = createPtpHopEdge(
     state.hops.length,
     resolvedFromId,
     resolvedToId,
     undefined,
-    25.0,
-    defaultNewHeight
+    resolvedFromHeight,
+    resolvedToHeight
   );
   const nextHops = [...state.hops, newHopEdge];
   const newHopIdx = nextHops.length - 1;

@@ -424,3 +424,130 @@ def test_multihop_independent_heights_and_rf_params(sqlite_session):
     assert chain_budget.hops[1].budget.ancho_canal_mhz == 40
 
 
+def test_chain_kmz_preserves_distinct_per_hop_heights_on_shared_site(sqlite_session):
+    """Verifica que el KMZ multi-salto conserve y muestre las alturas independientes por salto en nodos compartidos."""
+    from app.api.v1.schemas.profile import ProfilePoint
+    from app.api.v1.schemas.report import ChainHopReportConfig, ChainInstallationReportRequest
+    from app.infrastructure.reporting.kmz_exporter import export_chain_kmz_3d
+
+    hop0_points = [
+        ProfilePoint(
+            sample_index=0,
+            distancia_km=0.0,
+            lat=4.60,
+            lon=-74.08,
+            elevacion_terreno_m=500.0,
+            cota_los_m=515.0,
+            fresnel_superior_m=515.0,
+            fresnel_inferior_m=515.0,
+            altura_arbol_m=2.0,
+        ),
+        ProfilePoint(
+            sample_index=1,
+            distancia_km=2.5,
+            lat=4.625,
+            lon=-74.06,
+            elevacion_terreno_m=540.0,
+            cota_los_m=569.5,
+            fresnel_superior_m=575.0,
+            fresnel_inferior_m=564.0,
+            altura_arbol_m=2.0,
+        ),
+        ProfilePoint(
+            sample_index=2,
+            distancia_km=5.0,
+            lat=4.65,
+            lon=-74.04,
+            elevacion_terreno_m=600.0,
+            cota_los_m=624.0,
+            fresnel_superior_m=624.0,
+            fresnel_inferior_m=624.0,
+            altura_arbol_m=2.0,
+        ),
+    ]
+    hop1_points = [
+        ProfilePoint(
+            sample_index=0,
+            distancia_km=0.0,
+            lat=4.65,
+            lon=-74.04,
+            elevacion_terreno_m=600.0,
+            cota_los_m=617.0,
+            fresnel_superior_m=617.0,
+            fresnel_inferior_m=617.0,
+            altura_arbol_m=2.0,
+        ),
+        ProfilePoint(
+            sample_index=1,
+            distancia_km=2.5,
+            lat=4.675,
+            lon=-74.02,
+            elevacion_terreno_m=570.0,
+            cota_los_m=597.0,
+            fresnel_superior_m=602.0,
+            fresnel_inferior_m=592.0,
+            altura_arbol_m=2.0,
+        ),
+        ProfilePoint(
+            sample_index=2,
+            distancia_km=5.0,
+            lat=4.70,
+            lon=-74.00,
+            elevacion_terreno_m=560.0,
+            cota_los_m=577.0,
+            fresnel_superior_m=577.0,
+            fresnel_inferior_m=577.0,
+            altura_arbol_m=2.0,
+        ),
+    ]
+
+    chain_req = ChainInstallationReportRequest(
+        project_name="Test Alturas Por Salto",
+        hops=[
+            ChainHopReportConfig(
+                hop_index=0,
+                site_from_name="Sitio A",
+                lat_a=4.60,
+                lon_a=-74.08,
+                height_a_m=15.0,
+                site_to_name="Sitio B",
+                lat_b=4.65,
+                lon_b=-74.04,
+                height_b_m=24.0,
+                frecuencia_ghz=5.8,
+                puntos=hop0_points,
+            ),
+            ChainHopReportConfig(
+                hop_index=1,
+                site_from_name="Sitio B",
+                lat_a=4.65,
+                lon_a=-74.04,
+                height_a_m=17.0,
+                site_to_name="Sitio C",
+                lat_b=4.70,
+                lon_b=-74.00,
+                height_b_m=17.0,
+                frecuencia_ghz=5.8,
+                puntos=hop1_points,
+            ),
+        ],
+    )
+
+    kmz_bytes = export_chain_kmz_3d(chain_req, session=sqlite_session)
+    with zipfile.ZipFile(io.BytesIO(kmz_bytes), "r") as zf:
+        chain_kml = zf.read("doc.kml").decode("utf-8")
+
+    assert "Sitio B (17.0m / 24.0m)" in chain_kml
+    assert "Montaje de Antenas por Salto" in chain_kml
+    assert "<b>24.0 m</b>" in chain_kml
+    assert "<b>17.0 m</b>" in chain_kml
+    assert "Sitio C (17.0m)" in chain_kml
+    assert "Sitio C (24.0m)" not in chain_kml
+    assert "-74.040000,4.650000,624.00" in chain_kml
+    assert "-74.040000,4.650000,617.00" in chain_kml
+    assert "Origen: Sitio A (15.0 m" in chain_kml
+    assert "Destino: Sitio B (24.0 m" in chain_kml
+    assert "Origen: Sitio B (17.0 m" in chain_kml
+    assert "Destino: Sitio C (17.0 m" in chain_kml
+
+

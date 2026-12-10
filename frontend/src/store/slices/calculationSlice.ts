@@ -10,12 +10,14 @@ import {
 } from '../../services/api';
 import {
   CalculationSlice,
+  LinkStoreState,
   StoreGet,
   StoreSet,
 } from '../types/linkStoreTypes';
 import {
   getRadioRxSensitivity,
   radioBObjFallback,
+  recalculateProfileHeights,
   syncActiveHopProfileToChain,
 } from '../helpers/linkStoreHelpers';
 import { resolveAntennaGainDbi } from '../../utils/rfUtils';
@@ -32,6 +34,52 @@ export function abortActiveCalculationRequests(): void {
     activeBudgetController.abort();
     activeBudgetController = null;
   }
+}
+
+function buildActiveHopProfilePatch(
+  state: LinkStoreState,
+  targetHopIdx: number,
+  targetMode: LinkStoreState['topologyMode'],
+  nextProfile: ProfileResponse,
+  capturedSiteA: LinkStoreState['siteA'],
+  capturedSiteB: LinkStoreState['siteB'],
+  extraActiveFields?: Partial<LinkStoreState>,
+  updateHopMaps: boolean = true
+): Partial<LinkStoreState> {
+  const isStillActiveHop =
+    state.activeHopIndex === targetHopIdx && state.topologyMode === targetMode;
+  const heightsChangedInFlight =
+    isStillActiveHop &&
+    (state.siteA.height_m !== capturedSiteA.height_m ||
+      state.siteB.height_m !== capturedSiteB.height_m);
+  const syncedProfile =
+    heightsChangedInFlight && nextProfile.puntos?.length
+      ? recalculateProfileHeights(
+          nextProfile,
+          state.siteA.height_m,
+          state.siteB.height_m,
+          state.factorK,
+          state.freqGhz,
+          state.obstacles
+        )
+      : nextProfile;
+  const effectiveSiteA = isStillActiveHop ? state.siteA : capturedSiteA;
+  const effectiveSiteB = isStillActiveHop ? state.siteB : capturedSiteB;
+  return {
+    hopProfilesByIndex: updateHopMaps
+      ? { ...(state.hopProfilesByIndex || {}), [targetHopIdx]: syncedProfile }
+      : state.hopProfilesByIndex,
+    chainProfile: updateHopMaps
+      ? syncActiveHopProfileToChain(
+          state.chainProfile,
+          targetHopIdx,
+          syncedProfile,
+          effectiveSiteA,
+          effectiveSiteB
+        )
+      : state.chainProfile,
+    ...(isStillActiveHop ? { profile: syncedProfile, ...extraActiveFields } : {}),
+  };
 }
 
 // Crea el slice de ejecución y almacenamiento de perfiles de terreno y balances RF aislados por salto.
@@ -142,26 +190,18 @@ export const createCalculationSlice = (set: StoreSet, get: StoreGet): Calculatio
         },
       };
 
-      set((state) => {
-        const isStillActiveHop =
-          state.activeHopIndex === targetHopIdx && state.topologyMode === targetMode;
-        const nextHopProfiles = {
-          ...(state.hopProfilesByIndex || {}),
-          [targetHopIdx]: fullProfile,
-        };
-        const nextChainProfile = syncActiveHopProfileToChain(
-          state.chainProfile,
+      set((state) =>
+        buildActiveHopProfilePatch(
+          state,
           targetHopIdx,
+          targetMode,
           fullProfile,
           siteA,
-          siteB
-        );
-        return {
-          hopProfilesByIndex: nextHopProfiles,
-          chainProfile: nextChainProfile,
-          ...(isStillActiveHop ? { profile: fullProfile, loadingProfile: false } : {}),
-        };
-      });
+          siteB,
+          { loadingProfile: false },
+          true
+        )
+      );
 
       if (get().activeHopIndex === targetHopIdx && get().topologyMode === targetMode) {
         get().recalculateBudget();
@@ -240,29 +280,18 @@ export const createCalculationSlice = (set: StoreSet, get: StoreGet): Calculatio
         },
       };
 
-      set((state) => {
-        const isStillActiveHop =
-          state.activeHopIndex === targetHopIdx && state.topologyMode === targetMode;
-        const nextHopProfiles =
+      set((state) =>
+        buildActiveHopProfilePatch(
+          state,
+          targetHopIdx,
+          targetMode,
+          updatedProfile,
+          siteA,
+          siteB,
+          undefined,
           targetMode !== 'PMP'
-            ? { ...(state.hopProfilesByIndex || {}), [targetHopIdx]: updatedProfile }
-            : state.hopProfilesByIndex;
-        const nextChainProfile =
-          targetMode !== 'PMP'
-            ? syncActiveHopProfileToChain(
-                state.chainProfile,
-                targetHopIdx,
-                updatedProfile,
-                siteA,
-                siteB
-              )
-            : state.chainProfile;
-        return {
-          hopProfilesByIndex: nextHopProfiles,
-          chainProfile: nextChainProfile,
-          ...(isStillActiveHop ? { profile: updatedProfile } : {}),
-        };
-      });
+        )
+      );
 
       if (get().activeHopIndex === targetHopIdx && get().topologyMode === targetMode) {
         get().recalculateBudget();

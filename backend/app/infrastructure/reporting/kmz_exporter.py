@@ -1,7 +1,7 @@
 """Módulo de infraestructura para exportación a KMZ 3D (Google Earth Pro y Web)."""
 
 import html
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from app.api.v1.schemas.profile import ProfilePoint
 from app.api.v1.schemas.report import (
@@ -210,7 +210,7 @@ def export_chain_kmz_3d(request: ChainInstallationReportRequest, session: Any) -
         return f"{obj.fabricante} {obj.modelo}" if obj else default
 
     resolved_hops: List[List[ProfilePoint]] = [_ensure_hop_profile_points(h) for h in request.hops]
-    seen_sites: Dict[str, Dict[str, Any]] = {}
+    seen_sites: Dict[Tuple[str, float, float], Dict[str, Any]] = {}
     chart_files: Dict[str, bytes] = {}
 
     for idx_h, h in enumerate(request.hops):
@@ -227,26 +227,41 @@ def export_chain_kmz_3d(request: ChainInstallationReportRequest, session: Any) -
         r_b = _get_name(Radio, radio_cache, h.radio_a_id if (h.symmetric or not h.radio_b_id) else h.radio_b_id, "Radio PTP 5 GHz")
         a_b = _get_name(Antenna, antenna_cache, h.antenna_a_id if (h.symmetric or not h.antenna_b_id) else h.antenna_b_id, "Antena Directiva")
 
-        for s_name, s_lat, s_lon, s_h, s_elev, s_rad, s_ant, s_az, s_tilt, s_tgt in (
-            (h.site_from_name, h.lat_a, h.lon_a, h.height_a_m, elev_a, r_a, a_a, az_ab, tilt_a_str, h.site_to_name),
-            (h.site_to_name, h.lat_b, h.lon_b, h.height_b_m, elev_b, r_b, a_b, az_ba, tilt_b_str, h.site_from_name),
+        for s_name, s_role, s_lat, s_lon, s_h, s_elev, s_rad, s_ant, s_az, s_tilt, s_tgt in (
+            (h.site_from_name, "Origen", h.lat_a, h.lon_a, h.height_a_m, elev_a, r_a, a_a, az_ab, tilt_a_str, h.site_to_name),
+            (h.site_to_name, "Destino", h.lat_b, h.lon_b, h.height_b_m, elev_b, r_b, a_b, az_ba, tilt_b_str, h.site_from_name),
         ):
-            if s_name not in seen_sites:
-                seen_sites[s_name] = {
+            site_key = (s_name, round(float(s_lat), 5), round(float(s_lon), 5))
+            mount_entry = {
+                "hop_num": h.hop_index + 1,
+                "role": s_role,
+                "height_m": float(s_h),
+                "ant_alt_m": s_elev + float(s_h),
+                "target": s_tgt,
+                "azimut": s_az,
+                "tilt": s_tilt,
+                "radio": s_rad,
+                "antenna": s_ant,
+            }
+            if site_key not in seen_sites:
+                seen_sites[site_key] = {
                     "name": s_name, "lat": s_lat, "lon": s_lon, "height_m": float(s_h),
                     "elev_m": s_elev, "ant_alt_m": s_elev + float(s_h), "radio": s_rad,
                     "antenna": s_ant, "azimut": s_az, "tilt": s_tilt, "target": s_tgt,
                     "targets": [s_tgt],
+                    "mounts": [mount_entry],
                 }
             else:
-                if s_tgt not in seen_sites[s_name]["targets"]:
-                    seen_sites[s_name]["targets"].append(s_tgt)
-                    seen_sites[s_name]["target"] = ", ".join(seen_sites[s_name]["targets"])
-                if float(s_h) > seen_sites[s_name]["height_m"]:
-                    seen_sites[s_name]["height_m"] = float(s_h)
-                    seen_sites[s_name]["ant_alt_m"] = s_elev + float(s_h)
+                seen_sites[site_key]["mounts"].append(mount_entry)
+                if s_tgt not in seen_sites[site_key]["targets"]:
+                    seen_sites[site_key]["targets"].append(s_tgt)
+                    seen_sites[site_key]["target"] = ", ".join(seen_sites[site_key]["targets"])
+                if float(s_h) > seen_sites[site_key]["height_m"]:
+                    seen_sites[site_key]["height_m"] = float(s_h)
+                    seen_sites[site_key]["ant_alt_m"] = s_elev + float(s_h)
 
         h_title = f"Salto {h.hop_index + 1}: {h.site_from_name} ➔ {h.site_to_name}"
+        chart_img_html = ""
         if puntos:
             los_coords = " ".join([
                 f"{h.lon_a:.6f},{h.lat_a:.6f},{elev_a + float(h.height_a_m):.2f}",
@@ -261,27 +276,39 @@ def export_chain_kmz_3d(request: ChainInstallationReportRequest, session: Any) -
             all_trees.extend(ht)
             all_bldgs.extend(hb)
             all_crit.extend(hc)
-            chart_files[f"files/profile_hop_{h.hop_index + 1}.png"] = render_profile_chart_png(
+            chart_path = f"files/profile_hop_{h.hop_index + 1}.png"
+            chart_files[chart_path] = render_profile_chart_png(
                 puntos=puntos, site_a_name=h.site_from_name, site_b_name=h.site_to_name,
                 height_a_m=h.height_a_m, height_b_m=h.height_b_m,
             )
+            chart_img_html = f'<div style="margin-top:8px;"><img src="{chart_path}" width="600" /></div>'
         else:
             los_coords = f"{h.lon_a:.6f},{h.lat_a:.6f},{h.height_a_m:.2f} {h.lon_b:.6f},{h.lat_b:.6f},{h.height_b_m:.2f}"
             fresnel_60 = fresnel_100 = ""
 
+        los_desc_html = (
+            f'<div style="font-family:Arial,sans-serif;font-size:12px;">'
+            f'<b>{html.escape(h_title)}</b><br/>'
+            f'Origen: {html.escape(h.site_from_name)} ({h.height_a_m:.1f} m, Cota {elev_a + float(h.height_a_m):.1f} msnm)<br/>'
+            f'Destino: {html.escape(h.site_to_name)} ({h.height_b_m:.1f} m, Cota {elev_b + float(h.height_b_m):.1f} msnm)<br/>'
+            f'Distancia: {d_km:.3f} km | Frecuencia: {h.frecuencia_ghz:.2f} GHz'
+            f'{chart_img_html}'
+            f'</div>'
+        )
         hop_folders.append(
             f"<Folder><name>{html.escape(h_title)}</name><open>1</open>"
-            f"<Placemark><name>⚡ Haz LOS: {html.escape(h_title)}</name><styleUrl>#sn_los</styleUrl>"
+            f"<Placemark><name>⚡ Haz LOS: {html.escape(h_title)}</name>"
+            f"<description><![CDATA[{los_desc_html}]]></description><styleUrl>#sn_los</styleUrl>"
             f"<LineString><extrude>0</extrude><tessellate>1</tessellate><altitudeMode>absolute</altitudeMode><coordinates>{los_coords}</coordinates></LineString></Placemark>"
             f"{fresnel_60}{fresnel_100}</Folder>"
         )
 
     site_placemarks = [
         build_chain_site_placemark(
-            s_name, s_data, format_dms(s_data["lat"], True), format_dms(s_data["lon"], False),
+            s_data["name"], s_data, format_dms(s_data["lat"], True), format_dms(s_data["lon"], False),
             square_footprint_coords(s_data["lat"], s_data["lon"], 2.5, s_data["ant_alt_m"]),
         )
-        for s_name, s_data in seen_sites.items()
+        for s_data in seen_sites.values()
     ]
     kml_content = build_chain_kml_document(
         html.escape(request.project_name), html.escape(request.organization), html.escape(request.engineer_name),

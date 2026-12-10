@@ -347,7 +347,10 @@ export async function computeCanopyProfile(
   total_intrusiones_fresnel: number;
   estado_general: string;
 }> {
-  const res = await api.post('/canopy/profile', params, { signal });
+  const res = await api.post('/canopy/profile', params, {
+    signal,
+    timeout: 90000,
+  });
   return res.data;
 }
 

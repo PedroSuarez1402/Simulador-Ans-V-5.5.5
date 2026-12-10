@@ -161,19 +161,62 @@ def _build_ptp_site_placemark(ctx: Dict[str, Any], is_master: bool) -> str:
 def build_chain_site_placemark(s_name: str, s_data: Dict[str, Any], dms_lat: str, dms_lon: str, tower_coords: str) -> str:
     """Construye el Placemark 3D de un emplazamiento en topología Multi-Salto/PMP."""
     s_safe = html.escape(s_name)
+    mounts = s_data.get("mounts") or []
+    unique_heights = (
+        sorted({round(float(m["height_m"]), 1) for m in mounts})
+        if mounts
+        else [round(float(s_data["height_m"]), 1)]
+    )
+    if len(unique_heights) > 1:
+        heights_title = " / ".join(f"{h:.1f}m" for h in unique_heights)
+        height_summary_html = (
+            f"<b>Altura Torre (Máx):</b> {s_data['height_m']:.1f} m "
+            f"(Cota Máx: {s_data['ant_alt_m']:.1f} msnm)"
+        )
+    else:
+        heights_title = f"{s_data['height_m']:.1f}m"
+        height_summary_html = (
+            f"<b>Altura Torre:</b> {s_data['height_m']:.1f} m "
+            f"(Cota Antena: {s_data['ant_alt_m']:.1f} msnm)"
+        )
+
+    mounts_table_html = ""
+    if len(mounts) > 1:
+        rows_html = "".join(
+            f"<tr>"
+            f"<td>Salto {int(m['hop_num'])} ({html.escape(str(m.get('role', '')))})</td>"
+            f"<td>{html.escape(str(m.get('target', '')))}</td>"
+            f"<td><b>{float(m['height_m']):.1f} m</b></td>"
+            f"<td>{float(m.get('azimut', 0.0)):.2f}° / {html.escape(str(m.get('tilt', '')))}</td>"
+            f"<td>{html.escape(str(m.get('radio', '')))} / {html.escape(str(m.get('antenna', '')))}</td>"
+            f"</tr>"
+            for m in mounts
+        )
+        mounts_table_html = (
+            '<div style="margin-top:8px;">'
+            '<b style="color:#163a70;">Montaje de Antenas por Salto</b>'
+            '<table style="width:100%;border-collapse:collapse;margin-top:4px;font-size:11px;" border="1" cellpadding="3">'
+            '<tr style="background:#e5e7eb;">'
+            '<th>Salto</th><th>Hacia</th><th>Altura</th><th>Azimut / Tilt</th><th>Equipo</th>'
+            '</tr>'
+            f"{rows_html}"
+            "</table></div>"
+        )
+
     return f"""
       <Placemark>
-        <name>🗼 {s_safe} ({s_data['height_m']:.1f}m)</name>
+        <name>🗼 {s_safe} ({heights_title})</name>
         <description><![CDATA[
-          <div style="font-family:Arial,sans-serif;font-size:12px;width:340px;">
+          <div style="font-family:Arial,sans-serif;font-size:12px;width:420px;">
             <h3 style="margin:0 0 6px 0;color:#163a70;">Sitio: {s_safe}</h3>
             <p style="margin:3px 0;"><b>Coordenadas:</b> {dms_lat}, {dms_lon} ({s_data['lat']:.6f}°, {s_data['lon']:.6f}°)</p>
             <p style="margin:3px 0;"><b>Elevación Terreno:</b> {s_data['elev_m']:.1f} msnm</p>
-            <p style="margin:3px 0;"><b>Altura Torre:</b> {s_data['height_m']:.1f} m (Cota Antena: {s_data['ant_alt_m']:.1f} msnm)</p>
+            <p style="margin:3px 0;">{height_summary_html}</p>
             <p style="margin:3px 0;"><b>Tipo de Radio:</b> {html.escape(s_data['radio'])}</p>
             <p style="margin:3px 0;"><b>Tipo de Antena:</b> {html.escape(s_data['antenna'])}</p>
             <p style="margin:3px 0;"><b>Azimut:</b> {s_data['azimut']:.2f}° (Hacia {html.escape(s_data['target'])})</p>
-            <p style="margin:3px 0;"><b>Tilt:</b> {s_data['tilt']}</p>
+            <p style="margin:3px 0;"><b>Tilt:</b> {html.escape(str(s_data['tilt']))}</p>
+            {mounts_table_html}
           </div>
         ]]></description>
         <styleUrl>#sn_tower</styleUrl>

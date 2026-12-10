@@ -92,8 +92,16 @@ export const createSiteSlice = (set: StoreSet, get: StoreGet): SiteSlice => ({
     }
 
     set((s) => {
+      const { fromIdx, toIdx } = getHopEndpoints(s.nodes, s.hops, s.activeHopIndex);
       const nextSiteA = { ...s.siteA, height_m: heightA };
       const nextSiteB = { ...s.siteB, height_m: heightB };
+      const nextNodes = s.nodes.map((n, idx) =>
+        idx === fromIdx
+          ? { ...n, height_m: heightA }
+          : idx === toIdx
+          ? { ...n, height_m: heightB }
+          : n
+      );
       const nextHops = s.hops.map((h, idx) =>
         idx === s.activeHopIndex
           ? { ...h, fromHeightM: heightA, toHeightM: heightB }
@@ -116,6 +124,8 @@ export const createSiteSlice = (set: StoreSet, get: StoreGet): SiteSlice => ({
       return {
         siteA: nextSiteA,
         siteB: nextSiteB,
+        nodes: nextNodes,
+        sites: nodesToSites(nextNodes),
         hops: nextHops,
         profile: nextProfile,
         hopProfilesByIndex: nextHopProfiles,

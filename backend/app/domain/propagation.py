@@ -1,7 +1,7 @@
 """Propagación geométrica, zonas de Fresnel, FSPL (ITU-R P.525) y perfil topográfico."""
 
 import math
-from typing import Dict, List
+from typing import Any, Dict, List
 import numpy as np
 
 from app.domain.constants import (

@@ -1,6 +1,7 @@
 """Muestreo satelital en Google Earth Engine (ETH 10m, Google Open Buildings 2.5D y respaldo GEDI)."""
 
 import logging
+import os
 import threading
 from typing import Dict, List, Optional, Tuple
 
@@ -37,7 +38,18 @@ def ee_initialize(project_id: Optional[str] = None) -> tuple[bool, str]:
         return False, "La librería earthengine-api no está instalada en el entorno."
     try:
         proj = project_id or settings.EE_PROJECT
-        if proj:
+        creds_path = (os.environ.get("GOOGLE_APPLICATION_CREDENTIALS") or "").strip()
+        if creds_path and os.path.isfile(creds_path):
+            import google.auth
+
+            creds, _ = google.auth.default(
+                scopes=["https://www.googleapis.com/auth/earthengine"]
+            )
+            if proj:
+                ee.Initialize(credentials=creds, project=proj)
+            else:
+                ee.Initialize(credentials=creds)
+        elif proj:
             ee.Initialize(project=proj)
         else:
             ee.Initialize()

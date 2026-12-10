@@ -254,16 +254,18 @@ export const useProjectIO = (
             i
           );
           const cachedHopPts = hopProfilesByIndex?.[i]?.puntos;
+          const hopHeightA = i === activeHopIndex ? (siteA.height_m ?? fromNode.height_m) : fromNode.height_m;
+          const hopHeightB = i === activeHopIndex ? (siteB.height_m ?? toNode.height_m) : toNode.height_m;
           return {
             hop_index: i,
             site_from_name: (fromNode.name || '').trim() || `Sitio ${fromLetter}`,
             lat_a: fromNode.lat as number,
             lon_a: fromNode.lon as number,
-            height_a_m: fromNode.height_m,
+            height_a_m: hopHeightA,
             site_to_name: (toNode.name || '').trim() || `Sitio ${toLetter}`,
             lat_b: toNode.lat as number,
             lon_b: toNode.lon as number,
-            height_b_m: toNode.height_m,
+            height_b_m: hopHeightB,
             radio_a_id: hopEq.radioAId,
             radio_b_id: hopEq.symmetric ? hopEq.radioAId : hopEq.radioBId,
             antenna_a_id: hopEq.antennaAId,
@@ -331,7 +333,7 @@ export const useProjectIO = (
 
         const safeA = cleanSiteAName.replace(/[^A-Za-z0-9_-]+/g, '_');
         const safeB = cleanSiteBName.replace(/[^A-Za-z0-9_-]+/g, '_');
-        filename = `Enlace_3D_${safeA}_a_${safeB}.kmz`;
+        filename = `Enlace_3D_${safeA}_${Math.round(siteA.height_m)}m_a_${safeB}_${Math.round(siteB.height_m)}m.kmz`;
       } else {
         return;
       }
