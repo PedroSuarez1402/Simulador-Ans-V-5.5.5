@@ -53,6 +53,7 @@ export const ProfileChartHeader: React.FC<ProfileChartHeaderProps> = ({
   stats,
 }) => {
   const hopsCount = useLinkStore((s) => s.hops?.length || Math.max(1, sites.length - 1));
+  const pendingHopsProgress = useLinkStore((s) => s.pendingHopsProgress);
   const [optimizationToast, setOptimizationToast] = useState<string | null>(null);
   const [isFullscreen, setIsFullscreen] = useState<boolean>(
     typeof document !== 'undefined' ? Boolean(document.fullscreenElement) : false
@@ -137,6 +138,19 @@ export const ProfileChartHeader: React.FC<ProfileChartHeaderProps> = ({
             </span>
           )}
 
+          {!isPmp && pendingHopsProgress && (
+            <span
+              role="status"
+              aria-live="polite"
+              className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-sky-50 dark:bg-sky-950/70 border border-sky-200 dark:border-sky-800/70 text-[10px] font-medium text-sky-700 dark:text-sky-300"
+            >
+              <span className="w-2.5 h-2.5 border-2 border-sky-600 dark:border-sky-400 border-t-transparent rounded-full animate-spin shrink-0" />
+              <span>
+                Calculando saltos pendientes ({pendingHopsProgress.current}/{pendingHopsProgress.total})...
+              </span>
+            </span>
+          )}
+
           {!isPmp && hopsCount > 1 && (
             <div className="flex items-center gap-0.5 bg-slate-100 dark:bg-slate-950 p-0.5 rounded-md border border-slate-200 dark:border-slate-800">
               <Button
@@ -144,12 +158,13 @@ export const ProfileChartHeader: React.FC<ProfileChartHeaderProps> = ({
                 size="xs"
                 disabled={activeHopIndex === 0}
                 onClick={() => setActiveHopIndex(activeHopIndex - 1)}
-                className="h-5 w-5 p-0"
+                className="h-6 w-6 !p-0 px-0 py-0 text-slate-700 dark:text-slate-100 hover:bg-slate-200 dark:hover:bg-slate-800"
                 title="Salto Anterior"
+                aria-label="Salto Anterior"
               >
-                <ChevronLeft className="w-3.5 h-3.5" />
+                <ChevronLeft className="w-4 h-4 shrink-0" />
               </Button>
-              <span className="text-[10px] font-bold text-slate-700 dark:text-slate-300 px-1 font-mono">
+              <span className="text-[10px] font-bold text-slate-700 dark:text-slate-200 px-1 font-mono">
                 {activeHopIndex + 1}/{hopsCount}
               </span>
               <Button
@@ -157,10 +172,11 @@ export const ProfileChartHeader: React.FC<ProfileChartHeaderProps> = ({
                 size="xs"
                 disabled={activeHopIndex >= hopsCount - 1}
                 onClick={() => setActiveHopIndex(activeHopIndex + 1)}
-                className="h-5 w-5 p-0"
+                className="h-6 w-6 !p-0 px-0 py-0 text-slate-700 dark:text-slate-100 hover:bg-slate-200 dark:hover:bg-slate-800"
                 title="Salto Siguiente"
+                aria-label="Salto Siguiente"
               >
-                <ChevronRight className="w-3.5 h-3.5" />
+                <ChevronRight className="w-4 h-4 shrink-0" />
               </Button>
             </div>
           )}
@@ -175,12 +191,13 @@ export const ProfileChartHeader: React.FC<ProfileChartHeaderProps> = ({
                   const prev = pmpCpes[activeCpeIndex - 1];
                   if (prev) setActiveCpeId(prev.id);
                 }}
-                className="h-5 w-5 p-0"
+                className="h-6 w-6 !p-0 px-0 py-0 text-slate-700 dark:text-slate-100 hover:bg-slate-200 dark:hover:bg-slate-800"
                 title="CPE Anterior"
+                aria-label="CPE Anterior"
               >
-                <ChevronLeft className="w-3.5 h-3.5" />
+                <ChevronLeft className="w-4 h-4 shrink-0" />
               </Button>
-              <span className="text-[10px] font-bold text-slate-700 dark:text-slate-300 px-1 font-mono">
+              <span className="text-[10px] font-bold text-slate-700 dark:text-slate-200 px-1 font-mono">
                 CPE {activeCpeIndex + 1}/{pmpCpes.length}
               </span>
               <Button
@@ -191,10 +208,11 @@ export const ProfileChartHeader: React.FC<ProfileChartHeaderProps> = ({
                   const next = pmpCpes[activeCpeIndex + 1];
                   if (next) setActiveCpeId(next.id);
                 }}
-                className="h-5 w-5 p-0"
+                className="h-6 w-6 !p-0 px-0 py-0 text-slate-700 dark:text-slate-100 hover:bg-slate-200 dark:hover:bg-slate-800"
                 title="CPE Siguiente"
+                aria-label="CPE Siguiente"
               >
-                <ChevronRight className="w-3.5 h-3.5" />
+                <ChevronRight className="w-4 h-4 shrink-0" />
               </Button>
             </div>
           )}

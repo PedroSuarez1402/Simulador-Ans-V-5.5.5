@@ -15,6 +15,7 @@ import {
   createBlankCpeNode,
   createBlankSite,
   createEmptyHopObstacles,
+  getHopEndpoints,
   hasValidCpeCoords,
   normalizePtpGraph,
 } from '../helpers/linkStoreHelpers';
@@ -44,11 +45,16 @@ const triggerFreshCalculations = (get: StoreGet) => {
     return;
   }
 
+  const anyValidHop = latest.hops.some((_, idx) => {
+    const { fromNode, toNode } = getHopEndpoints(latest.nodes, latest.hops, idx);
+    return hasValidSiteCoords(fromNode) && hasValidSiteCoords(toNode);
+  });
+  if (latest.hops.length > 1 && anyValidHop) {
+    void get().recalculateChain();
+    return;
+  }
   if (hasValidSiteCoords(latest.siteA) && hasValidSiteCoords(latest.siteB)) {
     void get().recalculateProfile();
-  }
-  if (latest.hops.length > 1 && areAllHopsValid(latest.nodes, latest.hops)) {
-    void get().recalculateChain();
   }
 };
 
@@ -114,22 +120,33 @@ export const createProjectSlice = (set: StoreSet, get: StoreGet): ProjectSlice =
     const latest = get();
     if (latest.topologyMode === 'PMP') {
       if (
-        !incoming.pmpResults &&
+        !latest.pmpResults &&
         hasValidSiteCoords(latest.pmpAp) &&
         latest.pmpCpes.some((c) => hasValidCpeCoords(c))
       ) {
         void get().recalculatePmp();
       }
     } else {
-      if (!latest.profile && hasValidSiteCoords(latest.siteA) && hasValidSiteCoords(latest.siteB)) {
-        void get().recalculateProfile();
-      }
-      if (
-        !incoming.chainProfile &&
+      const hasPendingValidHops = latest.hops.some((_, idx) => {
+        const { fromNode, toNode } = getHopEndpoints(latest.nodes, latest.hops, idx);
+        if (!hasValidSiteCoords(fromNode) || !hasValidSiteCoords(toNode)) return false;
+        return !latest.hopProfilesByIndex?.[idx]?.puntos?.length || !latest.hopBudgetsByIndex?.[idx];
+      });
+      const needsChainCalc =
         latest.hops.length > 1 &&
-        areAllHopsValid(latest.nodes, latest.hops)
-      ) {
+        (hasPendingValidHops ||
+          ((!latest.chainProfile || !latest.chainBudget) &&
+            areAllHopsValid(latest.nodes, latest.hops)));
+
+      if (needsChainCalc) {
+        // recalculateChain prioriza activeHopIndex primero y encola los demás saltos de uno en uno (concurrencia = 1)
         void get().recalculateChain();
+      } else if (hasValidSiteCoords(latest.siteA) && hasValidSiteCoords(latest.siteB)) {
+        if (!latest.profile) {
+          void get().recalculateProfile();
+        } else if (!latest.budget) {
+          void get().recalculateBudget();
+        }
       }
     }
 
@@ -294,11 +311,10 @@ export const createProjectSlice = (set: StoreSet, get: StoreGet): ProjectSlice =
       budgetError: null,
     });
 
-    if (hasValidSiteCoords(fromNode) && hasValidSiteCoords(toNode)) {
-      void get().recalculateProfile();
-    }
     if (kmzGraph.hops.length > 1 && areAllHopsValid(kmzGraph.nodes, kmzGraph.hops)) {
       void get().recalculateChain();
+    } else if (hasValidSiteCoords(fromNode) && hasValidSiteCoords(toNode)) {
+      void get().recalculateProfile();
     }
   },
 

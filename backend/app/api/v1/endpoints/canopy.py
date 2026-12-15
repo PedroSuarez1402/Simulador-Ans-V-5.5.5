@@ -10,6 +10,12 @@ from app.infrastructure.canopy.gee_provider import (
     compute_combined_canopy_profile,
     get_canopy_cache_diagnostics,
 )
+from app.infrastructure.elevation.dem_provider import (
+    ELEVATION_PROVIDER_UNAVAILABLE_CODE,
+    ElevationProviderUnavailableError,
+    GISConcurrencyTimeoutError,
+    run_gis_job_sync,
+)
 
 router = APIRouter()
 
@@ -52,11 +58,12 @@ def clear_cache() -> Dict[str, str]:
     dependencies=[Depends(require_permission(RADIO_MODULE_ACCESS))],
 )
 def compute_canopy_profile(request: CanopyProfileRequest) -> CanopyProfileResponse:
-    """Calcula el perfil combinado con arbolización y obstáculos."""
+    """Calcula el perfil combinado con arbolización y obstáculos en threadpool acotado sin bloquear el event loop."""
     try:
         raw_points = [p.model_dump() for p in request.puntos]
 
-        combined = compute_combined_canopy_profile(
+        combined = run_gis_job_sync(
+            compute_combined_canopy_profile,
             points=raw_points,
             exclusions=request.exclusiones,
             overrides=request.sobreescrituras,
@@ -64,6 +71,7 @@ def compute_canopy_profile(request: CanopyProfileRequest) -> CanopyProfileRespon
             point_building_overrides=request.sobreescrituras_edificios_puntuales,
             manual_obstacles=request.obstaculos_manuales,
             project_id=request.ee_project,
+            timeout_s=35.0,
         )
 
         puntos_res: List[ProfilePoint] = []
@@ -113,8 +121,14 @@ def compute_canopy_profile(request: CanopyProfileRequest) -> CanopyProfileRespon
             estado_general=estado_general,
         )
 
+    except (ElevationProviderUnavailableError, GISConcurrencyTimeoutError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc),
+            headers={"X-Error-Code": ELEVATION_PROVIDER_UNAVAILABLE_CODE, "Retry-After": "3"},
+        ) from exc
     except Exception as exc:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Error al procesar dosel y obstáculos: {exc}",
-        )
+        ) from exc

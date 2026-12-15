@@ -1,5 +1,5 @@
 import React from 'react';
-import { GitBranch, Link2, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { AlertTriangle, GitBranch, Link2, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { Button, DropdownSelect } from '../../../components/ui';
 import {
   areAllHopsValid,
@@ -10,6 +10,7 @@ import {
   SiteConfig,
 } from '../../../types';
 import { useMultiHopBar } from '../hooks/useMultiHopBar';
+import { useLinkStore } from '../../../store/useLinkStore';
 
 interface MultiHopBarProps {
   nodes: PtpSiteNode[];
@@ -45,6 +46,8 @@ export const MultiHopBar: React.FC<MultiHopBarProps> = ({
   loadingChain,
   rightSlot,
 }) => {
+  const pendingHopsProgress = useLinkStore((s) => s.pendingHopsProgress);
+  const chainError = useLinkStore((s) => s.chainError);
   const {
     showBranchForm,
     setShowBranchForm,
@@ -158,6 +161,31 @@ export const MultiHopBar: React.FC<MultiHopBarProps> = ({
               />
             )}
           </div>
+
+          {pendingHopsProgress && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-sky-50 dark:bg-sky-950/70 border border-sky-200 dark:border-sky-800/70 text-[10px] font-medium text-sky-700 dark:text-sky-300 shrink-0"
+            >
+              <span className="w-2.5 h-2.5 border-2 border-sky-600 dark:border-sky-400 border-t-transparent rounded-full animate-spin shrink-0" />
+              <span>
+                Calculando saltos pendientes ({pendingHopsProgress.current}/{pendingHopsProgress.total})...
+              </span>
+            </div>
+          )}
+
+          {!pendingHopsProgress && chainError && (
+            <button
+              type="button"
+              onClick={() => recalculateChain()}
+              title={`${chainError} — Haz clic para reintentar saltos pendientes`}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/70 border border-amber-300 dark:border-amber-800/70 text-[10px] font-medium text-amber-800 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-900/60 transition-colors shrink-0"
+            >
+              <AlertTriangle className="w-3 h-3 shrink-0" />
+              <span>GIS ocupado · Reintentar saltos</span>
+            </button>
+          )}
 
           {hops.length > 1 && (
             <div className="hidden xl:flex items-center gap-1.5 bg-white dark:bg-slate-900 px-2 py-0.5 rounded border border-slate-200 dark:border-slate-800 text-[11px] font-mono shrink-0">

@@ -123,6 +123,7 @@ export function buildBlankWorkspacePatch(
     chainBudget: null,
     loadingChain: false,
     chainError: null,
+    pendingHopsProgress: null,
     history: [],
     freqGhz: defaultEq.freqGhz,
     factorK: defaultEq.factorK,

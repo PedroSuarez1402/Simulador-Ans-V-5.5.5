@@ -58,6 +58,7 @@ export interface SiteSlice {
   chainBudget: ChainRFBudgetResponse | null;
   loadingChain: boolean;
   chainError: string | null;
+  pendingHopsProgress: { current: number; total: number } | null;
   history: any[];
   setSiteA: (updates: Partial<SiteConfig>) => void;
   setSiteB: (updates: Partial<SiteConfig>) => void;

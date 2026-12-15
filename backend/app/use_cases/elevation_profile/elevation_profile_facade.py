@@ -84,7 +84,7 @@ class ElevationProfileFacade:
             )
         )
         if cold_count > 1:
-            with ThreadPoolExecutor(max_workers=min(6, cold_count)) as pool:
+            with ThreadPoolExecutor(max_workers=min(2, cold_count)) as pool:
                 hop_responses = list(pool.map(_calc_hop, hop_pairs))
         else:
             hop_responses = [_calc_hop(hop) for hop in hop_pairs]

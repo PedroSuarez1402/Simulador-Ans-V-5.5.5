@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useRef } from 'react';
 import createPlotlyComponent from 'react-plotly.js/factory';
 import Plotly from 'plotly.js-basic-dist-min';
-import { Activity, ShieldAlert } from 'lucide-react';
-import { ResizableContainer } from '../../../components/ui';
+import { Activity, RefreshCw, ShieldAlert } from 'lucide-react';
+import { Button, ResizableContainer } from '../../../components/ui';
+import { useLinkStore } from '../../../store/useLinkStore';
 import { getDetachedWorkspaceMode } from '../../../utils/workspaceTabSync';
 import { useProfileChart } from '../hooks/useProfileChart';
 import { ProfileChartHeader } from './ProfileChartHeader';
@@ -135,9 +136,26 @@ export const ProfileChart: React.FC<ProfileChartProps> = ({
           )}
 
           {effectiveError && (
-            <div className="w-full h-full flex flex-col items-center justify-center text-rose-600 dark:text-rose-400 text-xs p-4 text-center">
-              <ShieldAlert className="w-8 h-8 mb-2" />
-              <span>{effectiveError}</span>
+            <div className="w-full h-full flex flex-col items-center justify-center gap-3 text-rose-600 dark:text-rose-400 text-xs p-4 text-center">
+              <ShieldAlert className="w-8 h-8" />
+              <span className="max-w-lg">{effectiveError}</span>
+              <Button
+                variant="outline"
+                size="xs"
+                leftIcon={<RefreshCw className="w-3.5 h-3.5" />}
+                onClick={() => {
+                  const st = useLinkStore.getState();
+                  if (st.topologyMode === 'PMP') {
+                    void st.recalculatePmp();
+                  } else if (st.hops.length > 1) {
+                    void st.recalculateChain();
+                  } else {
+                    void st.recalculateProfile();
+                  }
+                }}
+              >
+                Reintentar consulta topográfica
+              </Button>
             </div>
           )}
 

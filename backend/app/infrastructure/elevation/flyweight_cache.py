@@ -167,7 +167,7 @@ _PROFILE_CACHE: "OrderedDict[Tuple[Any, ...], Tuple[Tuple[float, float, float, f
     OrderedDict()
 )
 _INFLIGHT_PROFILE_LOCK = threading.Lock()
-_INFLIGHT_PROFILES: Dict[Tuple[Any, ...], threading.Event] = {}
+_INFLIGHT_PROFILES: Dict[Tuple[Any, ...], List[Any]] = {}
 
 
 def _cached_profile_query(
@@ -179,7 +179,7 @@ def _cached_profile_query(
     provider: str,
     smooth: bool,
 ) -> Tuple[Tuple[float, float, float, float], ...]:
-    """Consulta y registra en la caché LRU acotada de trayectorias completas."""
+    """Consulta y registra en la caché LRU acotada únicamente trayectorias reales completas."""
     key_tuple = (lat_a_r, lon_a_r, lat_b_r, lon_b_r, samples, provider, smooth)
     with _INFLIGHT_PROFILE_LOCK:
         hit = _PROFILE_CACHE.get(key_tuple)
@@ -219,29 +219,41 @@ def _cached_profile_query(
 def _fetch_cached_profile_single_flight(
     key_tuple: Tuple[float, float, float, float, int, str, bool],
 ) -> Tuple[Tuple[float, float, float, float], ...]:
-    """Coalescing single-flight para evitar llamadas externas duplicadas bajo concurrencia."""
+    """Coalescing single-flight que propaga fallos del proveedor sin re-disparar consultas en cooldown."""
+    holder: Optional[List[Any]] = None
+    is_leader = False
     with _INFLIGHT_PROFILE_LOCK:
         hit = _PROFILE_CACHE.get(key_tuple)
         if hit is not None:
             _PROFILE_CACHE.move_to_end(key_tuple)
             return hit
-        wait_event = _INFLIGHT_PROFILES.get(key_tuple)
-        leader_event: Optional[threading.Event] = None
-        if wait_event is None:
-            leader_event = threading.Event()
-            _INFLIGHT_PROFILES[key_tuple] = leader_event
+        holder = _INFLIGHT_PROFILES.get(key_tuple)
+        if holder is None:
+            holder = [threading.Event(), None]
+            _INFLIGHT_PROFILES[key_tuple] = holder
+            is_leader = True
 
-    if wait_event is not None:
-        wait_event.wait(timeout=35.0)
+    if not is_leader and holder is not None:
+        holder[0].wait(timeout=30.0)
+        with _INFLIGHT_PROFILE_LOCK:
+            hit = _PROFILE_CACHE.get(key_tuple)
+            if hit is not None:
+                _PROFILE_CACHE.move_to_end(key_tuple)
+                return hit
+        if holder[1] is not None:
+            raise holder[1]
         return _cached_profile_query(*key_tuple)
 
-    own_event = leader_event or threading.Event()
+    assert holder is not None
     try:
         return _cached_profile_query(*key_tuple)
+    except Exception as exc:
+        holder[1] = exc
+        raise
     finally:
-        own_event.set()
+        holder[0].set()
         with _INFLIGHT_PROFILE_LOCK:
-            if _INFLIGHT_PROFILES.get(key_tuple) is own_event:
+            if _INFLIGHT_PROFILES.get(key_tuple) is holder:
                 _INFLIGHT_PROFILES.pop(key_tuple, None)
 
 

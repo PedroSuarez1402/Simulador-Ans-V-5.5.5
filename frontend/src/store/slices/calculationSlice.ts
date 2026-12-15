@@ -24,6 +24,31 @@ import { resolveAntennaGainDbi } from '../../utils/rfUtils';
 
 let activeProfileController: AbortController | null = null;
 let activeBudgetController: AbortController | null = null;
+let activeProfileInFlightPromise: Promise<void> | null = null;
+
+export function getActiveProfilePromise(): Promise<void> | null {
+  return activeProfileInFlightPromise;
+}
+
+export function formatElevationErrorMessage(err: any, fallback: string): string {
+  const status = err?.response?.status;
+  const rawDetail = err?.response?.data?.detail;
+  const detailStr =
+    typeof rawDetail === 'string'
+      ? rawDetail
+      : rawDetail && typeof rawDetail === 'object'
+      ? String(rawDetail.message || rawDetail.code || '')
+      : '';
+  const headerCode = err?.response?.headers?.['x-error-code'] || rawDetail?.code || '';
+  if (
+    status === 503 ||
+    headerCode === 'ELEVATION_PROVIDER_UNAVAILABLE' ||
+    detailStr.includes('ELEVATION_PROVIDER_UNAVAILABLE')
+  ) {
+    return 'Proveedores topográficos temporalmente ocupados o en límite de tasa (ELEVATION_PROVIDER_UNAVAILABLE). Espera unos segundos y pulsa Reintentar.';
+  }
+  return detailStr || fallback;
+}
 
 export function abortActiveCalculationRequests(): void {
   if (activeProfileController) {
@@ -141,85 +166,97 @@ export const createCalculationSlice = (set: StoreSet, get: StoreGet): Calculatio
     const controller = new AbortController();
     activeProfileController = controller;
 
-    set({ loadingProfile: true, profileError: null });
+    const runTask = (async () => {
+      set({ loadingProfile: true, profileError: null });
+      try {
+        const baseProfile = await computeElevationProfile(
+          {
+            lat_a: siteA.lat,
+            lon_a: siteA.lon,
+            altura_a_m: siteA.height_m,
+            lat_b: siteB.lat,
+            lon_b: siteB.lon,
+            altura_b_m: siteB.height_m,
+            frecuencia_ghz: freqGhz,
+            factor_k: factorK,
+            samples: samples,
+            suavizado: smoothing,
+          },
+          controller.signal
+        );
+
+        const canopyResult = await computeCanopyProfile(
+          {
+            puntos: baseProfile.puntos,
+            exclusiones: exclusionZones.map((z) => ({ inicio_km: z.inicio_km, fin_km: z.fin_km })),
+            sobreescrituras_puntuales: pointTreeOverrides,
+            sobreescrituras_edificios_puntuales: pointBuildingOverrides,
+            obstaculos_manuales: obstacles
+              .filter((o) => o.activo)
+              .map((o) => ({
+                distancia_km: o.distancia_km,
+                altura_m: o.altura_m,
+                ancho_m: o.ancho_m,
+                nombre: o.nombre,
+              })),
+            ee_project: eeProject,
+          },
+          controller.signal
+        );
+
+        if (controller.signal.aborted) return;
+
+        const fullProfile: ProfileResponse = {
+          ...baseProfile,
+          puntos: canopyResult.puntos,
+          resumen_despeje: {
+            ...baseProfile.resumen_despeje,
+            puntos_con_obstruccion: canopyResult.total_obstrucciones_los,
+            estado_linea_vista: canopyResult.estado_general,
+          },
+        };
+
+        set((state) =>
+          buildActiveHopProfilePatch(
+            state,
+            targetHopIdx,
+            targetMode,
+            fullProfile,
+            siteA,
+            siteB,
+            { loadingProfile: false },
+            true
+          )
+        );
+
+        if (get().activeHopIndex === targetHopIdx && get().topologyMode === targetMode) {
+          await get().recalculateBudget();
+        }
+      } catch (err: any) {
+        if (isAbortError(err) || controller.signal.aborted) return;
+        console.error('Error calculando perfil:', err);
+        if (get().activeHopIndex === targetHopIdx) {
+          set({
+            loadingProfile: false,
+            profileError: formatElevationErrorMessage(
+              err,
+              'Error consultando perfil de elevación. Verifica las coordenadas e intenta nuevamente.'
+            ),
+          });
+        }
+      } finally {
+        if (activeProfileController === controller) {
+          activeProfileController = null;
+        }
+      }
+    })();
+
+    activeProfileInFlightPromise = runTask;
     try {
-      const baseProfile = await computeElevationProfile(
-        {
-          lat_a: siteA.lat,
-          lon_a: siteA.lon,
-          altura_a_m: siteA.height_m,
-          lat_b: siteB.lat,
-          lon_b: siteB.lon,
-          altura_b_m: siteB.height_m,
-          frecuencia_ghz: freqGhz,
-          factor_k: factorK,
-          samples: samples,
-          suavizado: smoothing,
-        },
-        controller.signal
-      );
-
-      const canopyResult = await computeCanopyProfile(
-        {
-          puntos: baseProfile.puntos,
-          exclusiones: exclusionZones.map((z) => ({ inicio_km: z.inicio_km, fin_km: z.fin_km })),
-          sobreescrituras_puntuales: pointTreeOverrides,
-          sobreescrituras_edificios_puntuales: pointBuildingOverrides,
-          obstaculos_manuales: obstacles
-            .filter((o) => o.activo)
-            .map((o) => ({
-              distancia_km: o.distancia_km,
-              altura_m: o.altura_m,
-              ancho_m: o.ancho_m,
-              nombre: o.nombre,
-            })),
-          ee_project: eeProject,
-        },
-        controller.signal
-      );
-
-      if (controller.signal.aborted) return;
-
-      const fullProfile: ProfileResponse = {
-        ...baseProfile,
-        puntos: canopyResult.puntos,
-        resumen_despeje: {
-          ...baseProfile.resumen_despeje,
-          puntos_con_obstruccion: canopyResult.total_obstrucciones_los,
-          estado_linea_vista: canopyResult.estado_general,
-        },
-      };
-
-      set((state) =>
-        buildActiveHopProfilePatch(
-          state,
-          targetHopIdx,
-          targetMode,
-          fullProfile,
-          siteA,
-          siteB,
-          { loadingProfile: false },
-          true
-        )
-      );
-
-      if (get().activeHopIndex === targetHopIdx && get().topologyMode === targetMode) {
-        get().recalculateBudget();
-      }
-    } catch (err: any) {
-      if (isAbortError(err) || controller.signal.aborted) return;
-      console.error('Error calculando perfil:', err);
-      if (get().activeHopIndex === targetHopIdx) {
-        set({
-          loadingProfile: false,
-          profileError:
-            err?.response?.data?.detail ||
-            'Error consultando perfil de elevación. Verifica las coordenadas e intenta nuevamente.',
-        });
-      }
+      await runTask;
     } finally {
-      if (activeProfileController === controller) {
-        activeProfileController = null;
+      if (activeProfileInFlightPromise === runTask) {
+        activeProfileInFlightPromise = null;
       }
     }
   },

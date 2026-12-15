@@ -12,6 +12,7 @@ import {
   syncActiveHopProfileToChain,
 } from '../helpers/linkStoreHelpers';
 import { executeChainRecalculation } from '../helpers/chainCalculationRunner';
+import { abortAllPendingCalculations } from '../helpers/abortCalculations';
 import { getHopEndpoints, nodesToSites } from '../helpers/ptpGraphHelpers';
 import {
   buildHopSelectionPatch,
@@ -36,6 +37,7 @@ export const createSiteSlice = (set: StoreSet, get: StoreGet): SiteSlice => ({
   chainBudget: null,
   loadingChain: false,
   chainError: null,
+  pendingHopsProgress: null,
   history: [],
 
   // Configura parámetros del Sitio Origen del salto activo y sincroniza el nodo/salto en el grafo.
@@ -138,6 +140,7 @@ export const createSiteSlice = (set: StoreSet, get: StoreGet): SiteSlice => ({
 
   // Limpia las coordenadas y reinicia los sitios y configuraciones por salto a su estado predeterminado.
   clearSites: () => {
+    abortAllPendingCalculations();
     const state = get();
     if (state.topologyMode === 'PMP') {
       const blankAp: SiteConfig = { name: 'Estación Base (AP)', lat: null, lon: null, height_m: 30.0 };
@@ -195,7 +198,9 @@ export const createSiteSlice = (set: StoreSet, get: StoreGet): SiteSlice => ({
       budgetError: null,
       chainProfile: null,
       chainBudget: null,
+      loadingChain: false,
       chainError: null,
+      pendingHopsProgress: null,
       obstacles: [],
       exclusionZones: [],
       pointTreeOverrides: {},

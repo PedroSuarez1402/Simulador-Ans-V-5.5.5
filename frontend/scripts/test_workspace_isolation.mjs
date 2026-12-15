@@ -1,15 +1,20 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { dirname, resolve } from 'node:path';
+import { dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
 const ts = require('../node_modules/typescript/lib/typescript.js');
 
+const tsModuleCache = new Map();
+
 function loadTsModule(relPath, mocks = {}) {
   const fullPath = resolve(__dirname, relPath);
+  if (tsModuleCache.has(fullPath) && Object.keys(mocks).length === 0) {
+    return tsModuleCache.get(fullPath);
+  }
   const tsSource = readFileSync(fullPath, 'utf8');
   const compiledJs = ts.transpileModule(tsSource, {
     compilerOptions: {
@@ -23,9 +28,18 @@ function loadTsModule(relPath, mocks = {}) {
     for (const [suffix, exported] of Object.entries(mocks)) {
       if (id.endsWith(suffix)) return exported;
     }
+    if (id.startsWith('.')) {
+      const candidateTs = resolve(dirname(fullPath), `${id}.ts`);
+      if (existsSync(candidateTs)) {
+        return loadTsModule(relative(__dirname, candidateTs), mocks);
+      }
+    }
     return require(id);
   };
   new Function('exports', 'require', 'module', compiledJs)(mod.exports, customRequire, mod);
+  if (Object.keys(mocks).length === 0) {
+    tsModuleCache.set(fullPath, mod.exports);
+  }
   return mod.exports;
 }
 

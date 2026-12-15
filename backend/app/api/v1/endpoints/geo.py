@@ -7,7 +7,12 @@ from app.core.security import require_permission
 from app.domain.constants import DEFAULT_K_FACTOR, EARTH_RADIUS_KM
 from app.domain.permissions import RADIO_MODULE_ACCESS
 from app.api.v1.schemas.profile import TerrainExtensionPoint, TerrainExtensionResponse
-from app.infrastructure.elevation.dem_provider import get_elevation_profile
+from app.infrastructure.elevation.dem_provider import (
+    ELEVATION_PROVIDER_UNAVAILABLE_CODE,
+    ElevationProviderUnavailableError,
+    GISConcurrencyTimeoutError,
+    get_elevation_profile,
+)
 from app.domain.rf_math import geodesic_wgs84_direct
 
 logger = logging.getLogger(__name__)
@@ -131,9 +136,15 @@ def get_terrain_extension(
 
     except HTTPException:
         raise
+    except (ElevationProviderUnavailableError, GISConcurrencyTimeoutError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc),
+            headers={"X-Error-Code": ELEVATION_PROVIDER_UNAVAILABLE_CODE, "Retry-After": "3"},
+        ) from exc
     except Exception as exc:
         logger.error(f"Error calculando extensión de terreno: {exc}", exc_info=True)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Fallo calculando extensión de terreno: {str(exc)}",
-        )
+        ) from exc

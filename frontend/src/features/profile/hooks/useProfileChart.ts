@@ -40,6 +40,7 @@ export function useProfileChart(onPointClick?: (pointIndex: number, km: number, 
     setActiveCpeId,
     loadingProfile,
     loadingPmp,
+    pendingHopsProgress,
     profileError,
     pmpError,
     obstacles,
@@ -125,9 +126,9 @@ export function useProfileChart(onPointClick?: (pointIndex: number, km: number, 
     setLabelOffsets(EMPTY_LABEL_OFFSETS);
   }, [profile?.distancia_total_km, profile?.azimut_ab_deg, activeHopIndex, activeCpeId]);
 
-  // Pre-carga inmediata en segundo plano de un buffer inicial de terreno periférico (ej. 2.5 km)
+  // Pre-carga diferida de terreno periférico solo cuando no hay cola de saltos pendientes activa
   useEffect(() => {
-    if (!profile || !points || points.length === 0 || isBusy) return;
+    if (!profile || !points || points.length === 0 || isBusy || pendingHopsProgress) return;
 
     const totalDist = Math.max(distanceKm || points[points.length - 1].distancia_km, 0.001);
     const nodeALat = points[0].lat;
@@ -211,7 +212,7 @@ export function useProfileChart(onPointClick?: (pointIndex: number, km: number, 
           fetchingForwardRef.current = false;
         });
     }
-  }, [profile, points, distanceKm, factorK, isBusy]);
+  }, [profile, points, distanceKm, factorK, isBusy, pendingHopsProgress]);
 
   const checkAndFetchExtension = useCallback(
     async (minX: number, maxX: number) => {
