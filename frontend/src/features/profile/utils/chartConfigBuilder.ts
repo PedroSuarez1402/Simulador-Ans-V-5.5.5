@@ -84,6 +84,14 @@ export function buildProfilePlotData({
 
   // Línea de vista recta geométrica
   const yLos = points.map((p) => p.cota_los_m);
+  const yLosStart = yLos[0];
+  const yLosEnd = yLos[yLos.length - 1];
+  const getLosAtKm = (km: number): number => {
+    if (totalDist <= 0) return yLosStart;
+    return yLosStart + (km / totalDist) * (yLosEnd - yLosStart);
+  };
+  const toPlotY = (absY: number, km: number): number =>
+    focusFresnel ? absY - getLosAtKm(km) : absY;
 
   // Cota de copa de árboles / vegetación sobre el terreno abombado (VERDE)
   const yCanopy = points.map((p, i) => yTerrain[i] + (p.altura_arbol_m || 0));
@@ -121,11 +129,21 @@ export function buildProfilePlotData({
     return los - f60 / 0.6;
   });
 
+  // Coordenadas Y proyectadas (cota absoluta o despeje relativo a LOS = 0 m)
+  const plotTerrain = yTerrain.map((y, i) => (focusFresnel ? y - yLos[i] : y));
+  const plotTerrainWorst = yTerrainWorst.map((y, i) => (focusFresnel ? y - yLos[i] : y));
+  const plotLos = yLos.map((y, i) => (focusFresnel ? 0 : y));
+  const plotCanopy = yCanopy.map((y, i) => (focusFresnel ? y - yLos[i] : y));
+  const plotAllTerrainY = allTerrainY.map((y, i) => toPlotY(y, allTerrainX[i]));
+  const plotFresnel60Upper = yFresnel60Upper.map((y, i) => (focusFresnel ? y - yLos[i] : y));
+  const plotFresnel60Lower = yFresnel60Lower.map((y, i) => (focusFresnel ? y - yLos[i] : y));
+  const plotFresnel100Upper = yFresnel100Upper.map((y, i) => (focusFresnel ? y - yLos[i] : y));
+  const plotFresnel100Lower = yFresnel100Lower.map((y, i) => (focusFresnel ? y - yLos[i] : y));
+
   // Escala Y estricta sobre el trayecto útil [0, totalDist] (sin deformar por terreno periférico)
   const minElev = Math.min(...yTerrain);
   const maxElev = Math.max(...yTerrain);
   const maxFresnel = Math.max(...yFresnel100Upper);
-  const minFresnel = Math.min(...yFresnel100Lower);
   const maxObstruction = Math.max(
     ...points.map(
       (p, i) =>
@@ -136,26 +154,64 @@ export function buildProfilePlotData({
   const fullYmin = Math.floor(minElev - 15);
   const fullYmax = Math.ceil(Math.max(maxFresnel, maxObstruction, maxElev) + 18);
 
-  const computedYmin = focusFresnel
-    ? Math.max(fullYmin, Math.floor(minFresnel - 45))
-    : fullYmin;
-  const computedYmax = focusFresnel
-    ? Math.ceil(maxFresnel + 15)
-    : fullYmax;
+  let computedYmin = fullYmin;
+  let computedYmax = fullYmax;
+
+  if (focusFresnel) {
+    // Modo Enfocar Fresnel (LOS nivelado en 0 m): escala proporcional al radio F1 para que
+    // la zona de Fresnel sea siempre legible incluso en enlaces muy cortos o con gran pendiente.
+    const maxF1Radius = Math.max(
+      ...points.map((_, i) => Math.max(0, yFresnel100Upper[i] - yLos[i])),
+      1
+    );
+    const maxRelObstruction = Math.max(
+      ...points.map(
+        (p, i) =>
+          (p.cota_obstruccion_m ??
+            yTerrain[i] + Math.max(p.altura_arbol_m || 0, p.altura_edificio_m || 0)) - yLos[i]
+      )
+    );
+    const padUpper = Math.max(2, maxF1Radius * 0.45);
+    const padLower = Math.max(4, maxF1Radius * 1.2);
+    const obstructionTop = Math.min(
+      Math.max(maxRelObstruction + padUpper * 0.5, 0),
+      maxF1Radius * 2.5
+    );
+    computedYmax = Number(Math.max(maxF1Radius + padUpper, obstructionTop).toFixed(1));
+    computedYmin = Number((-(maxF1Radius + padLower)).toFixed(1));
+  }
 
   const traces: Plotly.Data[] = [];
 
   // 1. TERRENO EN MARRÓN (DEM)
+  if (focusFresnel) {
+    // En modo relativo a LOS (y <= 0), rellenar hacia un piso inferior en lugar de 'tozeroy'
+    // para evitar que el relleno marrón suba hacia LOS = 0 m tapando la zona de Fresnel.
+    const terrainFloorY = Math.min(computedYmin, ...plotAllTerrainY) - 100;
+    traces.push({
+      x: allTerrainX,
+      y: allTerrainX.map(() => terrainFloorY),
+      type: 'scatter',
+      mode: 'lines',
+      name: 'Base terreno',
+      showlegend: false,
+      line: { color: 'rgba(0,0,0,0)', width: 0 },
+      hoverinfo: 'skip',
+    });
+  }
+
   traces.push({
     x: allTerrainX,
-    y: allTerrainY,
+    y: plotAllTerrainY,
     type: 'scatter',
     mode: 'lines',
     name: 'Terreno',
     line: { color: '#7a4b21', width: 2 },
-    fill: 'tozeroy',
+    fill: focusFresnel ? 'tonexty' : 'tozeroy',
     fillcolor: 'rgba(122, 75, 33, 0.72)',
-    hovertemplate: 'Distancia: %{x:.3f} km<br>Terreno: %{y:.1f} m<extra></extra>',
+    hovertemplate: focusFresnel
+      ? 'Distancia: %{x:.3f} km<br>Terreno vs LOS: %{y:+.1f} m<extra></extra>'
+      : 'Distancia: %{x:.3f} km<br>Terreno: %{y:.1f} m<extra></extra>',
   });
 
   // 2. ARBORIZACIÓN EN PARCHES CONTIGUOS (VERDE)
@@ -179,8 +235,8 @@ export function buildProfilePlotData({
 
   segments.forEach((seg, sIdx) => {
     let xs = xDist.slice(seg.start, seg.end);
-    let ysTop = yCanopy.slice(seg.start, seg.end);
-    let ysGround = yTerrain.slice(seg.start, seg.end);
+    let ysTop = plotCanopy.slice(seg.start, seg.end);
+    let ysGround = plotTerrain.slice(seg.start, seg.end);
 
     if (xs.length === 1) {
       const x0 = xs[0];
@@ -213,7 +269,9 @@ export function buildProfilePlotData({
       name: 'Copa árbol',
       showlegend: false,
       line: { color: '#25a62a', width: 1.2 },
-      hovertemplate: '🌳 Árbol<br>Distancia: %{x:.3f} km<br>Cota copa: %{y:.1f} m<extra></extra>',
+      hovertemplate: focusFresnel
+        ? '🌳 Árbol<br>Distancia: %{x:.3f} km<br>Copa vs LOS: %{y:+.1f} m<extra></extra>'
+        : '🌳 Árbol<br>Distancia: %{x:.3f} km<br>Cota copa: %{y:.1f} m<extra></extra>',
     });
   });
 
@@ -251,13 +309,17 @@ export function buildProfilePlotData({
         i === seg.end - 1
           ? Math.min(totalDist, xCenter + halfStepKm)
           : (xCenter + points[i + 1].distancia_km) / 2;
-      const ground = yTerrain[i];
-      const roof = ground + (pt.altura_edificio_m || 0);
+      const groundAbs = yTerrain[i];
+      const roofAbs = groundAbs + (pt.altura_edificio_m || 0);
+      const ground = plotTerrain[i];
+      const roof = focusFresnel ? roofAbs - yLos[i] : roofAbs;
       const labelTipo = pt.tipo_estructura
         ? pt.tipo_estructura.replace(/_/g, ' ').toUpperCase()
         : 'EDIFICACIÓN 2.5D';
 
-      const hText = `🏢 ${labelTipo}<br>Distancia: ${xCenter.toFixed(3)} km<br>Altura estructura: ${(pt.altura_edificio_m || 0).toFixed(1)} m<br>Cota techo: ${roof.toFixed(1)} m`;
+      const hText = focusFresnel
+        ? `🏢 ${labelTipo}<br>Distancia: ${xCenter.toFixed(3)} km<br>Altura estructura: ${(pt.altura_edificio_m || 0).toFixed(1)} m<br>Techo vs LOS: ${roof >= 0 ? '+' : ''}${roof.toFixed(1)} m<br>Cota techo: ${roofAbs.toFixed(1)} m`
+        : `🏢 ${labelTipo}<br>Distancia: ${xCenter.toFixed(3)} km<br>Altura estructura: ${(pt.altura_edificio_m || 0).toFixed(1)} m<br>Cota techo: ${roofAbs.toFixed(1)} m`;
 
       roofPoints.push({ x: xL, y: roof, text: hText });
       roofPoints.push({ x: xR, y: roof, text: hText });
@@ -298,7 +360,7 @@ export function buildProfilePlotData({
 
   // 3A. ENVOLVENTE EXTERIOR 100% DE LA 1.ª ZONA DE FRESNEL (CIAN / AZUL SUAVE)
   const xFresnel = [...xDist, ...xDist.slice().reverse()];
-  const yFresnel100 = [...yFresnel100Upper, ...yFresnel100Lower.slice().reverse()];
+  const yFresnel100 = [...plotFresnel100Upper, ...plotFresnel100Lower.slice().reverse()];
 
   traces.push({
     x: xFresnel,
@@ -313,7 +375,7 @@ export function buildProfilePlotData({
   });
 
   // 3B. ENVOLVENTE ELIPSOIDAL DEL 60% DE FRESNEL (AZUL CONTRASTADO)
-  const yFresnel60 = [...yFresnel60Upper, ...yFresnel60Lower.slice().reverse()];
+  const yFresnel60 = [...plotFresnel60Upper, ...plotFresnel60Lower.slice().reverse()];
 
   traces.push({
     x: xFresnel,
@@ -330,23 +392,27 @@ export function buildProfilePlotData({
   // 4. LÍNEA PEOR CASO K (K CRÍTICO = 2/3 SOBRE EL TERRENO)
   traces.push({
     x: xDist,
-    y: yTerrainWorst,
+    y: plotTerrainWorst,
     type: 'scatter',
     mode: 'lines',
     name: 'Peor caso K (2/3)',
     line: { color: '#777777', width: 1.5, dash: 'dot' },
-    hovertemplate: 'Peor caso K (2/3): %{y:.1f} m<extra></extra>',
+    hovertemplate: focusFresnel
+      ? 'Peor caso K (2/3) vs LOS: %{y:+.1f} m<extra></extra>'
+      : 'Peor caso K (2/3): %{y:.1f} m<extra></extra>',
   });
 
   // 5. LÍNEA DE VISTA DIRECTA (LOS EN ROJO #e31a1c, trazo fino para no tapar Fresnel)
   traces.push({
     x: xDist,
-    y: yLos,
+    y: plotLos,
     type: 'scatter',
     mode: 'lines',
     name: 'LOS',
     line: { color: '#e31a1c', width: 1.6 },
-    hovertemplate: 'LOS: %{y:.1f} m<extra></extra>',
+    hovertemplate: focusFresnel
+      ? 'LOS (referencia): 0.0 m<extra></extra>'
+      : 'LOS: %{y:.1f} m<extra></extra>',
   });
 
   // 6. OBSTÁCULOS MANUALES (MARCADORES DIAMANTE AMARILLOS)
@@ -354,7 +420,9 @@ export function buildProfilePlotData({
   if (activeObstacles.length > 0) {
     traces.push({
       x: activeObstacles.map((o) => o.distancia_km),
-      y: activeObstacles.map((o) => getTerrainElevationAtKm(o.distancia_km) + o.altura_m),
+      y: activeObstacles.map((o) =>
+        toPlotY(getTerrainElevationAtKm(o.distancia_km) + o.altura_m, o.distancia_km)
+      ),
       type: 'scatter',
       mode: 'markers+text',
       name: 'Obstáculos manuales',
@@ -367,26 +435,32 @@ export function buildProfilePlotData({
       text: activeObstacles.map((o) => `🌳 ${o.nombre}`),
       textposition: 'top center',
       textfont: { size: 10, color: '#fde68a' },
-      hovertemplate: '%{text}<br>Distancia: %{x:.3f} km<br>Cota: %{y:.1f} m<extra></extra>',
+      hovertemplate: focusFresnel
+        ? '%{text}<br>Distancia: %{x:.3f} km<br>Vs LOS: %{y:+.1f} m<extra></extra>'
+        : '%{text}<br>Distancia: %{x:.3f} km<br>Cota: %{y:.1f} m<extra></extra>',
     });
   }
 
   // 7. PUNTOS DE ADVERTENCIA DE FRESNEL E INVASIÓN DIRECTA
-  const warningPoints = points.filter(
-    (p) =>
+  const indexedPoints = points.map((p, idx) => ({ p, idx }));
+  const warningPoints = indexedPoints.filter(
+    ({ p }) =>
       (typeof p.status === 'string' && p.status.includes('Fresnel')) ||
       p.status === 'FRESNEL_WARNING'
   );
-  const obstructedPoints = points.filter(
-    (p) =>
+  const obstructedPoints = indexedPoints.filter(
+    ({ p }) =>
       (typeof p.status === 'string' && p.status.includes('Obstru')) ||
       p.status === 'OBSTRUCTED'
   );
 
   if (warningPoints.length > 0) {
     traces.push({
-      x: warningPoints.map((p) => p.distancia_km),
-      y: warningPoints.map((p) => p.cota_obstruccion_m ?? (yTerrain[p.sample_index] + (p.altura_arbol_m || 0))),
+      x: warningPoints.map(({ p }) => p.distancia_km),
+      y: warningPoints.map(({ p, idx }) => {
+        const absY = p.cota_obstruccion_m ?? yTerrain[idx] + (p.altura_arbol_m || 0);
+        return focusFresnel ? absY - yLos[idx] : absY;
+      }),
       type: 'scatter',
       mode: 'markers',
       name: 'Intrusión 60%',
@@ -401,8 +475,11 @@ export function buildProfilePlotData({
 
   if (obstructedPoints.length > 0) {
     traces.push({
-      x: obstructedPoints.map((p) => p.distancia_km),
-      y: obstructedPoints.map((p) => p.cota_obstruccion_m ?? (yTerrain[p.sample_index] + (p.altura_arbol_m || 0))),
+      x: obstructedPoints.map(({ p }) => p.distancia_km),
+      y: obstructedPoints.map(({ p, idx }) => {
+        const absY = p.cota_obstruccion_m ?? yTerrain[idx] + (p.altura_arbol_m || 0);
+        return focusFresnel ? absY - yLos[idx] : absY;
+      }),
       type: 'scatter',
       mode: 'markers',
       name: 'Obstrucción LOS',
@@ -422,7 +499,7 @@ export function buildProfilePlotData({
     const last = points[points.length - 1];
     traces.push({
       x: [0, totalDist],
-      y: [first.cota_los_m, last.cota_los_m],
+      y: focusFresnel ? [0, 0] : [first.cota_los_m, last.cota_los_m],
       type: 'scatter',
       mode: 'markers',
       name: 'Nombres de sitios',
@@ -435,8 +512,8 @@ export function buildProfilePlotData({
         line: { color: '#ffffff', width: 1.5 },
       },
       customdata: [
-        [siteMarkers.aLabel, siteMarkers.aHeightM, first.elevacion_terreno_m],
-        [siteMarkers.bLabel, siteMarkers.bHeightM, last.elevacion_terreno_m],
+        [siteMarkers.aLabel, siteMarkers.aHeightM, first.elevacion_terreno_m, first.cota_los_m],
+        [siteMarkers.bLabel, siteMarkers.bHeightM, last.elevacion_terreno_m, last.cota_los_m],
       ] as any,
       hoverlabel: {
         bgcolor: ['#0369a1', '#b91c1c'] as any,
@@ -447,7 +524,7 @@ export function buildProfilePlotData({
         '<b>%{customdata[0]}</b><br>' +
         'Altura antena: %{customdata[1]:.1f} m<br>' +
         'Cota terreno: %{customdata[2]:.1f} m<br>' +
-        'Cota antena: %{y:.1f} m<extra></extra>',
+        'Cota antena: %{customdata[3]:.1f} m<extra></extra>',
     });
   }
 
@@ -466,6 +543,7 @@ export interface BuildProfileLayoutParams {
   isDark: boolean;
   isPmp: boolean;
   xRange: [number, number] | null;
+  yRange?: [number, number] | null;
   showSiteLabels: boolean;
   labelOffsets: SiteLabelOffsets;
   dragmode?: 'pan' | 'zoom';
@@ -502,12 +580,22 @@ export function buildProfileLayout({
   isDark,
   isPmp,
   xRange,
+  yRange,
   showSiteLabels,
   labelOffsets,
   dragmode,
+  focusFresnel = false,
 }: BuildProfileLayoutParams): Partial<Plotly.Layout> {
-  const yA = points[0]?.cota_los_m ?? ymin + 15;
-  const yB = points[points.length - 1]?.cota_los_m ?? ymin + 15;
+  const firstPoint = points[0];
+  const lastPoint = points[points.length - 1];
+  const yA = focusFresnel ? 0 : (firstPoint?.cota_los_m ?? ymin + 15);
+  const yB = focusFresnel ? 0 : (lastPoint?.cota_los_m ?? ymin + 15);
+  const towerABase = focusFresnel
+    ? (firstPoint ? firstPoint.elevacion_terreno_m - firstPoint.cota_los_m : ymin)
+    : (firstPoint?.elevacion_terreno_m ?? ymin);
+  const towerBBase = focusFresnel
+    ? (lastPoint ? lastPoint.elevacion_terreno_m - lastPoint.cota_los_m : ymin)
+    : (lastPoint?.elevacion_terreno_m ?? ymin);
   const defA = getDefaultSiteLabelOffset('a', yA, ymin, ymax);
   const defB = getDefaultSiteLabelOffset('b', yB, ymin, ymax);
   const labelBg = isDark ? 'rgba(15, 23, 42, 0.85)' : 'rgba(255, 255, 255, 0.92)';
@@ -601,13 +689,14 @@ export function buildProfileLayout({
     },
     yaxis: {
       title: {
-        text: 'Elevación / cota (m)',
+        text: focusFresnel ? 'Despeje relativo a LOS (m)' : 'Elevación / cota (m)',
         font: { size: 12, color: isDark ? '#cbd5e1' : '#475569' },
       },
-      range: [ymin, ymax],
+      range: yRange ?? [ymin, ymax],
       autorange: false,
       gridcolor: isDark ? 'rgba(255, 255, 255, 0.12)' : '#e2e8f0',
-      zeroline: false,
+      zeroline: focusFresnel,
+      zerolinecolor: isDark ? 'rgba(239, 68, 68, 0.35)' : 'rgba(220, 38, 38, 0.3)',
       showline: true,
       linecolor: isDark ? '#334155' : '#cbd5e1',
       tickfont: { size: 11, color: isDark ? '#94a3b8' : '#64748b' },
@@ -617,17 +706,17 @@ export function buildProfileLayout({
       {
         type: 'line',
         x0: 0,
-        y0: points[0]?.elevacion_terreno_m ?? ymin,
+        y0: towerABase,
         x1: 0,
-        y1: points[0]?.cota_los_m ?? ymin,
+        y1: yA,
         line: { color: '#0284c7', width: 3 },
       },
       {
         type: 'line',
         x0: distanceKm,
-        y0: points[points.length - 1]?.elevacion_terreno_m ?? ymin,
+        y0: towerBBase,
         x1: distanceKm,
-        y1: points[points.length - 1]?.cota_los_m ?? ymin,
+        y1: yB,
         line: { color: '#dc2626', width: 3 },
       },
     ],
@@ -658,6 +747,7 @@ export interface BuildProfileChartConfigParams {
   isDark: boolean;
   isPmp: boolean;
   xRange: [number, number] | null;
+  yRange?: [number, number] | null;
   showSiteLabels: boolean;
   labelOffsets: SiteLabelOffsets;
   dragmode?: 'pan' | 'zoom';
@@ -708,9 +798,11 @@ export function buildProfileChartConfig(
     isDark: params.isDark,
     isPmp: params.isPmp,
     xRange: params.xRange,
+    yRange: params.yRange,
     showSiteLabels: params.showSiteLabels,
     labelOffsets: params.labelOffsets,
     dragmode: params.dragmode,
+    focusFresnel: params.focusFresnel,
   });
 
   return {

@@ -75,6 +75,7 @@ export function useProfileChart(onPointClick?: (pointIndex: number, km: number, 
   const [loadedBackwardKm, setLoadedBackwardKm] = useState<number>(0);
   const [loadedForwardKm, setLoadedForwardKm] = useState<number>(0);
   const [xRange, setXRange] = useState<[number, number] | null>(null);
+  const [yRange, setYRange] = useState<[number, number] | null>(null);
   const [isFetchingExtension, setIsFetchingExtension] = useState<boolean>(false);
 
   // Etiquetas de nombre de los sitios A/B: visibilidad (persistente) y posición arrastrada por el usuario
@@ -123,8 +124,16 @@ export function useProfileChart(onPointClick?: (pointIndex: number, km: number, 
     fetchingBackwardRef.current = false;
     fetchingForwardRef.current = false;
     setXRange(null);
+    setYRange(null);
     setLabelOffsets(EMPTY_LABEL_OFFSETS);
   }, [profile?.distancia_total_km, profile?.azimut_ab_deg, activeHopIndex, activeCpeId]);
+
+  // Al alternar entre vista completa (cota absoluta) y Enfocar Fresnel (relativo a LOS = 0 m),
+  // limpiar el zoom manual para aterrizar exactamente en la nueva escala vertical.
+  useEffect(() => {
+    setXRange(null);
+    setYRange(null);
+  }, [focusFresnel]);
 
   // Pre-carga diferida de terreno periférico solo cuando no hay cola de saltos pendientes activa
   useEffect(() => {
@@ -359,28 +368,53 @@ export function useProfileChart(onPointClick?: (pointIndex: number, km: number, 
         return;
       }
 
-      let min: number | undefined;
-      let max: number | undefined;
+      let xMin: number | undefined;
+      let xMax: number | undefined;
+      let yMin: number | undefined;
+      let yMax: number | undefined;
 
       if (eventData['xaxis.range[0]'] !== undefined && eventData['xaxis.range[1]'] !== undefined) {
-        min = Number(eventData['xaxis.range[0]']);
-        max = Number(eventData['xaxis.range[1]']);
+        xMin = Number(eventData['xaxis.range[0]']);
+        xMax = Number(eventData['xaxis.range[1]']);
       } else if (Array.isArray(eventData['xaxis.range'])) {
-        min = Number(eventData['xaxis.range'][0]);
-        max = Number(eventData['xaxis.range'][1]);
-      } else if (eventData['xaxis.autorange'] || eventData['autosize']) {
+        xMin = Number(eventData['xaxis.range'][0]);
+        xMax = Number(eventData['xaxis.range'][1]);
+      }
+
+      if (eventData['yaxis.range[0]'] !== undefined && eventData['yaxis.range[1]'] !== undefined) {
+        yMin = Number(eventData['yaxis.range[0]']);
+        yMax = Number(eventData['yaxis.range[1]']);
+      } else if (Array.isArray(eventData['yaxis.range'])) {
+        yMin = Number(eventData['yaxis.range'][0]);
+        yMax = Number(eventData['yaxis.range'][1]);
+      }
+
+      if (eventData['xaxis.autorange'] || eventData['autosize']) {
         setXRange(null);
+      }
+      if (eventData['yaxis.autorange'] || eventData['autosize']) {
+        setYRange(null);
+      }
+      if (
+        (eventData['xaxis.autorange'] || eventData['yaxis.autorange'] || eventData['autosize']) &&
+        xMin === undefined &&
+        yMin === undefined
+      ) {
         return;
       }
 
-      if (min !== undefined && max !== undefined && !Number.isNaN(min) && !Number.isNaN(max)) {
-        setXRange([min, max]);
+      if (yMin !== undefined && yMax !== undefined && !Number.isNaN(yMin) && !Number.isNaN(yMax)) {
+        setYRange([yMin, yMax]);
+      }
+
+      if (xMin !== undefined && xMax !== undefined && !Number.isNaN(xMin) && !Number.isNaN(xMax)) {
+        setXRange([xMin, xMax]);
 
         if (debounceTimerRef.current) {
           clearTimeout(debounceTimerRef.current);
         }
         debounceTimerRef.current = setTimeout(() => {
-          checkAndFetchExtension(min!, max!);
+          checkAndFetchExtension(xMin!, xMax!);
         }, 200);
       }
     },
@@ -518,6 +552,7 @@ export function useProfileChart(onPointClick?: (pointIndex: number, km: number, 
         isDark,
         isPmp,
         xRange,
+        yRange,
         showSiteLabels,
         labelOffsets,
         dragmode,
@@ -538,6 +573,7 @@ export function useProfileChart(onPointClick?: (pointIndex: number, km: number, 
       isDark,
       isPmp,
       xRange,
+      yRange,
       showSiteLabels,
       labelOffsets,
       dragmode,

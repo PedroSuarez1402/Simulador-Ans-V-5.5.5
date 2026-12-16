@@ -115,7 +115,6 @@ def _build_ptp_site_placemark(ctx: Dict[str, Any], is_master: bool) -> str:
     role = "Master" if is_master else "Slave"
     title_color = "#163a70" if is_master else "#991b1b"
     kml_color = "ffffaa00" if is_master else "ff4444ff"
-    poly_color = "ccff8800" if is_master else "cc2626dc"
     az = ctx["az_ab"] if is_master else ctx["az_ba"]
     mag = ctx["mag_ab"] if is_master else ctx["mag_ba"]
     tilt = ctx["tilt_ab_str"] if is_master else ctx["tilt_ba_str"]
@@ -148,17 +147,13 @@ def _build_ptp_site_placemark(ctx: Dict[str, Any], is_master: bool) -> str:
         <LookAt><longitude>{lon:.6f}</longitude><latitude>{lat:.6f}</latitude><altitude>{ant_alt + 5.0:.1f}</altitude><heading>{az:.2f}</heading><tilt>78</tilt><range>220</range><altitudeMode>absolute</altitudeMode></LookAt>
         <Style>
           <IconStyle><color>{kml_color}</color><scale>1.3</scale><Icon><href>http://maps.google.com/mapfiles/kml/shapes/target.png</href></Icon></IconStyle>
-          <LineStyle><color>{kml_color}</color><width>3</width></LineStyle>
-          <PolyStyle><color>{poly_color}</color><fill>1</fill><outline>1</outline></PolyStyle>
+          <LineStyle><color>{kml_color}</color><width>2.5</width></LineStyle>
         </Style>
-        <MultiGeometry>
-          <Point><extrude>1</extrude><altitudeMode>absolute</altitudeMode><coordinates>{lon:.6f},{lat:.6f},{ant_alt:.2f}</coordinates></Point>
-          <Polygon><extrude>1</extrude><altitudeMode>absolute</altitudeMode><outerBoundaryIs><LinearRing><coordinates>{ctx[f'tower_{prefix}_coords']}</coordinates></LinearRing></outerBoundaryIs></Polygon>
-        </MultiGeometry>
+        <Point><extrude>1</extrude><altitudeMode>absolute</altitudeMode><coordinates>{lon:.6f},{lat:.6f},{ant_alt:.2f}</coordinates></Point>
       </Placemark>"""
 
 
-def build_chain_site_placemark(s_name: str, s_data: Dict[str, Any], dms_lat: str, dms_lon: str, tower_coords: str) -> str:
+def build_chain_site_placemark(s_name: str, s_data: Dict[str, Any], dms_lat: str, dms_lon: str, tower_coords: str = "") -> str:
     """Construye el Placemark 3D de un emplazamiento en topología Multi-Salto/PMP."""
     s_safe = html.escape(s_name)
     mounts = s_data.get("mounts") or []
@@ -220,10 +215,7 @@ def build_chain_site_placemark(s_name: str, s_data: Dict[str, Any], dms_lat: str
           </div>
         ]]></description>
         <styleUrl>#sn_tower</styleUrl>
-        <MultiGeometry>
-          <Point><extrude>1</extrude><altitudeMode>absolute</altitudeMode><coordinates>{s_data['lon']:.6f},{s_data['lat']:.6f},{s_data['ant_alt_m']:.2f}</coordinates></Point>
-          <Polygon><extrude>1</extrude><altitudeMode>absolute</altitudeMode><outerBoundaryIs><LinearRing><coordinates>{tower_coords}</coordinates></LinearRing></outerBoundaryIs></Polygon>
-        </MultiGeometry>
+        <Point><extrude>1</extrude><altitudeMode>absolute</altitudeMode><coordinates>{s_data['lon']:.6f},{s_data['lat']:.6f},{s_data['ant_alt_m']:.2f}</coordinates></Point>
       </Placemark>"""
 
 

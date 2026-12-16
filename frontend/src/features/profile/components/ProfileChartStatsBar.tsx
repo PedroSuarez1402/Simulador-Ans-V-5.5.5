@@ -84,7 +84,7 @@ export const ProfileChartStatsBar: React.FC<ProfileChartStatsBarProps> = ({
         className={`h-6 ${
           focusFresnel ? 'border-blue-400 dark:border-sky-600 text-blue-700 dark:text-sky-300' : ''
         }`}
-        title="Recortar el eje vertical alrededor del rayo LOS y la zona de Fresnel"
+        title="Nivelar la línea de vista (LOS = 0 m) y enfocar la zona de Fresnel en todo el enlace, incluso con grandes desniveles"
       >
         {focusFresnel ? 'Vista Completa' : 'Enfocar Fresnel'}
       </Button>

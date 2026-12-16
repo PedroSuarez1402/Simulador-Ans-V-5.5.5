@@ -549,5 +549,9 @@ def test_chain_kmz_preserves_distinct_per_hop_heights_on_shared_site(sqlite_sess
     assert "Destino: Sitio B (24.0 m" in chain_kml
     assert "Origen: Sitio B (17.0 m" in chain_kml
     assert "Destino: Sitio C (17.0 m" in chain_kml
+    # Las torres deben renderizarse como mástil limpio (<Point extrude=1>) sin bloques <Polygon> extruidos
+    sites_folder = chain_kml.split("Emplazamientos y Torres")[1].split("</Folder>")[0]
+    assert "<Point><extrude>1</extrude><altitudeMode>absolute</altitudeMode>" in sites_folder
+    assert "<Polygon>" not in sites_folder
 
 
